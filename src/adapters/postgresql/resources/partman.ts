@@ -289,10 +289,18 @@ async function populatePartmanData(
         "Partition set analysis stopped at 200 partition sets (additional partition sets were not inspected).",
       );
     }
-    await Promise.allSettled([
+    const settled = await Promise.allSettled([
       collectAllPartitionSetInfo(adapter, result.partitionSets, result),
       checkMaintenanceScheduling(adapter, result),
     ]);
+    for (const outcome of settled) {
+      if (outcome.status === "rejected") {
+        const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+        logger.warn("pg_partman resource sub-task rejected unexpectedly", {
+          error: sanitizeLogText(redactPgSqlLiterals(reason)).slice(0, 1024),
+        });
+      }
+    }
 
     if (result.partitionSetCount === 0) {
       result.recommendations.push(

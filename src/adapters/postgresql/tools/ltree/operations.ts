@@ -307,7 +307,12 @@ async function handleLtreeCreateIndex(
 
   const [idxCheck, semanticCheck] = await Promise.all([
     adapter.executeQuery(
-      `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2) as exists`,
+      `SELECT EXISTS(
+         SELECT 1
+         FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('i', 'I')
+       ) as exists`,
       [schemaName, idxName],
     ),
     adapter.executeQuery(

@@ -168,9 +168,20 @@ export function normalizeParams(
     groupName,
   );
   if (paramMapping === undefined) {
-    return isRecord(args[0])
-      ? mergeTrailingOptions(sanitizeInputRecord(args[0]), args)
-      : args[0];
+    if (!isRecord(args[0])) {
+      return args[0];
+    }
+    const sanitized = sanitizeInputRecord(args[0]);
+    const wrapConfig = resolveGroupMap(OBJECT_WRAP_MAP, methodName, groupName);
+    if (wrapConfig !== undefined) {
+      const hasExpectedKey = wrapConfig.skipKeys.some((key) =>
+        Object.hasOwn(sanitized, key),
+      );
+      if (!hasExpectedKey) {
+        return mergeTrailingOptions({ [wrapConfig.wrapKey]: sanitized }, args);
+      }
+    }
+    return mergeTrailingOptions(sanitized, args);
   }
 
   if (typeof paramMapping === "string") {

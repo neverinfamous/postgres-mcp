@@ -18,6 +18,7 @@ import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
   quoteCatalogIdentifier,
   sanitizeIdentifiers,
+  sanitizeTableName,
   validateIdentifier,
 } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -124,7 +125,8 @@ async function handleStatsTopN(
     validateIdentifier(schemaName);
     validateIdentifier(table);
     validateIdentifier(column);
-    const schemaPrefix = `"${schemaName}".`;
+    const tableRef = sanitizeTableName(table, schemaName);
+    const quotedCol = quoteCatalogIdentifier(column);
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const { columnList, hint } = await resolveTopNColumnList(
@@ -136,9 +138,9 @@ async function handleStatsTopN(
 
     const sql = `
       SELECT ${columnList}
-      FROM ${schemaPrefix}"${table}"
+      FROM ${tableRef}
       ${whereClause}
-      ORDER BY "${column}" ${direction.toUpperCase()}
+      ORDER BY ${quotedCol} ${direction.toUpperCase()}
       LIMIT ${String(finalN)}
     `;
     const result = await executeReadOnlyQuery(adapter, sql);
@@ -205,16 +207,17 @@ export function createStatsDistinctTool(
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = `"${schemaName}".`;
+        const tableRef = sanitizeTableName(table, schemaName);
+        const quotedCol = quoteCatalogIdentifier(column);
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
-          SELECT "${column}" AS value,
+          SELECT ${quotedCol} AS value,
                  COUNT(*) OVER () AS total_distinct
-          FROM ${schemaPrefix}"${table}"
+          FROM ${tableRef}
           ${whereClause}
-          GROUP BY "${column}"
-          ORDER BY "${column}"
+          GROUP BY ${quotedCol}
+          ORDER BY ${quotedCol}
           LIMIT ${String(finalLimit)}
         `;
 
@@ -267,18 +270,19 @@ export function createStatsFrequencyTool(
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = `"${schemaName}".`;
+        const tableRef = sanitizeTableName(table, schemaName);
+        const quotedCol = quoteCatalogIdentifier(column);
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
           SELECT
-            "${column}" AS value,
+            ${quotedCol} AS value,
             COUNT(*) AS count,
             ROUND(COUNT(*)::numeric * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage,
             COUNT(*) OVER () AS total_distinct
-          FROM ${schemaPrefix}"${table}"
+          FROM ${tableRef}
           ${whereClause}
-          GROUP BY "${column}"
+          GROUP BY ${quotedCol}
           ORDER BY COUNT(*) DESC
           LIMIT ${String(finalLimit)}
         `;
@@ -380,7 +384,7 @@ async function handleStatsSummary(
     if (parsed.columns) {
       for (const c of parsed.columns) validateIdentifier(c);
     }
-    const schemaPrefix = `"${schemaName}".`;
+    const tableRef = sanitizeTableName(table, schemaName);
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const [tableCheck, targetColumns] = await Promise.all([
@@ -416,7 +420,7 @@ async function handleStatsSummary(
 
     const sql = `
       SELECT ${selectParts.join(",\n            ")}
-      FROM ${schemaPrefix}"${table}"
+      FROM ${tableRef}
       ${whereClause}
     `;
     const result = await executeReadOnlyQuery(adapter, sql);

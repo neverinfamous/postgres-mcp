@@ -378,7 +378,7 @@ async function invokeGroupTool(
   const rawNormalized = normalizeParams(normMethodName, args, groupName) ?? {};
   const normalizedParams =
     defaultOverrides !== undefined && isRecord(rawNormalized)
-      ? { ...defaultOverrides, ...rawNormalized }
+      ? { ...rawNormalized, ...defaultOverrides }
       : rawNormalized;
   if (
     (defaultOverrides !== undefined || args.length > 1) &&

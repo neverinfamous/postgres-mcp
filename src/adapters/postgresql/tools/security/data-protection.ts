@@ -274,6 +274,10 @@ FROM matched
 WHERE table_rank <= $3
 ORDER BY table_name, column_name`;
 
+function escapeLikePattern(pattern: string): string {
+  return pattern.replace(/[\\%_]/g, "\\$&");
+}
+
 async function handleSensitiveTables(
   adapter: PostgresAdapter,
   params: unknown,
@@ -316,7 +320,7 @@ async function handleSensitiveTables(
       };
     }
 
-    const likePatterns = patterns.map((p: string) => `%${p}%`);
+    const likePatterns = patterns.map((p: string) => `%${escapeLikePattern(p)}%`);
     const result = await adapter.executeQuery(SENSITIVE_COLUMNS_SQL, [
       schema ?? "public",
       likePatterns,

@@ -348,7 +348,9 @@ async function analyzeQueryIndexRecommendations(
   sqlStr: string,
   queryParams: readonly unknown[],
 ): Promise<Record<string, unknown>> {
-  // Reject multi-statement stacked queries (`; DROP ...`) and `COPY ... PROGRAM`
+  // Intentionally uses classifySqlForWrite (not classifySqlForRead) so EXPLAIN can analyze DML plans
+  // without executing them, while rejecting stacked queries (`; DROP ...`) and `COPY ... PROGRAM`.
+  // Execution still runs inside `runReadOnlyExplain` (`executeReadOnlyPoolQuery`).
   classifySqlForWrite(sqlStr);
   const [hypopgAvailable, baselineResult] = await Promise.all([
     checkHypoPG(adapter),

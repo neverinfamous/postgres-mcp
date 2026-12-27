@@ -21,6 +21,7 @@ import {
   CopyExportSchema,
   CopyExportSchemaBase,
   CopyImportSchema,
+  CopyImportSchemaBase,
   CopyExportOutputSchema,
   CopyImportOutputSchema,
 } from "../../schemas/index.js";
@@ -334,7 +335,7 @@ export function createCopyImportTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_copy_import",
     description: "Generate COPY FROM command for importing data.",
     group: "backup",
-    inputSchema: CopyImportSchema,
+    inputSchema: CopyImportSchemaBase,
     outputSchema: CopyImportOutputSchema,
     annotations: readOnly("Copy Import"),
     icons: getToolIcons("backup", readOnly("Copy Import")),

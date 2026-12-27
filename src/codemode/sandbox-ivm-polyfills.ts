@@ -396,7 +396,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], RPC_APPLY_OPTS).then((resJson) => {
         if (resJson === "") return undefined;
         const parsed = nativeJsonParse(resJson);
-        if (parsed && typeof parsed === "object" && parsed.__isHostError) {
+        if (parsed && typeof parsed === "object" && parsed.__isHostError === true && typeof parsed.message === "string") {
           throw new NativeError(parsed.message);
         }
         const revived = nativeApply(nativeStrIndexOf, resJson, ['"Buffer"']) !== -1 ? globalThis.__revive_sandbox_buffers(parsed) : parsed;

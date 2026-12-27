@@ -63,21 +63,29 @@ export const VacuumSchemaBase = z.object({
     .describe("Truncate empty pages at the end of the table"),
 });
 
-export const VacuumSchema = z.preprocess(
-  preprocessTableParams,
-  z.object({
-    table: z.string().optional().describe("Table name (all tables if omitted)"),
-    schema: z.string().optional().describe("Schema name"),
-    full: z.boolean().optional().describe("Full vacuum (rewrites table)"),
-    analyze: z.boolean().optional().describe("Update statistics"),
-    verbose: z.boolean().optional().describe("Print progress"),
-    skipLocked: z.boolean().optional().describe("Skip locked relations"),
-    truncate: z
-      .boolean()
-      .optional()
-      .describe("Truncate empty pages at the end of the table"),
-  }),
-);
+export const VacuumSchema = z
+  .preprocess(
+    preprocessTableParams,
+    z.object({
+      table: z.string().optional().describe("Table name (all tables if omitted)"),
+      schema: z.string().optional().describe("Schema name"),
+      full: z.boolean().optional().describe("Full vacuum (rewrites table)"),
+      analyze: z.boolean().optional().describe("Update statistics"),
+      verbose: z.boolean().optional().describe("Print progress"),
+      skipLocked: z.boolean().optional().describe("Skip locked relations"),
+      truncate: z
+        .boolean()
+        .optional()
+        .describe("Truncate empty pages at the end of the table"),
+    }),
+  )
+  .refine(
+    (data) => !isRecord(data) || !data.table?.includes("."),
+    {
+      error:
+        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
+    },
+  );
 
 // Output schema for MCP 2025-11-25 structuredContent
 export const VacuumOutputSchema = z
@@ -104,19 +112,27 @@ export const AnalyzeSchemaBase = z.object({
   skipLocked: z.boolean().optional().describe("Skip locked relations"),
 });
 
-export const AnalyzeSchema = z.preprocess(
-  preprocessTableParams,
-  z.object({
-    table: z.string().optional().describe("Table name (all tables if omitted)"),
-    schema: z.string().optional().describe("Schema name"),
-    columns: z
-      .array(z.string())
-      .optional()
-      .describe("Specific columns to analyze"),
-    verbose: z.boolean().optional().describe("Print progress"),
-    skipLocked: z.boolean().optional().describe("Skip locked relations"),
-  }),
-);
+export const AnalyzeSchema = z
+  .preprocess(
+    preprocessTableParams,
+    z.object({
+      table: z.string().optional().describe("Table name (all tables if omitted)"),
+      schema: z.string().optional().describe("Schema name"),
+      columns: z
+        .array(z.string())
+        .optional()
+        .describe("Specific columns to analyze"),
+      verbose: z.boolean().optional().describe("Print progress"),
+      skipLocked: z.boolean().optional().describe("Skip locked relations"),
+    }),
+  )
+  .refine(
+    (data) => !isRecord(data) || !data.table?.includes("."),
+    {
+      error:
+        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
+    },
+  );
 
 // ============== REINDEX SCHEMA ==============
 /**
@@ -383,6 +399,13 @@ export const ClusterSchema = z
     },
     {
       error: "table is required when specifying an index",
+    },
+  )
+  .refine(
+    (data) => !isRecord(data) || !data.table?.includes("."),
+    {
+      error:
+        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
     },
   );
 

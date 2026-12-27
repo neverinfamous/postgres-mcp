@@ -218,7 +218,7 @@ export const DumpTableSchema = z.object({
     .optional(),
 });
 
-export const CopyImportSchema = z.object({
+export const CopyImportSchemaBase = z.object({
   table: z.string().optional(),
   tableName: z.string().optional().describe("Alias for table"),
   schema: z.string().optional(),
@@ -231,6 +231,8 @@ export const CopyImportSchema = z.object({
   delimiter: z.string().optional(),
   columns: z.array(z.string()).optional(),
 });
+
+export const CopyImportSchema = CopyImportSchemaBase;
 
 export const RestoreCommandSchema = z.object({
   backupFile: z.string().optional(),

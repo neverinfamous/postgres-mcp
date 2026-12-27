@@ -90,7 +90,7 @@ export function createListCollectionsTool(
             pg_size_pretty(pg_total_relation_size(c.oid)) AS size
           FROM pg_catalog.pg_class c
           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = COALESCE($1, current_schema())
+          WHERE n.nspname = $1
             AND c.relkind IN ('r', 'p', 'm')
             AND EXISTS (
               SELECT 1 FROM pg_catalog.pg_attribute a1
@@ -106,7 +106,7 @@ export function createListCollectionsTool(
           ORDER BY c.relname
           LIMIT 500`;
 
-        const result = await adapter.executeQuery(query, [schema ?? null]);
+        const result = await adapter.executeQuery(query, [schema]);
         const nonce = createResponseFenceNonce();
         const collections = (result.rows ?? []).map((row) => ({
           ...row,
@@ -315,7 +315,7 @@ export function createDropCollectionTool(
 async function fetchCollectionStats(
   adapter: PostgresAdapter,
   collection: string,
-  schema: string | undefined,
+  schema: string,
 ): Promise<Record<string, unknown>> {
   const tableRef = escapeTableRef(collection, schema);
 
@@ -329,8 +329,8 @@ async function fetchCollectionStats(
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relname = $1
-        AND n.nspname = COALESCE($2, current_schema())`,
-      [collection, schema ?? null],
+        AND n.nspname = $2`,
+      [collection, schema],
     ),
     adapter.executeQuery(
       `SELECT
@@ -342,8 +342,8 @@ async function fetchCollectionStats(
       JOIN pg_class t ON t.oid = ix.indrelid
       JOIN pg_namespace n ON n.oid = t.relnamespace
       WHERE t.relname = $1
-        AND n.nspname = COALESCE($2, current_schema())`,
-      [collection, schema ?? null],
+        AND n.nspname = $2`,
+      [collection, schema],
     ),
   ]);
   const rowCount = asNumber(countResult.rows?.[0]?.["rowCount"]);

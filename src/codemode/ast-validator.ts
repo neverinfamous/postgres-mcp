@@ -158,6 +158,7 @@ function checkNodeViolations(
     parentComputed !== true &&
     ((parentType === "MemberExpression" && parentKey === "property") ||
       (parentType === "Property" && parentKey === "key") ||
+      (parentType === "PropertyDefinition" && parentKey === "key") ||
       (parentType === "MethodDefinition" && parentKey === "key"));
 
   if (

@@ -102,7 +102,7 @@ async function handleCronListJobs(
     const { limitVal } = limitParsed;
 
     const countSelect = ", COUNT(*) OVER () as _total_count";
-    let sql = `SELECT jobid, jobname, schedule, LEFT(command, 8193) as command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
+    let sql = `SELECT jobid, jobname, schedule, LEFT(command, 8448) as command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
     const queryParams: unknown[] = [];
     if (active !== undefined) {
       sql += " WHERE active = $1";
@@ -289,7 +289,7 @@ async function handleCronJobRunDetails(
     const whereClause =
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    const sql = `SELECT runid, jobid, job_pid, database, username, LEFT(command, 8193) as command, status, LEFT(return_message, 8193) as return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC LIMIT ${String(limitVal)}`;
+    const sql = `SELECT runid, jobid, job_pid, database, username, LEFT(command, 8448) as command, status, LEFT(return_message, 8448) as return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC LIMIT ${String(limitVal)}`;
     const [counts, result] = await Promise.all([
       fetchRunSummaryCounts(adapter, whereClause, queryParams),
       adapter.executeQuery(sql, queryParams),

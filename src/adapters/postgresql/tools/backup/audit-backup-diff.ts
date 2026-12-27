@@ -71,6 +71,43 @@ function formatPrimaryKeyLine(pkSql: string): string | undefined {
   return `    PRIMARY KEY (${quotedCols})`;
 }
 
+function parseQuotedIdentAt(
+  text: string,
+  start: number,
+): { value: string; nextIndex: number } | undefined {
+  if (text[start] !== '"') return undefined;
+  let value = "";
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (ch === '"') {
+      if (text[i + 1] === '"') {
+        value += '"';
+        i++;
+        continue;
+      }
+      return { value, nextIndex: i + 1 };
+    }
+    value += ch;
+  }
+  return undefined;
+}
+
+const CREATE_SEQ_PREFIX_RE = /CREATE SEQUENCE IF NOT EXISTS /i;
+
+function parseCreateSequenceTarget(
+  snapshotDdl: string,
+): { seqSchema: string; seqName: string } | undefined {
+  const match = CREATE_SEQ_PREFIX_RE.exec(snapshotDdl);
+  if (match === null) return undefined;
+  const first = parseQuotedIdentAt(snapshotDdl, match.index + match[0].length);
+  if (first === undefined || snapshotDdl[first.nextIndex] !== ".") {
+    return undefined;
+  }
+  const second = parseQuotedIdentAt(snapshotDdl, first.nextIndex + 1);
+  if (second === undefined) return undefined;
+  return { seqSchema: first.value, seqName: second.value };
+}
+
 function prependSequenceIfNeeded(
   currentDdl: string,
   snapshotDdl: string,
@@ -80,12 +117,11 @@ function prependSequenceIfNeeded(
   if (!snapshotDdl.includes("CREATE SEQUENCE")) {
     return currentDdl;
   }
-  const seqRegex = /CREATE SEQUENCE IF NOT EXISTS "([^"]+)"\."([^"]+)"/i;
-  const seqMatch = seqRegex.exec(snapshotDdl);
-  const seqSchema = seqMatch?.[1];
-  const seqName = seqMatch?.[2];
-  if (seqSchema !== undefined && seqName !== undefined) {
-    return `CREATE SEQUENCE IF NOT EXISTS "${seqSchema}"."${seqName}";\n${currentDdl}`;
+  const parsed = parseCreateSequenceTarget(snapshotDdl);
+  if (parsed !== undefined) {
+    const qSchema = `"${parsed.seqSchema.replace(/"/g, '""')}"`;
+    const qName = `"${parsed.seqName.replace(/"/g, '""')}"`;
+    return `CREATE SEQUENCE IF NOT EXISTS ${qSchema}.${qName};\n${currentDdl}`;
   }
   return `CREATE SEQUENCE IF NOT EXISTS "${schema}"."${target}_id_seq";\n${currentDdl}`;
 }

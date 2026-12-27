@@ -183,6 +183,7 @@ export {
   AuditDiffBackupSchema,
   DumpTableSchemaBase,
   DumpTableSchema,
+  CopyImportSchemaBase,
   CopyImportSchema,
   RestoreCommandSchema,
   RestoreValidateSchema,
