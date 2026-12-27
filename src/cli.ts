@@ -216,7 +216,7 @@ program
   )
   .option(
     "--allow-unauthenticated-network",
-    "Explicitly permit binding HTTP transport or stdio /metrics to a non-loopback address without OAuth or --auth-token",
+    "Explicitly permit binding HTTP transport (without OAuth or --auth-token) or stdio /metrics (without --auth-token) to a non-loopback address",
   )
   .option(
     "--allow-copy-program",

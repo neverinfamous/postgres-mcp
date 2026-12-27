@@ -22,7 +22,7 @@ docker compose up -d
 
 ## Optional Extensions & OpenTelemetry (`OTLP`)
 - **Custom PG Extensions (`pg_stat_kcache` / `pg_cron`)**: `config/postgres-exporter/queries.yaml` runs PG 18 built-in catalog queries safely on stock `postgres:18.7`; merge `config/postgres-exporter/queries-extensions.yaml` when running a custom PostgreSQL image with those extensions enabled.
-- **OTLP Telemetry**: Alloy listens on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP) and forwards `gen_ai.server.*` histograms to Prometheus remote-write.
+- **OTLP Telemetry**: Alloy listens on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP) and forwards `gen_ai.server.*` metrics (histograms and counters) to Prometheus remote-write.
 
 ## Local UIs (Loopback-Bound)
 - **Grafana**: `http://127.0.0.1:3003` (`admin` / `GF_ADMIN_PASSWORD` from `.env`, default `admin` in `.env.example`)
