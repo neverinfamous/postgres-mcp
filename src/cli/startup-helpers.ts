@@ -21,6 +21,7 @@ import {
   resolveLogLevelOption,
   resolveMetricsExportOption,
   resolveTransportOption,
+  resolveTrustProxyHopsOption,
   type buildOAuthConfig,
   type CliLogLevel,
 } from "./config.js";
@@ -215,6 +216,23 @@ function assertStdioMetricsBindIsSafe(
   });
 }
 
+function validateEagerHttpAndSecurityEnv(
+  options: CliOptions,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  parseStrictEnvBoolean(
+    env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
+    "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
+  );
+  parseStrictEnvBoolean(env["TRUST_PROXY"], "TRUST_PROXY");
+  parseStrictEnvBoolean(env["MCP_ENABLE_HSTS"], "MCP_ENABLE_HSTS");
+  resolveTrustProxyHopsOption(options.trustProxyHops, env);
+  return (
+    options.oauthEnabled ??
+    (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false)
+  );
+}
+
 /** [BOUNDARY]: Validates CLI/env options and enforces `assertHttpBindIsSafe` before DB connect for both HTTP transport (when OAuth is off) and the stdio metrics listener (whenever `metricsExport` is defined). */
 export async function validateStartupOptions(
   options: CliOptions,
@@ -245,6 +263,7 @@ export async function validateStartupOptions(
   const transport = resolveTransportOption(options.transport, env);
   const metricsExport = resolveMetricsExportOption(options.metricsExport, env);
   const metricsPort = resolveValidatedMetricsPort(options.metricsPort, env);
+  const oauthEnabled = validateEagerHttpAndSecurityEnv(options, env);
 
   if (transport === "http") {
     // [AGENT-HINT]: Keep dynamic import so HTTP transport and ../auth/index.js (jose) stay unloaded during stdio startup validation.
@@ -272,9 +291,6 @@ export async function validateStartupOptions(
       undefined,
       env,
     );
-    const oauthEnabled =
-      options.oauthEnabled ??
-      (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
     if (!oauthEnabled) {
       assertHttpBindIsSafe(transportConfig);
     }

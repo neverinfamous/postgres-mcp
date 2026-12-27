@@ -2351,4 +2351,62 @@ describe("CLI Hardening: Env URL Deactivation & Shutdown Hook Teardown", () => {
       );
     }
   });
+
+  it("eagerly validates HTTP and security env vars in default stdio mode", async () => {
+    const cases: Array<{ env: NodeJS.ProcessEnv; expected: RegExp }> = [
+      {
+        env: { MCP_ALLOW_UNAUTHENTICATED_NETWORK: "yes" },
+        expected: /MCP_ALLOW_UNAUTHENTICATED_NETWORK/,
+      },
+      { env: { TRUST_PROXY: "yes" }, expected: /TRUST_PROXY/ },
+      { env: { MCP_ENABLE_HSTS: "yes" }, expected: /MCP_ENABLE_HSTS/ },
+      { env: { TRUST_PROXY_HOPS: "999" }, expected: /TRUST_PROXY_HOPS/ },
+      { env: { OAUTH_ENABLED: "yes" }, expected: /OAUTH_ENABLED/ },
+    ];
+    for (const testCase of cases) {
+      await expect(
+        validateStartupOptions({ transport: "stdio" }, testCase.env),
+      ).rejects.toThrow(testCase.expected);
+    }
+  });
+
+  it("sanitizes ANSI escapes and inline credentials in Commander outputError", () => {
+    const cliPath = join(process.cwd(), "dist", "cli.js");
+    const result = spawnSync(
+      process.execPath,
+      [
+        cliPath,
+        "--bogus-\u001b[31m-postgres://admin:supersecret@db.internal:5432/prod",
+      ],
+      {
+        env: {
+          PATH: process.env["PATH"],
+          SystemRoot: process.env["SystemRoot"],
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).not.toContain("\u001b");
+    expect(result.stderr).not.toContain("supersecret");
+  });
+
+  it("bypasses --log-level emergency for fatal startup configuration errors", () => {
+    const cliPath = join(process.cwd(), "dist", "cli.js");
+    const result = spawnSync(
+      process.execPath,
+      [cliPath, "--log-level", "emergency", "--transport", "invalid"],
+      {
+        env: {
+          PATH: process.env["PATH"],
+          SystemRoot: process.env["SystemRoot"],
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Configuration error:");
+  });
 });
