@@ -1,6 +1,7 @@
 /**
  * Upload managed postgres-mcp Datadog dashboards via `pup dashboards update`.
- * Requires DD_DASHBOARD_ID_* environment variables (never hardcoded in git).
+ * Requires DD_DASHBOARD_ID_* environment variables (never hardcoded in git), or
+ * pass `--resolve-by-title` to resolve live dashboard IDs by title when omitted.
  */
 
 import { execFileSync } from "node:child_process";

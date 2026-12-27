@@ -368,7 +368,7 @@ async function handleCitextSchemaAdvisor(
      FROM information_schema.columns
      WHERE table_schema = $1
        AND table_name = $2
-       AND data_type IN ('text', 'character varying', 'USER-DEFINED')
+       AND (data_type IN ('text', 'character varying') OR (data_type = 'USER-DEFINED' AND udt_name = 'citext'))
      ORDER BY ordinal_position`,
     [schemaName, table],
   );

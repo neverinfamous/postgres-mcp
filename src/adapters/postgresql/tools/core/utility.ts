@@ -12,6 +12,7 @@ import type {
 import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
+import { executeReadOnlyQuery } from "./read-only-query.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
@@ -83,10 +84,7 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         const sql = `SELECT COUNT(${countExpr}) as count FROM ${qualifiedTable}${whereClause}`;
         let result;
         try {
-          result =
-            typeof adapter.executeReadOnlyPoolQuery === "function"
-              ? await adapter.executeReadOnlyPoolQuery(sql, parsed.params)
-              : await adapter.executeQuery(sql, parsed.params);
+          result = await executeReadOnlyQuery(adapter, sql, parsed.params);
         } catch (error: unknown) {
           return formatHandlerErrorResponse(error, {
             tool: "pg_count",
@@ -138,10 +136,7 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
           : "";
         const sql = `SELECT EXISTS(SELECT 1 FROM ${qualifiedTable}${whereClause}) as exists`;
 
-        const result =
-          typeof adapter.executeReadOnlyPoolQuery === "function"
-            ? await adapter.executeReadOnlyPoolQuery(sql, parsed.params)
-            : await adapter.executeQuery(sql, parsed.params);
+        const result = await executeReadOnlyQuery(adapter, sql, parsed.params);
 
         const exists = result.rows?.[0]?.["exists"] === true;
         return {

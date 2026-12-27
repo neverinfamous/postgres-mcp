@@ -270,31 +270,26 @@ export const TransactionExecuteSchema = z
 // =============================================================================
 
 // Output schema for pg_transaction_begin
-export const TransactionBeginOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("False when the operation failed (omitted on success)"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z
-      .string()
-      .optional()
-      .describe("Unique transaction ID for subsequent operations"),
-    isolationLevel: z
-      .string()
-      .optional()
-      .describe("Transaction isolation level"),
-    read_only: z
-      .boolean()
-      .optional()
-      .describe("Whether transaction is read-only"),
-    message: z.string().optional().describe("Confirmation message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionBeginOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the transaction started successfully"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Unique transaction ID for subsequent operations"),
+  isolationLevel: z
+    .string()
+    .optional()
+    .describe("Transaction isolation level"),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe("Whether transaction is read-only"),
+  message: z.string().optional().describe("Confirmation message"),
+});
 
 // Output schema for pg_transaction_commit, pg_transaction_rollback
 export const TransactionResultOutputSchema = ErrorResponseFields.extend({
@@ -311,33 +306,32 @@ export const TransactionResultOutputSchema = ErrorResponseFields.extend({
 });
 
 // Output schema for pg_transaction_status
-export const TransactionStatusOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("False when the operation failed (omitted on success)"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    status: z
-      .enum(["active", "aborted", "not_found"])
-      .optional()
-      .describe(
-        "Transaction state: active (ready for ops), aborted (needs rollback), or not_found (already ended)",
-      ),
-    transactionId: z.string().optional().describe("Transaction ID queried"),
-    active: z
-      .boolean()
-      .optional()
-      .describe("Whether the transaction connection still exists"),
-    message: z
-      .string()
-      .optional()
-      .describe("Human-readable status description"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionStatusOutputSchema = ErrorResponseFields.extend({
+  success: z
+    .boolean()
+    .describe(
+      "True for active, aborted, and not_found status results; false on error",
+    ),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  status: z
+    .enum(["active", "aborted", "not_found"])
+    .optional()
+    .describe(
+      "Transaction state: active (ready for ops), aborted (needs rollback), or not_found (already ended)",
+    ),
+  transactionId: z.string().optional().describe("Transaction ID queried"),
+  active: z
+    .boolean()
+    .optional()
+    .describe("Whether the transaction connection still exists"),
+  message: z
+    .string()
+    .optional()
+    .describe("Human-readable status description"),
+});
 
 // Output schema for pg_transaction_savepoint, pg_transaction_release, pg_transaction_rollback_to
 export const SavepointResultOutputSchema = ErrorResponseFields.extend({

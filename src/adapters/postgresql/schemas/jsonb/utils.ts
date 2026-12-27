@@ -62,11 +62,14 @@ export function normalizePathToArray(
 export function normalizePathForInsert(
   path: string | number | (string | number)[],
 ): (string | number)[] {
-  // Handle bare numbers (e.g., 0, -1 for array positions)
+  // [INVARIANT]: Bound numeric segments to signed 32-bit int4 so BIGINT/float values stay object keys in jsonb_insert.
+  const toBoundedInt4Segment = (p: number): string | number =>
+    Number.isSafeInteger(p) && p >= -2_147_483_648 && p <= 2_147_483_647
+      ? p
+      : String(p);
   if (typeof path === "number") {
-    return [path];
+    return [toBoundedInt4Segment(path)];
   }
-  // [INVARIANT]: Bound numeric segments to signed 32-bit int4 so BIGINT keys stay object keys in jsonb_insert.
   const toBoundedSegment = (p: string): string | number => {
     if (!/^-?\d+$/.test(p)) return p;
     const n = Number(p);
@@ -76,7 +79,9 @@ export function normalizePathForInsert(
     const segments = stringPathToArray(path);
     return segments.map(toBoundedSegment);
   }
-  return path.map((p) => (typeof p === "number" ? p : toBoundedSegment(p)));
+  return path.map((p) =>
+    typeof p === "number" ? toBoundedInt4Segment(p) : toBoundedSegment(p),
+  );
 }
 
 /**
@@ -242,7 +247,6 @@ export function preprocessJsonbParams(input: unknown): unknown {
   }
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
@@ -250,11 +254,9 @@ export function preprocessJsonbParams(input: unknown): unknown {
   if (result["name"] !== undefined && result["table"] === undefined) {
     result["table"] = result["name"];
   }
-  // Alias: col → column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }

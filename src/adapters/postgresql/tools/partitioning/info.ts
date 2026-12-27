@@ -68,6 +68,19 @@ async function checkParentPartitioned(
   return null;
 }
 
+// [INVARIANT]: Unqualified partition inherits parsedParent.schema when schema is omitted/blank instead of parseSchemaTable's "public" default.
+function resolvePartitionSchema(
+  resolvedPartition: string,
+  parsedPartitionSchema: string,
+  parsedParentSchema: string,
+  schema: string | undefined,
+): string {
+  if (resolvedPartition.includes(".")) return parsedPartitionSchema;
+  return schema !== undefined && schema.trim() !== ""
+    ? schema
+    : parsedParentSchema;
+}
+
 async function handleAttachPartition(
   adapter: PostgresAdapter,
   params: unknown,
@@ -91,11 +104,12 @@ async function handleAttachPartition(
     const parsedParent = parseSchemaTable(resolvedParent, schema);
     const parsedPartition = parseSchemaTable(resolvedPartition, schema);
     partitionTableForError = parsedPartition.table;
-    const resolvedPartitionSchema = resolvedPartition.includes(".")
-      ? parsedPartition.schema
-      : (schema !== undefined && schema.trim() !== ""
-          ? schema
-          : parsedParent.schema);
+    const resolvedPartitionSchema = resolvePartitionSchema(
+      resolvedPartition,
+      parsedPartition.schema,
+      parsedParent.schema,
+      schema,
+    );
 
     const partCheckResult = await adapter.executeQuery(
       `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
@@ -209,11 +223,12 @@ async function handleDetachPartition(
     const parsedParent = parseSchemaTable(resolvedParent, schema);
     const parsedPartition = parseSchemaTable(resolvedPartition, schema);
     partitionTableForError = parsedPartition.table;
-    const resolvedPartitionSchema = resolvedPartition.includes(".")
-      ? parsedPartition.schema
-      : (schema !== undefined && schema.trim() !== ""
-          ? schema
-          : parsedParent.schema);
+    const resolvedPartitionSchema = resolvePartitionSchema(
+      resolvedPartition,
+      parsedPartition.schema,
+      parsedParent.schema,
+      schema,
+    );
 
     const partCheckResult = await adapter.executeQuery(
       `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,

@@ -221,6 +221,7 @@ async function handleUndoPartition(
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
       throw new ValidationError("batchSize must be an integer between 1 and 10000");
     }
+    // [AGENT-HINT]: MCP parameter `batchSize` maps to pg_partman's `p_loop_count` (max loop iterations), not row batch size.
     args.push(`p_loop_count := ${String(batchSize)}`);
   }
   if (keepTable !== undefined) {

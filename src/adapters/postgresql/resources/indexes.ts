@@ -174,6 +174,7 @@ function buildIndexRecommendations(
   return recommendations;
 }
 
+// [INVARIANT]: Fence identifiers only at egress after tryQuoteIndexTarget quotes raw catalog names; analysis inspects LIMIT 51 (50-row cap) while indexDetails displays 20 rows, and PG 16+ last_idx_scan IS NULL guards false DROP INDEX recs.
 function fenceIndexesOutput(
   indexes: readonly IndexRow[],
   recommendations: readonly IndexRecommendation[],

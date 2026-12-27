@@ -24,6 +24,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactInlineSecrets,
   redactPgSqlLiterals,
@@ -104,6 +105,7 @@ async function handleDumpTable(
   ]);
   const columns = formatTableColumnsDdl(tableInfo.columns);
 
+  const fenceNonce = createResponseFenceNonce();
   const result: {
     success: boolean;
     partial?: boolean;
@@ -124,6 +126,7 @@ async function handleDumpTable(
     ddl: fenceUntrustedContent(
       stripUnsafeControlChars(redactInlineSecrets(`${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(0, MAX_DUMP_DDL_CHARS + 512)), true).slice(0, MAX_DUMP_DDL_CHARS),
       MAX_DUMP_DDL_CHARS,
+      fenceNonce,
     ),
     type: isPartitionedTable ? "partitioned_table" : "table",
     note: isPartitionedTable
@@ -138,6 +141,7 @@ async function handleDumpTable(
       schemaName,
       tableName,
       parsed.limit,
+      fenceNonce,
     );
     if (inserts !== undefined) {
       result.insertStatements = inserts.sql;

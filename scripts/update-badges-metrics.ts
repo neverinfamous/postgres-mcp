@@ -317,10 +317,9 @@ export function loadBadgeMetrics(
           `Skipping E2E badge update: ${String(pw.stats.unexpected)} unexpected failure(s) in Playwright results.`,
         );
       } else {
+        const hasFilter = hasActivePlaywrightFilter(pw.config);
         const totalSpecs =
-          !allowPartial &&
-          pw.suites !== undefined &&
-          !hasActivePlaywrightFilter(pw.config)
+          !allowPartial && pw.suites !== undefined && !hasFilter
             ? countE2eSpecFiles(
                 path.join(rootDir, "tests", "e2e"),
                 pw.config?.projects,
@@ -328,8 +327,11 @@ export function loadBadgeMetrics(
             : 0;
         if (!allowPartial && isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
           const executedSpecs = pw.suites?.length ?? 0;
+          const detail = hasFilter
+            ? `active Playwright filter detected; ${String(executedSpecs)} spec(s) executed`
+            : `${String(executedSpecs)}/${String(totalSpecs)} specs`;
           console.warn(
-            `Skipping E2E badge update: partial Playwright run (${String(executedSpecs)}/${String(totalSpecs)} specs). Pass --allow-partial to override.`,
+            `Skipping E2E badge update: partial Playwright run (${detail}). Pass --allow-partial to override.`,
           );
         } else {
           e2ePassing = pw.stats.expected;

@@ -160,7 +160,6 @@ export function formatPostgresError(
   error: unknown,
   context: ErrorContext,
 ): string {
-  // Handle Zod validation errors: extract clean messages from issues array
   if (isZodLikeError(error)) {
     return sanitizeLogText(formatZodIssues(error.issues));
   }
@@ -190,7 +189,6 @@ export function formatHandlerErrorResponse(
   error: unknown,
   context: ErrorContext,
 ): ErrorResponse {
-  // Typed postgres-mcp errors — use toResponse() directly
   if (error instanceof PostgresMcpError) {
     // If it's a QueryError wrapping a raw PG error, unwrap it so
     // parsePostgresError gets a chance to format it first natively.
@@ -201,7 +199,6 @@ export function formatHandlerErrorResponse(
     }
   }
 
-  // Zod validation errors — shared formatter
   if (isZodLikeError(error)) {
     return sanitizeErrorResponse({
       success: false,
@@ -214,7 +211,6 @@ export function formatHandlerErrorResponse(
     });
   }
 
-  // Raw PG errors — run through parsePostgresError for actionable messages
   try {
     parsePostgresError(error, context);
   } catch (structured: unknown) {

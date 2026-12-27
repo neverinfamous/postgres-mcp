@@ -172,6 +172,7 @@ async function handleCascadeSimulator(
     const operation = parsed.operation ?? "DELETE";
     const sourceQName = qualifiedName(schema, parsed.table);
 
+    // [INVARIANT]: Pass undefined, false so cross-schema incoming FK cascades targeting parsed.schema are never dropped.
     const [fks, tables] = await Promise.all([
       fetchForeignKeys(adapter, undefined, false),
       fetchTableNodes(adapter, undefined, false),

@@ -226,6 +226,7 @@ export async function startServer(
     (arg) => arg === "--postgres" || arg.startsWith("--postgres="),
   );
   const defaultIoRoots = [tmpdir(), process.cwd()].join(",");
+  // [INVARIANT]: POSIX `detached: true` creates the process group needed by killProcessTreeSync's negative-PID SIGKILL; ALLOWED_IO_ROOTS and MCP_RATE_LIMIT_MAX satisfy HTTP transport confinement and E2E burst limits.
   const proc = spawn(
     "node",
     [

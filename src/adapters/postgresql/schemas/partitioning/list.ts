@@ -22,7 +22,6 @@ function preprocessListInfoParams(input: unknown): unknown {
 
   const result: Record<string, unknown> = { ...input };
 
-  // Resolve table from aliases
   const resolvedTable =
     asOptionalString(input["table"]) ??
     asOptionalString(input["parent"]) ??

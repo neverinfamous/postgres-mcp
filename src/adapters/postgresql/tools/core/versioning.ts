@@ -321,6 +321,7 @@ async function executeConditionalUpdate(
     parsed.returning && parsed.returning.length > 0
       ? parsed.returning.includes("*")
         ? "*"
+        // [INVARIANT]: Always include parsed.column in custom returning projections so parseRowVersion can extract newVersion.
         : sanitizeIdentifiers(
             parsed.returning.includes(parsed.column)
               ? parsed.returning

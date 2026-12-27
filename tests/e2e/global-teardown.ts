@@ -9,8 +9,9 @@ interface ProcessRow {
 }
 
 /**
- * Match only postgres-mcp Playwright E2E HTTP servers, never live stdio MCP
- * servers or unrelated local processes.
+ * Match orphaned `node dist/cli.js --transport http` processes targeting this
+ * repo or its Playwright test databases/flags.
+ * [AGENT-HINT]: Keep broad enough to reap spawned E2E HTTP servers across `auth`, `oauth-scopes`, `rate-limiting`, `stateless`, and `helpers.ts` (which do not share a single CLI flag beyond `--transport http` + `--postgres`).
  */
 function isOrphanedPostgresMcpE2eServer(commandLine: string): boolean {
   const normalized = commandLine.replace(/\\/g, "/").toLowerCase();

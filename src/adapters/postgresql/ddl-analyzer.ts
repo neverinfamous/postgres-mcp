@@ -417,6 +417,7 @@ function analyzeTokens(tokens: readonly PgToken[]): {
   if (!hasDdl) {
     return { ddlChange: null, searchPathChanged, tempObjectCreated };
   }
+  // [INVARIANT]: Unqualified DDL targets resolve via search_path, so escalate to "all" if search_path changed in the same batch.
   if (
     schemaWide ||
     (searchPathChanged && hasUnqualifiedTarget) ||

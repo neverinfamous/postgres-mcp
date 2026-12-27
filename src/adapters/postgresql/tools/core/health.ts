@@ -10,6 +10,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
+import { executeReadOnlyQuery } from "./read-only-query.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
@@ -294,14 +295,40 @@ function fencePlanNodeStrings(
   nonce: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...node };
-  for (const key of ["Relation Name", "Index Name"] as const) {
+  for (const key of [
+    "Relation Name",
+    "Index Name",
+    "Alias",
+    "Schema",
+    "Function Name",
+    "Subplan Name",
+    "CTE Name",
+  ] as const) {
     if (typeof out[key] === "string") {
       out[key] = fenceMetadataIdentifier(out[key], nonce);
     }
   }
-  for (const key of ["Filter", "Index Cond"] as const) {
+  for (const key of [
+    "Filter",
+    "Index Cond",
+    "Hash Cond",
+    "Merge Cond",
+    "Join Filter",
+    "Recheck Cond",
+    "One-Time Filter",
+  ] as const) {
     if (typeof out[key] === "string") {
       out[key] = fenceMetadataSqlExpr(out[key], nonce);
+    }
+  }
+  for (const key of ["Sort Key", "Group Key"] as const) {
+    const val = out[key];
+    if (Array.isArray(val)) {
+      out[key] = val.map((item: unknown) =>
+        typeof item === "string" ? fenceMetadataSqlExpr(item, nonce) : item,
+      );
+    } else if (typeof val === "string") {
+      out[key] = fenceMetadataSqlExpr(val, nonce);
     }
   }
   const childPlans = asRecordArray(node["Plans"]);
@@ -403,10 +430,8 @@ async function handleAnalyzeQueryIndexes(
   let result;
   try {
     const explainSql = `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`;
-    result =
-      typeof adapter.executeReadOnlyPoolQuery === "function"
-        ? await adapter.executeReadOnlyPoolQuery(explainSql, queryParams)
-        : await adapter.executeQuery(explainSql, queryParams);
+    // [BOUNDARY]: EXPLAIN ANALYZE executes the query, so pair classifySqlForRead with executeReadOnlyQuery (BEGIN TRANSACTION READ ONLY + ROLLBACK).
+    result = await executeReadOnlyQuery(adapter, explainSql, queryParams);
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_analyze_query_indexes",

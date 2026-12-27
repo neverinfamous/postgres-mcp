@@ -38,6 +38,10 @@ async function runCodeModeCleanup(
   }
 }
 
+/**
+ * [SIDE-EFFECT]: Registers process-level `SIGINT`/`SIGTERM` handlers once.
+ * [INVARIANT]: `shuttingDown` guarantees single-run execution and invokes `onExit` after ordered server, Code Mode, and adapter teardown.
+ */
 export function registerStdioSignalShutdown(
   server: PostgresMcpServer,
   adapter: PostgresAdapter,
@@ -244,6 +248,10 @@ async function runHttpShutdownSequence(
   return exitCode;
 }
 
+/**
+ * [SIDE-EFFECT]: Registers process-level `SIGINT`/`SIGTERM` handlers once.
+ * [INVARIANT]: `shuttingDown` guarantees single-run execution and invokes `onExit` after ordered HTTP, audit, Code Mode, and adapter teardown.
+ */
 export function registerHttpSignalShutdown(
   deps: HttpShutdownDeps,
   onExit: (code: number) => void = (code) => process.exit(code),

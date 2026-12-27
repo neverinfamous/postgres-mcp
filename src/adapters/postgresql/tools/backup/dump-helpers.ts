@@ -320,6 +320,7 @@ function buildInsertStatements(
   rows: Record<string, unknown>[],
   tableName: string,
   schemaName: string,
+  fenceNonce?: string,
 ): { sql: string; truncated: boolean } | undefined {
   const firstRow = rows[0];
   if (firstRow === undefined) return undefined;
@@ -350,6 +351,8 @@ function buildInsertStatements(
         redactInlineSecrets(lines.join("\n") + suffix),
         true,
       ),
+      undefined,
+      fenceNonce,
     ),
     truncated,
   };
@@ -361,6 +364,7 @@ export async function appendTableData(
   schemaName: string,
   tableName: string,
   limit: number | undefined,
+  fenceNonce?: string,
 ): Promise<{ sql: string; truncated: boolean } | undefined> {
   if (
     limit !== undefined &&
@@ -386,7 +390,12 @@ export async function appendTableData(
       3,
       `Processing ${String(dataResult.rows.length)} rows...`,
     );
-    inserts = buildInsertStatements(dataResult.rows, tableName, schemaName);
+    inserts = buildInsertStatements(
+      dataResult.rows,
+      tableName,
+      schemaName,
+      fenceNonce,
+    );
   }
   await sendProgress(progress, 3, 3, "Dump complete");
   return inserts;
