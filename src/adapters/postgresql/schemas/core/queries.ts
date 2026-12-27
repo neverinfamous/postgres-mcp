@@ -136,6 +136,17 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
 // =============================================================================
 
 /**
+ * Check that a preprocessed table name has no remaining dot-qualification
+ * (rejects conflicting `{ schema, table: "other.tbl" }` and multi-dot names).
+ */
+export function isUnqualifiedTableName(table: string | undefined): boolean {
+  return !table?.includes(".");
+}
+
+const CONFLICTING_SCHEMA_MSG =
+  'Conflicting or multi-part schema qualification in table name. Pass either "schema.table" without schema, or an unqualified table with schema.';
+
+/**
  * Preprocess table parameters:
  * - Alias: tableName/name → table
  * - Parse schema.table format (e.g., 'public.users' → schema: 'public', table: 'users')
@@ -238,6 +249,9 @@ export const DescribeTableSchema = z
   .refine((data) => data.table !== "", {
     error:
       'table (or tableName/name alias) is required. Usage: pg_describe_table({ table: "users" }) or pg_describe_table({ table: "public.users" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 // Base schema for MCP visibility - exported for inputSchema
@@ -428,6 +442,9 @@ export const CreateTableSchema = z
   .refine((data) => data.name !== "", {
     error: "name (or table alias) is required",
   })
+  .refine((data) => isUnqualifiedTableName(data.name), {
+    error: CONFLICTING_SCHEMA_MSG,
+  })
   .refine((data) => data.columns !== undefined && data.columns.length > 0, {
     error: "columns must not be empty",
   });
@@ -456,4 +473,7 @@ export const DropTableSchema = z
   }))
   .refine((data) => data.table !== "", {
     error: "table (or tableName/name alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });

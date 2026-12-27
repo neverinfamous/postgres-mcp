@@ -18,6 +18,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
   fenceMetadataSqlExpr,
 } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -326,7 +327,7 @@ function fenceSnapshotRow(
   } else if (snapshotKey === "sequences") {
     fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
     fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
-    fenceSnapshotField(row, "owned_by", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "owned_by", fenceMetadataQualifiedIdentifier, nonce);
   } else if (snapshotKey === "types") {
     fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
     fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);

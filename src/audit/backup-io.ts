@@ -31,7 +31,6 @@ import {
   logSnapshotIoWarning,
   readBoundedNoFollowFile,
   readSnapshotMetadataSidecar,
-  safeChmod,
   SNAPSHOT_META_EXT,
   writeSnapshotMetadataSidecar,
 } from "./backup-sidecar.js";
@@ -43,7 +42,6 @@ export {
   chmodDirNoFollow,
   isEnoentError,
   readSnapshotMetadataSidecar,
-  safeChmod,
   SNAPSHOT_META_EXT,
 };
 

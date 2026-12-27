@@ -13,7 +13,10 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   parseArrayColumn,
@@ -74,7 +77,7 @@ async function checkMissingPks(
     findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => ({
       type: "missing_pk",
       severity: "error",
-      table: fenceMetadataIdentifier(
+      table: fenceMetadataQualifiedIdentifier(
         qualifiedName(asString(row["schema"]), asString(row["table_name"])),
         nonce,
       ),
@@ -124,7 +127,7 @@ async function checkUnindexedFks(
         asString(row["schema"]),
         asString(row["table_name"]),
       );
-      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
       const safeConstraint = fenceMetadataIdentifier(
         asString(row["constraint_name"]),
         nonce,
@@ -173,7 +176,7 @@ async function checkMissingNotNull(
         asString(row["schema"]),
         asString(row["table_name"]),
       );
-      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
       const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
       const typeName = fenceMetadataIdentifier(asString(row["type"]), nonce);
       return {
@@ -232,7 +235,7 @@ async function checkRedundantIndexes(
     findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
       const schemaName = asString(row["schema"]);
       const qName = qualifiedName(schemaName, asString(row["table_name"]));
-      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
       const safeSchema = fenceMetadataIdentifier(schemaName, nonce);
       const redundant = fenceMetadataIdentifier(asString(row["redundant_index"]), nonce);
       const covering = fenceMetadataIdentifier(asString(row["covering_index"]), nonce);
@@ -282,7 +285,7 @@ async function checkMissingFks(
         asString(row["schema"]),
         asString(row["table_name"]),
       );
-      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
       const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
       return {
         type: "missing_fk",

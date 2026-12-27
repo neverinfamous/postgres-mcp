@@ -7,7 +7,10 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-import { preprocessTableParams } from "./queries.js";
+import {
+  isUnqualifiedTableName,
+  preprocessTableParams,
+} from "./queries.js";
 
 // =============================================================================
 // Index Schemas
@@ -57,7 +60,11 @@ export const GetIndexesSchema = z
     table: data.table ?? data.tableName ?? data.name,
     schema: data.schema,
     limit: data.limit,
-  }));
+  }))
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error:
+      'Conflicting or multi-part schema qualification in table name. Pass either "schema.table" without schema, or an unqualified table with schema.',
+  });
 
 /**
  * Preprocess create index params:
@@ -199,6 +206,10 @@ export const CreateIndexSchema = z
   })
   .refine((data) => data.table !== "", {
     error: "table (or tableName alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error:
+      'Conflicting or multi-part schema qualification in table name. Pass either "schema.table" without schema, or an unqualified table with schema.',
   })
   .refine((data) => data.name !== "", {
     error:

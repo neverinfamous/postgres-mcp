@@ -6,7 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { chmod, lstat, open, rename, unlink } from "node:fs/promises";
+import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
@@ -63,18 +63,6 @@ export function logSnapshotIoWarning(
   );
 }
 
-export async function safeChmod(
-  targetPath: string,
-  mode: number,
-): Promise<void> {
-  try {
-    await chmod(targetPath, mode);
-  } catch (err: unknown) {
-    if (hasErrorCode(err, "ENOSYS") || hasErrorCode(err, "EINVAL")) return;
-    logSnapshotIoWarning("chmod", targetPath, err);
-  }
-}
-
 /**
  * Tighten directory permissions using an `O_DIRECTORY | O_NOFOLLOW` descriptor
  * so POSIX callers cannot follow a symlink swapped between `lstat` and `chmod`.
@@ -99,6 +87,7 @@ export async function chmodDirNoFollow(
     }
   } catch (err: unknown) {
     if (hasErrorCode(err, "ENOSYS") || hasErrorCode(err, "EINVAL")) return;
+    if (hasErrorCode(err, "ELOOP") || hasErrorCode(err, "ENOTDIR")) throw err;
     logSnapshotIoWarning("chmod directory", dirPath, err);
   }
 }

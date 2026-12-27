@@ -110,7 +110,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   cascadeSimulator: "table",
   schemaSnapshot: "schema",
   constraintAnalysis: "schema",
-  migrationRisks: "statements",
+  migrationRisks: "statement",
   init: "schema",
   record: ["version", "migrationSql"],
   apply: ["version", "migrationSql"],
@@ -145,6 +145,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 export const ARRAY_WRAP_MAP: Record<string, string> = {
   transactionExecute: "statements",
   "transactions.execute": "statements",
+  migrationRisks: "statements",
   array: "values",
   jsonbArray: "values",
 };

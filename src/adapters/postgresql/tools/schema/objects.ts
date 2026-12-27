@@ -21,7 +21,7 @@ import {
 import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import { fenceMetadataIdentifier, fenceMetadataQualifiedIdentifier } from "../../metadata-fencing.js";
 import {
   CreateSchemaSchemaBase,
   CreateSchemaSchema,
@@ -41,7 +41,7 @@ import {
   DropSequenceOutputSchema,
 } from "../../schemas/index.js";
 
-const SEQUENCE_IDENT_KEYS = ["schema", "name", "owned_by"] as const;
+const SEQUENCE_IDENT_KEYS = ["schema", "name"] as const;
 
 export function createListSchemasTool(
   adapter: PostgresAdapter,
@@ -247,6 +247,7 @@ async function handleListSequences(
       for (const k of SEQUENCE_IDENT_KEYS) {
         if (typeof rest[k] === "string") rest[k] = fenceMetadataIdentifier(rest[k], nonce);
       }
+      if (typeof rest["owned_by"] === "string") rest["owned_by"] = fenceMetadataQualifiedIdentifier(rest["owned_by"], nonce);
       return rest;
     });
 

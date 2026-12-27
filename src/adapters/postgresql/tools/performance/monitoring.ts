@@ -14,7 +14,10 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { fenceSqlField } from "./helpers.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LocksSchemaBase,
@@ -44,7 +47,7 @@ function formatLockRow(
       ? { usename: fenceMetadataIdentifier(row["usename"], nonce) }
       : {}),
     ...(typeof row["relation"] === "string"
-      ? { relation: fenceMetadataIdentifier(row["relation"], nonce) }
+      ? { relation: fenceMetadataQualifiedIdentifier(row["relation"], nonce) }
       : {}),
     ...("query" in row ? { query: fenceSqlField(row["query"], nonce, 500) } : {}),
     ...("blocked_query" in row

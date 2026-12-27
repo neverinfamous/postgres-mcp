@@ -100,6 +100,25 @@ function stripTrailingSemicolonAndComments(sql: string): string {
   for (let i = 0; i < sql.length; i++) {
     const ch = sql[i];
     const next = sql[i + 1];
+    if (
+      (ch === "E" || ch === "e") &&
+      next === "'" &&
+      (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1] ?? ""))
+    ) {
+      for (i += 2; i < sql.length; i++) {
+        if (sql[i] === "\\") {
+          i++;
+          continue;
+        }
+        if (sql[i] !== "'") continue;
+        if (sql[i + 1] === "'") {
+          i++;
+          continue;
+        }
+        break;
+      }
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       const q = ch;
       for (i++; i < sql.length; i++) {
