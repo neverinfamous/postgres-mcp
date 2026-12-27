@@ -253,11 +253,11 @@ cron Tool Group (8 tools +1 for code mode)
 7. 🔴 `pg_cron_schedule({})` → `{success: false, error: "..."}` (Zod validation)
 8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `days` (wrong-type numeric param)
 
-9. `pg_cron_alter_job()` → verify happy path expected behavior
-10. 🔴 `pg_cron_alter_job({})` → verify structured P154 error response or valid defaults
-11. `pg_cron_job_run_details()` → verify happy path expected behavior
-12. 🔴 `pg_cron_job_run_details({})` → verify structured P154 error response or valid defaults
-13. `pg_cron_create_extension()` → verify happy path expected behavior
-14. 🔴 `pg_cron_create_extension({})` → verify structured P154 error response or valid defaults
-15. `pg_cron_schedule_in_database()` → verify happy path expected behavior
-16. 🔴 `pg_cron_schedule_in_database({})` → verify structured P154 error response or valid defaults
+9. `pg_cron_alter_job({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state
+10. 🔴 `pg_cron_alter_job({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `jobId` or `jobName`)
+11. `pg_cron_job_run_details({limit: 5})` → verify `{success: true}` and run history array (empty if no jobs have run)
+12. 🔴 `pg_cron_job_run_details({limit: -1})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (strict `.int().min(1).max(10000)` bound)
+13. `pg_cron_create_extension()` → verify `{success: true}` (idempotent when `pg_cron` is already installed, or structured error if `shared_preload_libraries` lacks `pg_cron`)
+14. 🔴 `pg_cron_create_extension({unexpectedKey: true})` → verify handler returns `{success: false, code: "VALIDATION_ERROR"}` (`CronCreateExtensionSchema` is `.strict()`)
+15. `pg_cron_schedule_in_database({jobName: "checklist_db_job", schedule: "0 0 * * *", command: "SELECT 1", database: "postgres"})` (unschedule after) → verify `{success: true}` and `jobId` returned
+16. 🔴 `pg_cron_schedule_in_database({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `schedule`, `command`, `database`, and `jobName`)

@@ -263,9 +263,9 @@ performance Tool Group (24 tools +1 code mode)
 9. 🔴 `pg_explain_analyze({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
 10. `pg_explain_buffers({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with buffer stats
 11. 🔴 `pg_explain_buffers({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
-12. `pg_locks()` → verify happy path expected behavior
-13. 🔴 `pg_locks({})` → verify structured P154 error response or valid defaults
-14. `pg_stat_statements()` → verify happy path expected behavior
-15. 🔴 `pg_stat_statements({})` → verify structured P154 error response or valid defaults
-16. `pg_stat_activity()` → verify happy path expected behavior
-17. 🔴 `pg_stat_activity({})` → verify structured P154 error response or valid defaults
+12. `pg.performance.locks()` → verify `{locks: [...], count: N}`
+13. 🔴 `pg.performance.locks({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+14. `pg.performance.statStatements({limit: 5})` → verify `{statements: [...]}` (or structured extension-missing error)
+15. 🔴 `pg.performance.statStatements({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+16. `pg.performance.statActivity()` → verify `{connections: [...], count: N}`
+17. 🔴 `pg.performance.statActivity({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

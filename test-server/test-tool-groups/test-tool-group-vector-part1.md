@@ -256,9 +256,9 @@ vector Tool Group (16 tools +1 for code mode)
 
 6a. Create `temp_vec_test` via `pg_create_table` with `(id SERIAL PRIMARY KEY, embedding vector(3))`, then run `pg_vector_insert({table: "temp_vec_test", column: "embedding", vector: [0.1, 0.2, 0.3]})` → verify insert succeeds
 6b. `pg_vector_batch_insert({table: "temp_vec_test", column: "embedding", vectors: [{vector: [0.4, 0.5, 0.6]}]})` → verify batch insert succeeds (drop `temp_vec_test` afterward)
-7. 🔴 `pg_vector_insert({})` → verify structured P154 error response or valid defaults
-8. `pg_vector_create_extension()` → verify happy path expected behavior
-9. 🔴 `pg_vector_create_extension({})` → verify structured P154 error response or valid defaults
+7. 🔴 `pg_vector_insert({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (missing required `table`, `column`, and `vector`)
+8. `pg_vector_create_extension()` → verify `{success: true}` (idempotent when `pgvector` is already installed)
+9. 🔴 `pg_vector_create_extension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 10. `pg_vector_add_column({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first, `DROP` after) → verify vector column added
 11. 🔴 `pg_vector_add_column({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 12. `pg_vector_create_index({table: "temp_vec_test", column: "emb2", type: "hnsw", metric: "cosine"})` (drop `temp_vec_test` after) → verify HNSW index created

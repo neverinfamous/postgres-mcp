@@ -279,5 +279,5 @@ stats Group (19 tools +1 for code mode)
 
 *(Code Mode `pg.stats.*` checklists live in `../test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md` and `stats-part2.md`.)*
 
-38. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify happy path expected behavior
+38. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify `{slope, intercept, rSquared}` regression statistics returned
 39. 🔴 `pg_stats_regression({})` → verify structured `VALIDATION_ERROR` (missing required `table`/`xColumn`/`yColumn`)

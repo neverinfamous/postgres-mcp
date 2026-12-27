@@ -53,6 +53,7 @@ postgres-mcp/
 │   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
 │   ├── update-code-map.ts                        # Regenerates tool-group, prompt, and resource tables in test-server/code-map.md
 │   ├── verify-pg18-exporter-queries.ts           # Verifies PG 18 postgres_exporter queries.yaml against live PostgreSQL
+│   ├── verify-ssot-io.ts                         # Cohesive formatting and bounded symlink-safe output helpers split
 │   └── verify-ssot.ts                            # Verifies tool, alias, prompt, resource, and test-suite SSoT parity
 ├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 │   ├── datadog/ (63 files)                       # Bundled Datadog agent skill & sub-skills
@@ -70,7 +71,7 @@ postgres-mcp/
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (14 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
-│   ├── server/ (16 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── server/ (17 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (15 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (37 files)                         # SQL identifier quoting, error formatting, and token estimation

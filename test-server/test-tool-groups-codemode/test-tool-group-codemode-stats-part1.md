@@ -250,7 +250,7 @@ stats Group (19 tools +1 for code mode)
 1. `pg_stats_descriptive({table: "test_measurements", column: "temperature"})` → verify `mean`, `stddev`, `min`, `max` present
 2. `pg_stats_percentiles({table: "test_measurements", column: "temperature", percentiles: [0.25, 0.5, 0.75]})` → verify 3 percentile values
 3. `pg_stats_correlation({table: "test_measurements", column1: "temperature", column2: "humidity"})` → verify correlation value between -1 and 1
-4. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify happy path expected behavior
+4. `pg.stats.regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify `{slope, intercept, rSquared}` regression statistics returned
 5. `pg_stats_time_series({table: "test_measurements", timeColumn: "measured_at", valueColumn: "temperature", interval: "day"})` → verify time series data returned
 6. `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: 10})` → verify `histogram` array with 10 entries
 7. `pg_stats_hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 27})` → verify `results.pValue` present
@@ -266,7 +266,7 @@ stats Group (19 tools +1 for code mode)
 14. 🔴 `pg_stats_sampling({table: "test_measurements", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `sampleSize` (wrong-type numeric param)
 15. 🔴 `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `buckets` (wrong-type numeric param)
 16. 🔴 `pg_stats_correlation({})` → `{success: false, error: "..."}` (Zod validation)
-17. 🔴 `pg_stats_regression({})` → verify structured P154 error response or valid defaults
+17. 🔴 `pg.stats.regression({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `xColumn`, and `yColumn`)
 18. 🔴 `pg_stats_time_series({})` → `{success: false, error: "..."}` (Zod validation)
 19. 🔴 `pg_stats_hypothesis({})` → `{success: false, error: "..."}` (Zod validation)
 20. 🔴 `pg_stats_rank({})` → `{success: false, error: "..."}` (Zod validation)

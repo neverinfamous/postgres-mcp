@@ -257,11 +257,11 @@ partman Tool Group (10 tools +1 for code mode)
 8. 🔴 `pg_partman_create_parent({})` → `{success: false, error: "..."}` (Zod validation)
 9. 🔴 `pg_partman_partition_data({parentTable: "test_logs", batchSize: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `batchSize` (wrong-type numeric param)
 
-10. `pg_partman_create_extension()` → verify happy path expected behavior
-11. 🔴 `pg_partman_create_extension({})` → verify structured P154 error response or valid defaults
-12. `pg_partman_check_default()` → verify happy path expected behavior
-13. 🔴 `pg_partman_check_default({})` → verify structured P154 error response or valid defaults
-14. `pg_partman_set_retention()` → verify happy path expected behavior
-15. 🔴 `pg_partman_set_retention({})` → verify structured P154 error response or valid defaults
-16. `pg_partman_undo_partition()` → verify happy path expected behavior
-17. 🔴 `pg_partman_undo_partition({})` → verify structured P154 error response or valid defaults
+10. `pg.partman.createExtension()` → verify `{success: true}` (idempotent when `pg_partman` is already installed)
+11. 🔴 `pg.partman.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+12. `pg.partman.checkDefault({parentTable: "public.test_logs"})` → verify default-partition row check result (or structured error if not managed by `pg_partman`)
+13. 🔴 `pg.partman.checkDefault({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `parentTable`)
+14. `pg.partman.setRetention({parentTable: "public.temp_partman_test", retention: "30 days"})` (on a managed `temp_partman_test` set; clean up afterward) → verify `{success: true}` retention updated
+15. 🔴 `pg.partman.setRetention({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `parentTable` and `retention`)
+16. `pg.partman.undoPartition({parentTable: "public.temp_partman_test", targetTable: "public.temp_partman_target"})` (on a managed `temp_partman_test` set; `DROP` temp tables afterward) → verify undo result
+17. 🔴 `pg.partman.undoPartition({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `parentTable` and `targetTable`)

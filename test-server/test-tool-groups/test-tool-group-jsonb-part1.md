@@ -267,15 +267,17 @@ jsonb Tool Group (20 tools +1 for code mode):
 6. 🔴 `pg_jsonb_keys({})` → `{success: false, error: "..."}` (Zod validation)
 7. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", value: {"type": "article"}, limit: "abc"})` → verify structured `VALIDATION_ERROR` (`JsonbBasicLimitSchema` uses `coerceStrictNumber` and rejects `"abc"`)
 
-8. `pg_jsonb_agg()` → verify happy path expected behavior
-9. 🔴 `pg_jsonb_agg({})` → verify structured P154 error response or valid defaults
-10. `pg_jsonb_path_query()` → verify happy path expected behavior
-11. 🔴 `pg_jsonb_path_query({})` → verify structured P154 error response or valid defaults
-12. `pg_jsonb_array()` → verify happy path expected behavior
-13. 🔴 `pg_jsonb_array({})` → verify structured P154 error response or valid defaults
-14. `pg_jsonb_set()` → verify happy path expected behavior
-15. 🔴 `pg_jsonb_set({})` → verify structured P154 error response or valid defaults
-16. `pg_jsonb_insert()` → verify happy path expected behavior
-17. 🔴 `pg_jsonb_insert({})` → verify structured P154 error response or valid defaults
-18. `pg_jsonb_delete()` → verify happy path expected behavior
-19. 🔴 `pg_jsonb_delete({})` → verify structured P154 error response or valid defaults
+8. `pg_jsonb_agg({table: "test_jsonb_docs", select: ["id", "metadata"], limit: 5})` → verify aggregated JSONB array returned
+9. 🔴 `pg_jsonb_agg({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`)
+10. `pg_jsonb_path_query({table: "test_jsonb_docs", column: "metadata", path: "$.type", limit: 5})` → verify matching JSONPath values returned
+11. 🔴 `pg_jsonb_path_query({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `json` or `table`+`column` and `path`)
+12. `pg_jsonb_array({elements: ["a", "b", "c"]})` → verify JSONB array `["a", "b", "c"]` returned
+13. 🔴 `pg_jsonb_array({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `elements`)
+14. `pg_jsonb_object({keys: ["a", "b"], values: ["1", "2"]})` → verify JSONB object `{"a": "1", "b": "2"}` returned
+15. 🔴 `pg_jsonb_object({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `keys`/`values`)
+16. `pg_jsonb_set({table: "temp_jsonb_set", column: "data", path: "status", value: "done", where: "id = 1"})` (create `temp_jsonb_set(id int, data jsonb)` with 1 row first, `DROP` after) → verify `{success: true}` and updated value
+17. 🔴 `pg_jsonb_set({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, `path`, and `where`)
+18. `pg_jsonb_insert({table: "temp_jsonb_ins", column: "data", path: "tags.0", value: "new", where: "id = 1"})` (create `temp_jsonb_ins(id int, data jsonb)` with `{"tags":[]}` first, `DROP` after) → verify `{success: true}` and inserted element
+19. 🔴 `pg_jsonb_insert({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, `path`, and `where`)
+20. `pg_jsonb_delete({table: "temp_jsonb_del", column: "data", path: "tmp", where: "id = 1"})` (create `temp_jsonb_del(id int, data jsonb)` with `{"tmp":1,"keep":2}` first, `DROP` after) → verify `{success: true}` and key removed
+21. 🔴 `pg_jsonb_delete({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, `path`, and `where`)

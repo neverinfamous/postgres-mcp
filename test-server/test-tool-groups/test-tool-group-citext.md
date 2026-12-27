@@ -253,7 +253,7 @@ citext Tool Group (6 tools +1 for code mode)
 5. 🔴 `pg_citext_compare({})` → `{success: false, error: "..."}` (Zod validation — missing `value1`/`value2`)
 6. 🔴 `pg_citext_schema_advisor({table: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
 
-7. `pg_citext_create_extension()` → verify happy path expected behavior
-8. 🔴 `pg_citext_create_extension({})` → verify structured P154 error response or valid defaults
-9. `pg_citext_convert_column()` → verify happy path expected behavior
-10. 🔴 `pg_citext_convert_column({})` → verify structured P154 error response or valid defaults
+7. `pg_citext_create_extension()` → verify `{success: true}` (idempotent when `citext` is already installed)
+8. 🔴 `pg_citext_create_extension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+9. `pg_citext_convert_column({table: "temp_citext_test", column: "email"})` (create `temp_citext_test(email text)` first, `DROP` after) → verify `{success: true}` and column converted to `citext`
+10. 🔴 `pg_citext_convert_column({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table` and `column`)

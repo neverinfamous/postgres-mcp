@@ -58,6 +58,7 @@ describe("scripts/verify-ssot.ts", () => {
       expect(report.ok).toBe(true);
       expect(report.totalTools).toBe(320);
       expect(report.groups).toBe(29);
+      expect(report.duplicateTools).toEqual([]);
       expect(report.brokenAliases).toEqual([]);
 
       for (const suite of [
@@ -66,6 +67,7 @@ describe("scripts/verify-ssot.ts", () => {
         "test-server/test-advanced",
       ]) {
         expect(report.suites[suite]?.missingTools).toEqual([]);
+        expect(report.suites[suite]?.unresolvedCalls).toEqual([]);
         expect(report.suites[suite]?.staleCounts).toEqual([]);
       }
 
@@ -76,6 +78,62 @@ describe("scripts/verify-ssot.ts", () => {
   });
 
   describe("verifySsot (synthetic fixture)", () => {
+    it("excludes README.md and pre-checklist headers, detects unresolved pg.* calls, and catches expanded stale counts", () => {
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-hardened-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(
+          tmpRoot,
+          "test-server/test-tool-groups-codemode",
+        );
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+
+        // README.md mentions pg_read_query, and checklist omits it in the body (only in header above **Checklist:**)
+        fs.writeFileSync(path.join(tgDir, "README.md"), "pg_read_query\nLegacy 24 prompts\n", "utf8");
+        fs.writeFileSync(
+          path.join(tgDir, "all.md"),
+          `Header: pg_read_query\n\n**Checklist:**\n${allNonCodemode.filter((t) => t !== "pg_read_query").join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "all.md"),
+          `${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "all.md"),
+          `${allNonCodemode.join("\n")}\n15 baseline test_* tables\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suites["test-server/test-tool-groups"]?.missingTools).toEqual([
+          "pg_read_query (core)",
+        ]);
+        expect(report.suites["test-server/test-tool-groups"]?.staleCounts).toEqual([
+          { file: "README.md", line: 2, match: "24 prompts" },
+        ]);
+        expect(report.suites["test-server/test-tool-groups-codemode"]?.unresolvedCalls).toEqual([
+          "pg.core.nonexistentHelper()",
+        ]);
+        expect(report.suites["test-server/test-advanced"]?.staleCounts).toEqual([
+          { file: "all.md", line: 320, match: "15 baseline test_* tables" },
+        ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
     it("resolves Code Mode aliases in test-advanced and flags missing tools and stale counts", () => {
       const tmpRoot = path.join(
         os.tmpdir(),

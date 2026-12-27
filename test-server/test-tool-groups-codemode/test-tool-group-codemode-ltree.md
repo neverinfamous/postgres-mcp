@@ -256,9 +256,9 @@ Paths: `electronics`, `electronics.phones`, `electronics.phones.smartphones`, `e
 7. 🔴 `pg_ltree_query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error: "..."}` handler error
 8. 🔴 `pg_ltree_subpath({})` → `{success: false, error: "..."}` (Zod validation)
 
-9. `pg_ltree_create_extension()` → verify happy path expected behavior
-10. 🔴 `pg_ltree_create_extension({})` → verify structured P154 error response or valid defaults
-11. `pg_ltree_convert_column()` → verify happy path expected behavior
-12. 🔴 `pg_ltree_convert_column({})` → verify structured P154 error response or valid defaults
-13. `pg_ltree_create_index()` → verify happy path expected behavior
-14. 🔴 `pg_ltree_create_index({})` → verify structured P154 error response or valid defaults
+9. `pg.ltree.createExtension()` → verify idempotent `{success: true}`
+10. 🔴 `pg.ltree.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+11. `pg.ltree.convertColumn({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first, `DROP` after) → verify column converted to `ltree`
+12. 🔴 `pg.ltree.convertColumn({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+13. `pg.ltree.createIndex({table: "temp_ltree_test", column: "path"})` (drop `temp_ltree_test` after) → verify GiST index created
+14. 🔴 `pg.ltree.createIndex({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

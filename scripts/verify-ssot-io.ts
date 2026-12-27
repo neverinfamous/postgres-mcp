@@ -1,15 +1,120 @@
 /**
  * postgres-mcp - SSoT Verifier Markdown Formatter & Safe Report Writer
  *
- * [INTENT]: Cohesive formatting and bounded symlink-safe output helpers split
- * from `scripts/verify-ssot.ts` to keep both modules well below the 500-line cap.
+ * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
+ * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
+ * `CROSS_GROUP_WRAPPERS`, and bounded symlink-safe output helpers split from
+ * `scripts/verify-ssot.ts` to keep both modules well below the 500-line cap.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
-import type { VerifySsotReport } from "./verify-ssot.ts";
+import { METHOD_ALIASES } from "../src/codemode/api/maps-aliases.ts";
+import { TOP_LEVEL_ALIASES_PART_1 } from "../src/codemode/api/aliases-part1.ts";
+import { TOP_LEVEL_ALIASES_PART_2 } from "../src/codemode/api/aliases-part2.ts";
+import type { StaleCountHit, VerifySsotReport } from "./verify-ssot.ts";
+
+const TOP_LEVEL_ALIASES = [...TOP_LEVEL_ALIASES_PART_1, ...TOP_LEVEL_ALIASES_PART_2];
+const LINE_SPLIT_RE = /\r?\n/;
+const STALE_COUNT_RE =
+  /\b(?:(?:278|284|290|300|305|310|311|312|315|318)\s+(?:tools|specialized)|(?:25|26|27)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables)\b/gi;
+
+// [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
+export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
+  pg_replication_status: [{ group: "monitoring", method: "replicationStatus" }],
+  pg_recovery_status: [{ group: "monitoring", method: "recoveryStatus" }],
+};
+
+export function sliceChecklistBody(text: string): string {
+  const markers = ["**Checklist:**", "**Checklist**", "### Category"];
+  let earliest = -1;
+  for (const marker of markers) {
+    const idx = text.indexOf(marker);
+    if (idx !== -1 && (earliest === -1 || idx < earliest)) earliest = idx;
+  }
+  return earliest === -1 ? text : text.slice(earliest);
+}
+
+export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const wrappers of Object.values(CROSS_GROUP_WRAPPERS)) {
+    for (const w of wrappers) {
+      const set = map.get(w.group) ?? new Set<string>();
+      set.add(w.method);
+      map.set(w.group, set);
+    }
+  }
+  return map;
+}
+
+/**
+ * Validate `METHOD_ALIASES` (no shadowing, valid same-group target) and `TOP_LEVEL_ALIASES`
+ * (no group-name collision, target resolves to a canonical method or same-group alias).
+ */
+export function validateAliases(
+  canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  groupNames: ReadonlySet<string>,
+): { brokenAliases: string[]; aliasesByGroupAndTarget: Map<string, Map<string, string[]>>; aliasNamesByGroup: Map<string, Set<string>> } {
+  const brokenAliases: string[] = [];
+  const aliasesByGroupAndTarget = new Map<string, Map<string, string[]>>();
+  const aliasNamesByGroup = new Map<string, Set<string>>();
+
+  for (const [group, aliasMap] of Object.entries(METHOD_ALIASES)) {
+    const canonical = canonicalByGroup.get(group);
+    const byTarget = new Map<string, string[]>();
+    const names = new Set<string>();
+    for (const [alias, target] of Object.entries(aliasMap)) {
+      if (canonical?.has(alias)) {
+        brokenAliases.push(`${group}.${alias} shadows canonical method`);
+        continue;
+      }
+      if (!canonical?.has(target)) {
+        brokenAliases.push(`${group}.${alias} -> ${target} (missing in ${group})`);
+        continue;
+      }
+      names.add(alias);
+      const list = byTarget.get(target) ?? [];
+      list.push(alias);
+      byTarget.set(target, list);
+    }
+    aliasesByGroupAndTarget.set(group, byTarget);
+    aliasNamesByGroup.set(group, names);
+  }
+
+  for (const entry of TOP_LEVEL_ALIASES) {
+    if (groupNames.has(entry.bindingName)) {
+      brokenAliases.push(`top-level ${entry.bindingName} collides with group name`);
+    }
+    const validTarget =
+      canonicalByGroup.get(entry.group)?.has(entry.methodName) === true ||
+      aliasNamesByGroup.get(entry.group)?.has(entry.methodName) === true;
+    if (!validTarget) {
+      brokenAliases.push(`top-level ${entry.bindingName} -> ${entry.group}.${entry.methodName} (missing target)`);
+    }
+  }
+
+  return { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup };
+}
+
+export function collectStaleCounts(
+  files: readonly { name: string; text: string }[],
+): StaleCountHit[] {
+  const hits: StaleCountHit[] = [];
+  for (const file of files) {
+    const lines = file.text.split(LINE_SPLIT_RE);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx] ?? "";
+      STALE_COUNT_RE.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = STALE_COUNT_RE.exec(line)) !== null) {
+        hits.push({ file: file.name, line: idx + 1, match: match[0] });
+      }
+    }
+  }
+  return hits;
+}
 
 export function formatSsotMarkdown(report: VerifySsotReport): string {
   const lines: string[] = [
@@ -19,12 +124,15 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     `- **Meta Groups:** ${String(report.metaGroups)}`,
     `- **Prompts:** ${String(report.prompts)}`,
     `- **Resource URIs Scanned:** ${String(report.resources)}`,
-    `- **Broken METHOD_ALIASES:** ${String(report.brokenAliases.length)}`, "",
+    `- **Duplicate TOOL_GROUPS Tools:** ${String(report.duplicateTools.length)}`,
+    `- **Broken Aliases:** ${String(report.brokenAliases.length)}`, "",
     "## Tool Groups",
     ...Object.entries(TOOL_GROUPS).map(([group, tools]) => `- **${group}** (${String(tools.length)}): ${tools.map((t) => `\`${t}\``).join(", ")}`), "",
     "## Prompts", ...report.promptNames.map((p) => `- \`${p}\``), "",
     "## Resources", ...report.resourceUris.map((r) => `- \`${r}\``), "",
-    "## Broken METHOD_ALIASES",
+    "## Duplicate Tools",
+    ...(report.duplicateTools.length === 0 ? ["- None"] : report.duplicateTools.map((d) => `- ${d}`)), "",
+    "## Broken Aliases",
     ...(report.brokenAliases.length === 0 ? ["- None"] : report.brokenAliases.map((b) => `- ${b}`)), "",
     "## Suite Parity",
   ];
@@ -32,6 +140,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
   for (const [suite, info] of Object.entries(report.suites)) {
     lines.push(`### \`${suite}\` (${String(info.fileCount)} files)`);
     lines.push(`- Missing tools: ${String(info.missingTools.length)}${info.missingTools.length > 0 ? ` -> ${info.missingTools.join(", ")}` : ""}`);
+    lines.push(`- Unresolved calls: ${String(info.unresolvedCalls.length)}${info.unresolvedCalls.length > 0 ? ` -> ${info.unresolvedCalls.join(", ")}` : ""}`);
     lines.push(`- Stale counts: ${String(info.staleCounts.length)}${info.staleCounts.length > 0 ? ` -> ${info.staleCounts.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
   }
 

@@ -75,6 +75,7 @@ describe("SEP-2640 Bundled Agent Skills", () => {
 
         const fetched = await skillsClient.get(uri);
         expect(fetched.skill.frontmatter.name).toBe(name);
+        expect(fetched.skill.frontmatter.description.trim().length).toBeGreaterThan(0);
 
         const file = await skillsClient.read(skillMeta);
         expect(file.verified).toBe(true);
@@ -88,6 +89,32 @@ describe("SEP-2640 Bundled Agent Skills", () => {
   },
   15_000,
   );
+
+  it("keeps skills/README.md path-neutral and aligned with src/cli/ flags", async () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const localPathRe = /(?:[A-Za-z]:\\Users\\|\/Users\/|\/home\/|\/mnt\/[a-z]\/)/;
+    const skillsReadme = await readFile(
+      path.join(repoRoot, "skills", "README.md"),
+      "utf8",
+    );
+    expect(skillsReadme).not.toMatch(localPathRe);
+
+    const cliDir = path.join(repoRoot, "src", "cli");
+    const cliFiles = (await readdir(cliDir)).filter((f) => f.endsWith(".ts"));
+    const cliSources = await Promise.all(
+      cliFiles.map((f) => readFile(path.join(cliDir, f), "utf8")),
+    );
+    const cliCombined = cliSources.join("\n");
+    const knownFlags = new Set(
+      [...cliCombined.matchAll(/--([a-z][a-z0-9-]*)/g)].map((m) => `--${m[1]}`),
+    );
+    const readmeFlags = [
+      ...skillsReadme.matchAll(/`(--[a-z][a-z0-9-]*)`/g),
+    ].map((m) => m[1] ?? "");
+    for (const flag of readmeFlags) {
+      expect(knownFlags).toContain(flag);
+    }
+  });
 
   it("explicitly lists every top-level bundled skill in package.json files (no blanket skills/)", async () => {
     const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");

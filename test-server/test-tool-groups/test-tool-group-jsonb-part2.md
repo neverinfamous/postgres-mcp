@@ -272,13 +272,13 @@ jsonb Tool Group (20 tools +1 for code mode):
 
 15. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — returns structured `VALIDATION_ERROR` rejecting non-numeric `sampleSize` (strict integer validation)
 
-16. `pg_jsonb_index_suggest()` → verify happy path expected behavior
-17. 🔴 `pg_jsonb_index_suggest({})` → verify structured P154 error response or valid defaults
-18. `pg_jsonb_security_scan()` → verify happy path expected behavior
-19. 🔴 `pg_jsonb_security_scan({})` → verify structured P154 error response or valid defaults
-20. `pg_jsonb_merge()` → verify happy path expected behavior
-21. 🔴 `pg_jsonb_merge({})` → verify structured P154 error response or valid defaults
-22. `pg_jsonb_normalize()` → verify happy path expected behavior
-23. 🔴 `pg_jsonb_normalize({})` → verify structured P154 error response or valid defaults
-24. `pg_jsonb_strip_nulls()` → verify happy path expected behavior
-25. 🔴 `pg_jsonb_strip_nulls({})` → verify structured P154 error response or valid defaults
+16. `pg_jsonb_index_suggest({table: "test_jsonb_docs", column: "metadata", sampleSize: 100})` → verify GIN/expression index suggestions returned
+17. 🔴 `pg_jsonb_index_suggest({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table` and `column`)
+18. `pg_jsonb_security_scan({table: "test_jsonb_docs", column: "metadata", sampleSize: 100})` → verify scan findings summary returned
+19. 🔴 `pg_jsonb_security_scan({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table` and `column`)
+20. `pg_jsonb_merge({base: {"a": 1, "b": {"x": 1}}, overlay: {"b": {"y": 2}, "c": 3}, deep: true})` → verify merged result `{"a": 1, "b": {"x": 1, "y": 2}, "c": 3}`
+21. 🔴 `pg_jsonb_merge({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `base` and `overlay`)
+22. `pg_jsonb_normalize({table: "test_jsonb_docs", column: "metadata", mode: "keys", limit: 5})` → verify normalized key-value rows returned
+23. 🔴 `pg_jsonb_normalize({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `json` or `table`+`column`)
+24. `pg_jsonb_strip_nulls({json: {"a": 1, "b": null, "c": {"d": null, "e": 2}}})` → verify null keys removed (`{"a": 1, "c": {"e": 2}}`)
+25. 🔴 `pg_jsonb_strip_nulls({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `json` or `table`+`column`)

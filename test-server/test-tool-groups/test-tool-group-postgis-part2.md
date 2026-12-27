@@ -255,13 +255,13 @@ Test distance calculations between cities (e.g., New York ↔ London).
 2. `pg_geo_index_optimize({table: "test_locations"})` → verify spatial index analysis returned
 3. 🔴 `pg_geocode({})` → `{success: false, error: "..."}` (Zod validation — missing required `lat`/`lng`)
 
-4. `pg_geo_transform()` → verify happy path expected behavior
-5. 🔴 `pg_geo_transform({})` → verify structured P154 error response or valid defaults
-6. `pg_geo_cluster()` → verify happy path expected behavior
-7. 🔴 `pg_geo_cluster({})` → verify structured P154 error response or valid defaults
-8. `pg_geometry_buffer()` → verify happy path expected behavior
-9. 🔴 `pg_geometry_buffer({})` → verify structured P154 error response or valid defaults
-10. `pg_geometry_intersection()` → verify happy path expected behavior
-11. 🔴 `pg_geometry_intersection({})` → verify structured P154 error response or valid defaults
-12. `pg_geometry_transform()` → verify happy path expected behavior
-13. 🔴 `pg_geometry_transform({})` → verify structured P154 error response or valid defaults
+4. `pg_geo_transform({table: "test_locations", column: "location", toSrid: 3857, limit: 5})` → verify transformed geometries returned
+5. 🔴 `pg_geo_transform({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `toSrid`)
+6. `pg_geo_cluster({table: "test_locations", column: "location", method: "kmeans", numClusters: 2, limit: 10})` → verify cluster assignments returned
+7. 🔴 `pg_geo_cluster({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table` and `column`)
+8. `pg_geometry_buffer({geometry: "POINT(-74.006 40.7128)", distance: 1000})` → verify buffered GeoJSON/WKT geometry returned
+9. 🔴 `pg_geometry_buffer({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `geometry` and `distance`)
+10. `pg_geometry_intersection({geometry1: "POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))", geometry2: "POLYGON((1 1, 3 1, 3 3, 1 3, 1 1))"})` → verify intersection geometry returned
+11. 🔴 `pg_geometry_intersection({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `geometry1` and `geometry2`)
+12. `pg_geometry_transform({geometry: "POINT(-74.006 40.7128)", fromSrid: 4326, toSrid: 3857})` → verify transformed coordinates returned
+13. 🔴 `pg_geometry_transform({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `geometry` and `toSrid`)

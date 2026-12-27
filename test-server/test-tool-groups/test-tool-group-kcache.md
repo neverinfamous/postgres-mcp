@@ -249,9 +249,9 @@ kcache Tool Group (7 tools +1 for code mode)
 4. `pg_kcache_database_stats()` → verify per-database stats returned
 5. 🔴 `pg_kcache_query_stats({limit: -1})` → verify returns handler error or graceful response (not MCP error)
 
-6. `pg_kcache_create_extension()` → verify happy path expected behavior
-7. 🔴 `pg_kcache_create_extension({})` → verify structured P154 error response or valid defaults
-8. `pg_kcache_resource_analysis()` → verify happy path expected behavior
-9. 🔴 `pg_kcache_resource_analysis({})` → verify structured P154 error response or valid defaults
-10. `pg_kcache_reset()` → verify happy path expected behavior
-11. 🔴 `pg_kcache_reset({})` → verify structured P154 error response or valid defaults
+6. `pg_kcache_create_extension()` → verify `{success: true}` (idempotent when `pg_stat_kcache` is installed, or structured error if `shared_preload_libraries` lacks it)
+7. 🔴 `pg_kcache_create_extension({})` → verify clean `{success: true}` or structured extension-missing error (`KcacheCreateExtensionSchema` is `z.object({})`)
+8. `pg_kcache_resource_analysis({limit: 5})` → verify `{success: true, queries, count}` or structured extension-missing error
+9. 🔴 `pg_kcache_resource_analysis({limit: -1})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (invalid `limit`)
+10. `pg_kcache_reset()` → verify `{success: true}` (or structured extension-missing error if `pg_stat_kcache` is unavailable)
+11. 🔴 `pg_kcache_reset({})` → verify clean `{success: true}` or structured extension-missing error (`KcacheResetSchema` is `z.object({})`)

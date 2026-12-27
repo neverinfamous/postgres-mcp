@@ -264,15 +264,15 @@ admin Tool Group (13 tools +1 code mode):
 10. 🔴 `pg_reindex({})` → `{success: false, error: "..."}` (Zod validation)
 11. 🔴 `pg_cancel_backend({pid: "abc"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Code Mode invokes handler directly without MCP SDK `inputSchema` validation)
 
-12. `pg_terminate_backend({pid: 99999})` → verify structured `PROCESS_NOT_FOUND` (no active backend with PID 99999)
-13. 🔴 `pg_terminate_backend({})` → verify structured P154 error response or valid defaults
-14. `pg_reload_conf()` → verify happy path expected behavior
-15. 🔴 `pg_reload_conf({})` → verify structured P154 error response or valid defaults
-16. `pg_reset_stats()` → verify happy path expected behavior
-17. 🔴 `pg_reset_stats({})` → verify structured P154 error response or valid defaults
-18. `pg_cluster()` → verify happy path expected behavior
-19. 🔴 `pg_cluster({})` → verify structured P154 error response or valid defaults
-20. `pg_vacuum_analyze()` → verify happy path expected behavior
-21. 🔴 `pg_vacuum_analyze({})` → verify structured P154 error response or valid defaults
+12. `pg.admin.terminateBackend({pid: 99999})` → verify structured `PROCESS_NOT_FOUND` (no active backend with PID 99999)
+13. 🔴 `pg.admin.terminateBackend({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+14. `pg.admin.reloadConf()` → `{success: true}` (reloads PostgreSQL configuration)
+15. 🔴 `pg.admin.reloadConf({invalidParam: true})` → verify handler returns `{success: true}` (optional no-arg tool ignores unknown keys in relaxed Base schema) or clean structured error
+16. `pg.admin.resetStats()` → `{success: true}` (resets PostgreSQL statistics counters)
+17. 🔴 `pg.admin.resetStats({invalidParam: true})` → verify clean structured response (no raw MCP error)
+18. `pg.admin.cluster({table: "test_products"})` → verify `{success: true}` or structured error if table has no clustered index
+19. 🔴 `pg.admin.cluster({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+20. `pg.admin.vacuumAnalyze({table: "test_products"})` → `{success: true}`
+21. 🔴 `pg.admin.vacuumAnalyze({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 22. `pg.admin.serverConfig({action: "get"})` → verify structured config; 🔴 `pg.admin.serverConfig({action: "set", setting: "logLevel", value: "invalid_level"})` → `{success: false}`
 23. `pg.admin.auditSearch({limit: 10})` → verify audit search; 🔴 `pg.admin.auditSearch({limit: -1})` → `{success: false}`

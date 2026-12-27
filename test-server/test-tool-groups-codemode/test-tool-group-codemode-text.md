@@ -264,15 +264,15 @@ Searchable terms: `PostgreSQL`, `database`, `full-text`, `search`, `performance`
 10. 🔴 `pg_trigram_similarity({})` → `{success: false, error: "..."}` (Zod validation)
 11. 🔴 `pg_text_search({table: "test_articles", column: "body", query: "test", limit: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
-12. `pg_text_rank()` → verify happy path expected behavior
-13. 🔴 `pg_text_rank({})` → verify structured P154 error response or valid defaults
-14. `pg_text_headline()` → verify happy path expected behavior
-15. 🔴 `pg_text_headline({})` → verify structured P154 error response or valid defaults
-16. `pg_create_fts_index()` → verify happy path expected behavior
-17. 🔴 `pg_create_fts_index({})` → verify structured P154 error response or valid defaults
-18. `pg_regexp_match()` → verify happy path expected behavior
-19. 🔴 `pg_regexp_match({})` → verify structured P154 error response or valid defaults
-20. `pg_like_search()` → verify happy path expected behavior
-21. 🔴 `pg_like_search({})` → verify structured P154 error response or valid defaults
-22. `pg_text_sentiment()` → verify happy path expected behavior
-23. 🔴 `pg_text_sentiment({})` → verify structured P154 error response or valid defaults
+12. `pg.text.rank({table: "test_articles", column: "body", query: "database", limit: 5})` → verify ranked rows returned with numeric `rank`
+13. 🔴 `pg.text.rank({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `query`)
+14. `pg.text.headline({table: "test_articles", column: "body", query: "database", limit: 3})` → verify highlighted snippet headlines returned
+15. 🔴 `pg.text.headline({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `query`)
+16. `pg.text.createFtsIndex({table: "temp_fts_test", column: "body"})` (create `temp_fts_test(id serial primary key, body text)` first, `DROP` after) → verify GIN FTS index created
+17. 🔴 `pg.text.createFtsIndex({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table` and `column`)
+18. `pg.text.regexpMatch({table: "test_articles", column: "body", pattern: "post.*", flags: "i", limit: 5})` → verify matching rows returned
+19. 🔴 `pg.text.regexpMatch({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `pattern`)
+20. `pg.text.likeSearch({table: "test_articles", column: "body", pattern: "%postgres%", limit: 5})` → verify matching rows returned
+21. 🔴 `pg.text.likeSearch({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `pattern`)
+22. `pg.text.sentiment({text: "PostgreSQL is fast, reliable, and awesome"})` → verify `{sentiment, score}` returned
+23. 🔴 `pg.text.sentiment({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `text`)

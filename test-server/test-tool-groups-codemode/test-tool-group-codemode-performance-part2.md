@@ -304,17 +304,17 @@ performance Tool Group (24 tools +1 code mode)
 
 **Remaining tools:**
 
-30. `pg_index_recommendations()` → verify happy path expected behavior
-31. 🔴 `pg_index_recommendations({})` → verify structured P154 error response or valid defaults
-32. `pg_vacuum_stats()` → verify happy path expected behavior
-33. 🔴 `pg_vacuum_stats({})` → verify structured P154 error response or valid defaults
+30. `pg.performance.indexRecommendations({table: "test_orders"})` → verify `{recommendations: [...]}`
+31. 🔴 `pg.performance.indexRecommendations({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+32. `pg.performance.vacuumStats()` → verify `{tables: [...]}`
+33. 🔴 `pg.performance.vacuumStats({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 34. `pg_query_plan_compare({sql1: "SELECT * FROM test_products WHERE id = 1", sql2: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify plan comparison
 35. 🔴 `pg_query_plan_compare({})` → verify structured `VALIDATION_ERROR` (missing required `sql1`/`sql2`)
-36. `pg_performance_baseline()` → verify happy path expected behavior
-37. 🔴 `pg_performance_baseline({})` → verify structured P154 error response or valid defaults
-38. `pg_connection_pool_optimize()` → verify happy path expected behavior
-39. 🔴 `pg_connection_pool_optimize({})` → verify structured P154 error response or valid defaults
+36. `pg.performance.baseline()` → verify baseline metrics snapshot
+37. 🔴 `pg.performance.baseline({name: 123})` → verify structured `VALIDATION_ERROR` or clean handling (schema only accepts optional `name?: string`)
+38. `pg.performance.connectionPoolOptimize()` → verify pool sizing recommendations
+39. 🔴 `pg.performance.connectionPoolOptimize({unexpectedKey: true})` → verify structured `VALIDATION_ERROR` (`ConnectionPoolOptimizeInputSchema` is `z.object({}).strict()`)
 40. `pg_partition_strategy_suggest({table: "test_events"})` → verify partitioning suggestion
 41. 🔴 `pg_partition_strategy_suggest({})` → verify structured `VALIDATION_ERROR` (missing required `table`)
-42. `pg_query_plan_stats()` → verify happy path expected behavior
-43. 🔴 `pg_query_plan_stats({})` → verify structured P154 error response or valid defaults
+42. `pg.performance.queryPlanStats()` → verify plan cache / stats output
+43. 🔴 `pg.performance.queryPlanStats({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

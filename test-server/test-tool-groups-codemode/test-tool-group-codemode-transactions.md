@@ -262,4 +262,4 @@ transactions Tool Group (8 tools +1 for code mode):
 **Code mode parity (pg_transaction_status):**
 
 15. `pg_execute_code({code: "const tx = await pg.transactions.begin(); const s = await pg.transactions.status({transactionId: tx.transactionId}); await pg.transactions.rollback({transactionId: tx.transactionId}); return s"})` → verify `{status: "active"}`
-16. `pg_execute_code({code: "return await pg.transactions.help()"})` → verify `status` appears in method list
+16. `pg_execute_code({code: "return await pg.transactions.help()"})` → verify `status` appears in `methodAliases` and `transactionStatus` appears in `methods`

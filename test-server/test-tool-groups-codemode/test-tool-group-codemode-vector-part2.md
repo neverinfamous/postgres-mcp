@@ -248,20 +248,20 @@ vector Tool Group (16 tools +1 for code mode)
 1. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}` (or `count: 75` with `test-resources.sql`)
 2. `pg_vector_validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
 3. `pg_vector_validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
-4. `pg_vector_cluster()` → verify happy path expected behavior
-5. `pg_vector_index_optimize()` → verify happy path expected behavior
-6. `pg_hybrid_search()` → verify happy path expected behavior
-7. `pg_vector_performance()` → verify happy path expected behavior
-8. `pg_vector_dimension_reduce()` → verify happy path expected behavior
-9. `pg_vector_embed()` → verify happy path expected behavior
+4. `pg.vector.cluster({table: "test_embeddings", column: "embedding", k: 3})` → verify clusters returned
+5. `pg.vector.indexOptimize({table: "test_embeddings", column: "embedding"})` → verify index recommendations returned
+6. `pg.vector.hybridSearch({table: "test_embeddings", vectorColumn: "embedding", textColumn: "content", vector: [0.1, 0.2], query: "tech", limit: 5})` → verify hybrid results or `DIMENSION_MISMATCH`
+7. `pg.vector.performance({table: "test_embeddings", column: "embedding"})` → verify benchmark/stats returned
+8. `pg.vector.dimensionReduce({vector: [1,0,0,1], targetDimensions: 2})` → verify reduced vector returned
+9. `pg.vector.embed({text: "postgresql vector search", dimensions: 8})` → verify embedding vector returned
 
 **Domain and Zod error paths (🔴):**
 
 10. 🔴 `pg_vector_validate({})` → `{success: false, error: "..."}` (Zod validation — missing required `vector`)
-11. 🔴 `pg_vector_aggregate({})` → verify structured P154 error response or valid defaults
-12. 🔴 `pg_vector_cluster({})` → verify structured P154 error response or valid defaults
-13. 🔴 `pg_vector_index_optimize({})` → verify structured P154 error response or valid defaults
-14. 🔴 `pg_hybrid_search({})` → verify structured P154 error response or valid defaults
-15. 🔴 `pg_vector_performance({})` → verify structured P154 error response or valid defaults
-16. 🔴 `pg_vector_dimension_reduce({})` → verify structured P154 error response or valid defaults
-17. 🔴 `pg_vector_embed({})` → verify structured P154 error response or valid defaults
+11. 🔴 `pg.vector.aggregate({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+12. 🔴 `pg.vector.cluster({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+13. 🔴 `pg.vector.indexOptimize({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+14. 🔴 `pg.vector.hybridSearch({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+15. 🔴 `pg.vector.performance({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+16. 🔴 `pg.vector.dimensionReduce({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+17. 🔴 `pg.vector.embed({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

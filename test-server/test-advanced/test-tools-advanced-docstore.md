@@ -238,7 +238,7 @@ DROP TABLE IF EXISTS stress_doc_test;
 
 Test tools against extreme parameters, zero-state inputs, and boundary sizing.
 
-1. `pg_doc_find` → Supply `limit: 0` boundary edge case. Verify whether handler returns empty documents array or clamps to minimum natively.
+1. `pg_doc_find` → Supply `limit: 0` boundary edge case. Verify `FindSchema` (`.int().min(1).max(1000)`) returns a structured `VALIDATION_ERROR` (`{success: false, code: "VALIDATION_ERROR"}`) rather than returning empty documents or clamping.
 2. `pg_doc_find` → Supply extreme `limit: 999999` on `test_documents` (5 rows). Verify `FindSchema` (`max: 1000`) returns a structured `VALIDATION_ERROR` — and verify `limit: 1000` succeeds and returns all 5 documents.
 3. `pg_doc_add` → Supply empty documents array `documents: []`. Verify Zod or handler enforcement triggers structured error `{success: false}` — not raw MCP `-32602`.
 4. `pg_doc_find` → Execute on `stress_doc_empty` collection (create it empty first). Verify clean empty array returned `{success: true, documents: [], count: 0}` — no null leakage.

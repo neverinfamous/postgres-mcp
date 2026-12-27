@@ -297,7 +297,7 @@ backup Tool Group (12 tools +1 for code mode)
 
 **Code mode parity:**
 
-27. `await pg.backup.help()` → verify lists audit backup methods (`listBackups`, `diffBackup`, `restoreBackup`)
+27. `await pg.backup.help()` → verify shorthand aliases (`listBackups`, `diffBackup`, `restoreBackup`) appear in `methodAliases` and canonical names (`auditListBackups`, `auditDiffBackup`, `auditRestoreBackup`) appear in `methods`
 28. `await pg.backup.listBackups()` → verify same structure as item 13
 
 **Cleanup:**
@@ -307,9 +307,9 @@ backup Tool Group (12 tools +1 for code mode)
 
 31. `pg_copy_import({table: "test_products", filePath: "/tmp/test_products.csv"})` → verify generated `COPY FROM` command payload (`pg_copy_import` generates SQL without checking filesystem existence)
 32. 🔴 `pg_copy_import({})` → verify structured `VALIDATION_ERROR` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
-33. `pg_dump_schema()` → verify happy path expected behavior
-34. 🔴 `pg_dump_schema({})` → verify structured P154 error response or valid defaults
-35. `pg_restore_validate({backupFile: "/tmp/test_backup.dump"})` → verify generated validation command payload (`pg_restore_validate` does not access the filesystem)
-36. 🔴 `pg_restore_validate({})` → verify structured `VALIDATION_ERROR` (missing required `backupFile`)
-37. `pg_backup_schedule_optimize()` → verify happy path expected behavior
-38. 🔴 `pg_backup_schedule_optimize({})` → verify structured P154 error response or valid defaults
+33. `pg.backup.dumpSchema()` → verify `{success: true, command: "..."}` (`pg_dump` command output)
+34. 🔴 `pg.backup.dumpSchema({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+35. `pg.backup.restoreValidate({backupFile: "/tmp/test_backup.dump"})` → verify generated validation command payload (`pg_restore_validate` does not access the filesystem)
+36. 🔴 `pg.backup.restoreValidate({})` → verify structured `VALIDATION_ERROR` (missing required `backupFile`)
+37. `pg.backup.scheduleOptimize()` → verify `{success: true}` schedule recommendations (`BackupScheduleOptimizeSchema` takes `{}`)
+38. 🔴 `pg.backup.scheduleOptimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)

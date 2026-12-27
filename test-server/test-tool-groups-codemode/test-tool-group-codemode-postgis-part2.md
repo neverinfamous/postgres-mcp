@@ -249,19 +249,19 @@ Test distance calculations between cities (e.g., New York ↔ London).
 **Checklist:**
 
 1. `pg_geocode({lat: 40.7128, lng: -74.006})` → verify `{geojson, wkt}` present
-2. `pg_geo_transform()` → verify happy path expected behavior
+2. `pg.postgis.geoTransform({table: "test_locations", column: "location", toSrid: 3857, limit: 5})` → verify transformed geometries returned
 3. `pg_geo_index_optimize({table: "test_locations"})` → verify spatial index analysis returned
-4. `pg_geo_cluster()` → verify happy path expected behavior
-5. `pg_geometry_buffer()` → verify happy path expected behavior
-6. `pg_geometry_intersection()` → verify happy path expected behavior
-7. `pg_geometry_transform()` → verify happy path expected behavior
+4. `pg.postgis.geoCluster({table: "test_locations", column: "location", method: "kmeans", numClusters: 2, limit: 10})` → verify cluster assignments returned
+5. `pg.postgis.geometryBuffer({geometry: "POINT(-74.006 40.7128)", distance: 1000})` → verify buffered GeoJSON/WKT geometry returned
+6. `pg.postgis.geometryIntersection({geometry1: "POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))", geometry2: "POLYGON((1 1, 3 1, 3 3, 1 3, 1 1))"})` → verify intersection geometry returned
+7. `pg.postgis.geometryTransform({geometry: "POINT(-74.006 40.7128)", fromSrid: 4326, toSrid: 3857})` → verify transformed coordinates returned
 
 **Domain and Zod error paths (🔴):**
 
 8. 🔴 `pg_geocode({})` → `{success: false, error: "..."}` (Zod validation — missing required `lat`/`lng`)
-9. 🔴 `pg_geo_transform({})` → verify structured P154 error response or valid defaults
-10. 🔴 `pg_geo_index_optimize({})` → verify structured P154 error response or valid defaults
-11. 🔴 `pg_geo_cluster({})` → verify structured P154 error response or valid defaults
-12. 🔴 `pg_geometry_buffer({})` → verify structured P154 error response or valid defaults
-13. 🔴 `pg_geometry_intersection({})` → verify structured P154 error response or valid defaults
-14. 🔴 `pg_geometry_transform({})` → verify structured P154 error response or valid defaults
+9. 🔴 `pg.postgis.geoTransform({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+10. 🔴 `pg_geo_index_optimize({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+11. 🔴 `pg.postgis.geoCluster({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+12. 🔴 `pg.postgis.geometryBuffer({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+13. 🔴 `pg.postgis.geometryIntersection({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+14. 🔴 `pg.postgis.geometryTransform({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
