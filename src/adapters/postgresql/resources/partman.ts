@@ -295,7 +295,11 @@ async function populatePartmanData(
     ]);
     for (const outcome of settled) {
       if (outcome.status === "rejected") {
-        const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+        const reason = (
+          outcome.reason instanceof Error
+            ? outcome.reason.message
+            : String(outcome.reason)
+        ).slice(0, 8192);
         logger.warn("pg_partman resource sub-task rejected unexpectedly", {
           error: sanitizeLogText(redactPgSqlLiterals(reason)).slice(0, 1024),
         });

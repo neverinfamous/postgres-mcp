@@ -194,6 +194,50 @@ function buildMemoryContext(
   return memoryContext;
 }
 
+function redactAndFenceSettingsRows(
+  rows: readonly Record<string, unknown>[],
+  nonce: string,
+): { settingsMap: Map<string, SettingEntry>; fencedRows: Record<string, unknown>[] } {
+  // [INVARIANT]: Redact secrets before building `settingsMap`; fence metadata into one shallow clone per row.
+  const settingsMap = new Map<string, SettingEntry>();
+  const fencedRows: Record<string, unknown>[] = [];
+
+  for (const row of rows) {
+    const name = asString(row["name"]);
+    const next: Record<string, unknown> = { ...row };
+    let redactedSetting = "";
+
+    for (const field of ["setting", "boot_val", "reset_val"] as const) {
+      const val = asNullableString(row[field]);
+      if (val !== null) {
+        const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+        const redacted = redactPgSettingValue(name, bounded);
+        if (field === "setting") {
+          redactedSetting = redacted;
+        }
+        next[field] = fenceUntrustedContent(redacted, 4096, nonce);
+      }
+    }
+
+    settingsMap.set(name, {
+      value: redactedSetting,
+      unit: asNullableString(row["unit"]),
+    });
+
+    for (const field of ["name", "short_desc", "category"] as const) {
+      const val = asNullableString(row[field]);
+      if (val !== null) {
+        const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+        next[field] = fenceUntrustedContent(sanitizeLogText(bounded), 4096, nonce);
+      }
+    }
+
+    fencedRows.push(next);
+  }
+
+  return { settingsMap, fencedRows };
+}
+
 export function createSettingsResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -219,50 +263,10 @@ export function createSettingsResource(
             `);
 
       const nonce = createResponseFenceNonce();
-      // [INVARIANT]: Redact secrets before building `settingsMap`; fence metadata only after recommendation/memory checks read raw values.
-      const rawSanitizedRows = (result.rows ?? []).map((row) => {
-        const name = asString(row["name"]);
-        const next: Record<string, unknown> = { ...row };
-        for (const field of ["setting", "boot_val", "reset_val"] as const) {
-          const val = asNullableString(row[field]);
-          if (val !== null) {
-            const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
-            next[field] = redactPgSettingValue(name, bounded);
-          }
-        }
-        return next;
-      });
-
-      const settingsMap = new Map<string, SettingEntry>();
-      for (const row of rawSanitizedRows) {
-        settingsMap.set(asString(row["name"]), {
-          value: asString(row["setting"]),
-          unit: asNullableString(row["unit"]),
-        });
-      }
-
-      const fencedRows = rawSanitizedRows.map((row) => {
-        const next: Record<string, unknown> = { ...row };
-        for (const field of [
-          "name",
-          "setting",
-          "boot_val",
-          "reset_val",
-          "short_desc",
-          "category",
-        ] as const) {
-          const val = asNullableString(next[field]);
-          if (val !== null) {
-            const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
-            const clean =
-              field === "setting" || field === "boot_val" || field === "reset_val"
-                ? bounded
-                : sanitizeLogText(bounded);
-            next[field] = fenceUntrustedContent(clean, 4096, nonce);
-          }
-        }
-        return next;
-      });
+      const { settingsMap, fencedRows } = redactAndFenceSettingsRows(
+        result.rows ?? [],
+        nonce,
+      );
 
       return {
         settings: fencedRows,
