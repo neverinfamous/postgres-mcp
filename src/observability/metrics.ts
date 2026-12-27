@@ -16,15 +16,21 @@ import { VERSION } from "../utils/version.js";
 import {
   buildMetricsSummary,
   buildPoolSnapshot,
+  buildResourceSnapshot,
+  buildToolSnapshot,
   consumeLocalRequestIdEntry,
+  getOrCreateResourceEntry,
+  preRegisterResourceEntries,
+  preRegisterToolEntries,
+  resolveToolBucketEntry,
   trackLocalRequestIdEntry,
 } from "./metrics-helpers.js";
 import {
   CacheMetric,
   HttpErrorMetric,
   HttpTrafficMetric,
-  ResourceMetric,
-  ToolMetric,
+  type ResourceMetric,
+  type ToolMetric,
 } from "./models.js";
 import { createOtelMetricsBundle } from "./otel-instruments.js";
 import {
@@ -41,11 +47,6 @@ import type {
   ResourceMetricSummary,
   ServerInfoMetadata,
 } from "./types.js";
-
-const MAX_TRACKED_TOOLS = 512;
-const OVERFLOW_TOOL_NAME = "__other__";
-const MAX_TRACKED_RESOURCES = 256;
-const OVERFLOW_RESOURCE_URI = "postgres://other";
 
 const DEFAULT_FLUSH_INTERVAL_MS = 30_000;
 const DEFAULT_SYNC_INTERVAL_MS = 5_000;
@@ -233,25 +234,11 @@ export class MetricsRegistry {
   }
 
   preRegisterTools(toolNames: readonly string[]): void {
-    let changed = false;
-    for (const name of toolNames) {
-      if (this.tools.has(name)) continue;
-      if (this.tools.size >= MAX_TRACKED_TOOLS) break;
-      this.tools.set(name, new ToolMetric());
-      changed = true;
-    }
-    if (changed) this.prefixVersion++;
+    if (preRegisterToolEntries(this.tools, toolNames)) this.prefixVersion++;
   }
 
   preRegisterResources(uris: readonly string[]): void {
-    let changed = false;
-    for (const uri of uris) {
-      if (this.resources.has(uri)) continue;
-      if (this.resources.size >= MAX_TRACKED_RESOURCES) break;
-      this.resources.set(uri, new ResourceMetric());
-      changed = true;
-    }
-    if (changed) this.prefixVersion++;
+    if (preRegisterResourceEntries(this.resources, uris)) this.prefixVersion++;
   }
 
   recordToolCall(
@@ -324,20 +311,11 @@ export class MetricsRegistry {
   }
 
   getToolSnapshot(activeOnly = false): Map<string, MetricSummary> {
-    const snapshot = new Map<string, MetricSummary>();
-    for (const [name, metric] of this.tools.entries()) {
-      if (activeOnly && metric.calls === 0) continue;
-      snapshot.set(name, metric.getSummary());
-    }
-    return snapshot;
+    return buildToolSnapshot(this.tools, activeOnly);
   }
 
   getResourceSnapshot(): Map<string, ResourceMetricSummary> {
-    const snapshot = new Map<string, ResourceMetricSummary>();
-    for (const [uri, metric] of this.resources.entries()) {
-      snapshot.set(uri, metric.getSummary());
-    }
-    return snapshot;
+    return buildResourceSnapshot(this.resources);
   }
 
   getCacheSnapshot(): CacheMetricSummary {
@@ -417,42 +395,18 @@ export class MetricsRegistry {
   }
 
   private getOrCreateTool(toolName: string): ToolMetric {
-    return this.resolveToolBucket(toolName).metric;
+    return resolveToolBucketEntry(this.tools, toolName).metric;
   }
 
   private resolveToolBucket(toolName: string): {
     name: string;
     metric: ToolMetric;
   } {
-    let metric = this.tools.get(toolName);
-    if (!metric) {
-      if (this.tools.size >= MAX_TRACKED_TOOLS) {
-        const overflow = this.tools.get(OVERFLOW_TOOL_NAME);
-        if (overflow) return { name: OVERFLOW_TOOL_NAME, metric: overflow };
-        metric = new ToolMetric();
-        this.tools.set(OVERFLOW_TOOL_NAME, metric);
-        return { name: OVERFLOW_TOOL_NAME, metric };
-      }
-      metric = new ToolMetric();
-      this.tools.set(toolName, metric);
-    }
-    return { name: toolName, metric };
+    return resolveToolBucketEntry(this.tools, toolName);
   }
 
   private getOrCreateResource(uri: string): ResourceMetric {
-    let metric = this.resources.get(uri);
-    if (!metric) {
-      if (this.resources.size >= MAX_TRACKED_RESOURCES) {
-        const overflow = this.resources.get(OVERFLOW_RESOURCE_URI);
-        if (overflow) return overflow;
-        metric = new ResourceMetric();
-        this.resources.set(OVERFLOW_RESOURCE_URI, metric);
-        return metric;
-      }
-      metric = new ResourceMetric();
-      this.resources.set(uri, metric);
-    }
-    return metric;
+    return getOrCreateResourceEntry(this.resources, uri);
   }
 }
 

@@ -209,7 +209,7 @@
             "response_format": "event_list",
             "query": {
               "data_source": "logs_stream",
-              "query_string": "source:(pgbouncer OR patroni OR pgbackrest OR postgresql) status:(error OR warn OR critical)"
+              "query_string": "$scope source:(pgbouncer OR patroni OR pgbackrest OR postgresql) status:(error OR warn OR critical)"
             },
             "columns": [
               { "field": "status_line", "width": "auto" },

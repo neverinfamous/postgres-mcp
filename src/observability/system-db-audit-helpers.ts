@@ -5,8 +5,13 @@
  */
 
 import type { Database, Statement } from "better-sqlite3";
-import { isRecord } from "../utils/type-guards.js";
-import { SYSTEM_DB_PRUNE_TARGETS, escapeLikePattern } from "./system-db-schema.js";
+import type { AuditEntry } from "../audit/types.js";
+import { asNumber, isRecord } from "../utils/type-guards.js";
+import {
+  SYSTEM_DB_PRUNE_TARGETS,
+  escapeLikePattern,
+  mapSqliteRowToAuditEntry,
+} from "./system-db-schema.js";
 
 export type PruneTargetTable = (typeof SYSTEM_DB_PRUNE_TARGETS)[number]["table"];
 
@@ -105,4 +110,128 @@ export function deletePruneBatch(
   return db
     .transaction((cutoffId: number) => delStmt.run(cutoffId).changes)
     .immediate(maxId);
+}
+
+/**
+ * Build an `.immediate()` batch-insert transaction for `audit_logs`.
+ */
+export function createInsertAuditBatchTx(
+  db: Database,
+  prepareCached: (sql: string) => Statement,
+): (entries: readonly AuditEntry[]) => void {
+  const stmt = prepareCached(`
+    INSERT INTO audit_logs (
+      timestamp, requestId, tool, caller, category, scope, user, scopesJson,
+      durationMs, success, inputTokens, tokenEstimate, error, errorCategory, argsJson, backupPath
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const tx = db.transaction((batch: readonly AuditEntry[]) => {
+    for (const e of batch) {
+      stmt.run(
+        e.timestamp,
+        e.requestId,
+        e.tool,
+        e.caller ?? null,
+        e.category,
+        e.scope,
+        e.user ?? null,
+        e.scopes ? JSON.stringify(e.scopes) : null,
+        Number.isFinite(e.durationMs) ? Math.trunc(e.durationMs) : 0,
+        e.success ? 1 : 0,
+        e.inputTokens !== undefined && Number.isFinite(e.inputTokens)
+          ? Math.trunc(e.inputTokens)
+          : null,
+        e.tokenEstimate !== undefined && Number.isFinite(e.tokenEstimate)
+          ? Math.trunc(e.tokenEstimate)
+          : null,
+        e.error ?? null,
+        e.errorCategory ?? null,
+        e.args ? JSON.stringify(e.args) : null,
+        e.backup ?? null,
+      );
+    }
+  });
+  return (batch) => {
+    tx.immediate(batch);
+  };
+}
+
+/**
+ * Execute filtered `audit_logs` search using a single-pass MATERIALIZED CTE
+ * for wildcard text searches or a deferred-join `top_ids` scan otherwise.
+ */
+export function executeAuditLogSearch(
+  prepareCached: (sql: string) => Statement,
+  filters: AuditSearchFilters,
+): { entries: AuditEntry[]; totalCount: number } {
+  const { whereSql, params } = buildAuditWhereClause(filters);
+  const rawLimit =
+    typeof filters.limit === "number" && Number.isFinite(filters.limit)
+      ? filters.limit
+      : 50;
+  const rawOffset =
+    typeof filters.offset === "number" && Number.isFinite(filters.offset)
+      ? filters.offset
+      : 0;
+  const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
+  const offset = Math.max(0, Math.trunc(rawOffset));
+
+  if (filters.search) {
+    // [INVARIANT]: Single-pass MATERIALIZED CTE avoids scanning audit_logs twice on leading-wildcard LIKE filters while preserving totalCount when offset >= totalCount.
+    const singlePassSql = `
+      WITH matched AS MATERIALIZED (
+        SELECT id, timestamp FROM audit_logs ${whereSql}
+      ),
+      total AS (SELECT COUNT(*) AS __total_count FROM matched),
+      page AS (
+        SELECT id FROM matched
+        ORDER BY timestamp DESC, id DESC
+        LIMIT ? OFFSET ?
+      )
+      SELECT t.__total_count, a.*
+      FROM total t
+      LEFT JOIN page p ON 1=1
+      LEFT JOIN audit_logs a ON a.id = p.id
+      ORDER BY a.timestamp DESC, a.id DESC
+    `;
+    const rows: unknown[] = prepareCached(singlePassSql).all(
+      ...params,
+      limit,
+      offset,
+    );
+    const first = rows[0];
+    const totalCount = isRecord(first) ? asNumber(first["__total_count"]) : 0;
+    const entries = rows
+      .filter((r) => isRecord(r) && r["id"] !== null && r["id"] !== undefined)
+      .map((r) => mapSqliteRowToAuditEntry(r));
+    return { entries, totalCount };
+  }
+
+  const countRow: unknown = prepareCached(
+    `SELECT COUNT(*) AS c FROM audit_logs ${whereSql}`,
+  ).get(...params);
+  const totalCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
+  if (totalCount === 0 || offset >= totalCount) {
+    return { entries: [], totalCount };
+  }
+
+  const dataSql = `
+    WITH top_ids AS (
+      SELECT id FROM audit_logs ${whereSql}
+      ORDER BY timestamp DESC, id DESC
+      LIMIT ? OFFSET ?
+    )
+    SELECT a.* FROM top_ids
+    CROSS JOIN audit_logs a ON a.id = top_ids.id
+    ORDER BY a.timestamp DESC, a.id DESC
+  `;
+  const rows: unknown[] = prepareCached(dataSql).all(
+    ...params,
+    limit,
+    offset,
+  );
+  return {
+    entries: rows.map((r) => mapSqliteRowToAuditEntry(r)),
+    totalCount,
+  };
 }

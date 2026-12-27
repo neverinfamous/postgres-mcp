@@ -6,7 +6,7 @@
  */
 
 import type { PoolStats } from "../types/index.js";
-import type { ResourceMetric, ToolMetric } from "./models.js";
+import { ResourceMetric, ToolMetric } from "./models.js";
 import type {
   CacheMetricSummary,
   HttpTrafficSummary,
@@ -17,6 +17,98 @@ import type {
 } from "./types.js";
 
 const MAX_LOCAL_REQUEST_IDS = 10_000;
+const MAX_TRACKED_TOOLS = 512;
+const OVERFLOW_TOOL_NAME = "__other__";
+const MAX_TRACKED_RESOURCES = 256;
+const OVERFLOW_RESOURCE_URI = "postgres://other";
+
+export function preRegisterToolEntries(
+  tools: Map<string, ToolMetric>,
+  toolNames: readonly string[],
+): boolean {
+  let changed = false;
+  for (const name of toolNames) {
+    if (tools.has(name)) continue;
+    if (tools.size >= MAX_TRACKED_TOOLS) break;
+    tools.set(name, new ToolMetric());
+    changed = true;
+  }
+  return changed;
+}
+
+export function preRegisterResourceEntries(
+  resources: Map<string, ResourceMetric>,
+  uris: readonly string[],
+): boolean {
+  let changed = false;
+  for (const uri of uris) {
+    if (resources.has(uri)) continue;
+    if (resources.size >= MAX_TRACKED_RESOURCES) break;
+    resources.set(uri, new ResourceMetric());
+    changed = true;
+  }
+  return changed;
+}
+
+export function resolveToolBucketEntry(
+  tools: Map<string, ToolMetric>,
+  toolName: string,
+): { name: string; metric: ToolMetric } {
+  let metric = tools.get(toolName);
+  if (!metric) {
+    if (tools.size >= MAX_TRACKED_TOOLS) {
+      const overflow = tools.get(OVERFLOW_TOOL_NAME);
+      if (overflow) return { name: OVERFLOW_TOOL_NAME, metric: overflow };
+      metric = new ToolMetric();
+      tools.set(OVERFLOW_TOOL_NAME, metric);
+      return { name: OVERFLOW_TOOL_NAME, metric };
+    }
+    metric = new ToolMetric();
+    tools.set(toolName, metric);
+  }
+  return { name: toolName, metric };
+}
+
+export function getOrCreateResourceEntry(
+  resources: Map<string, ResourceMetric>,
+  uri: string,
+): ResourceMetric {
+  let metric = resources.get(uri);
+  if (!metric) {
+    if (resources.size >= MAX_TRACKED_RESOURCES) {
+      const overflow = resources.get(OVERFLOW_RESOURCE_URI);
+      if (overflow) return overflow;
+      metric = new ResourceMetric();
+      resources.set(OVERFLOW_RESOURCE_URI, metric);
+      return metric;
+    }
+    metric = new ResourceMetric();
+    resources.set(uri, metric);
+  }
+  return metric;
+}
+
+export function buildToolSnapshot(
+  tools: Map<string, ToolMetric>,
+  activeOnly = false,
+): Map<string, MetricSummary> {
+  const snapshot = new Map<string, MetricSummary>();
+  for (const [name, metric] of tools.entries()) {
+    if (activeOnly && metric.calls === 0) continue;
+    snapshot.set(name, metric.getSummary());
+  }
+  return snapshot;
+}
+
+export function buildResourceSnapshot(
+  resources: Map<string, ResourceMetric>,
+): Map<string, ResourceMetricSummary> {
+  const snapshot = new Map<string, ResourceMetricSummary>();
+  for (const [uri, metric] of resources.entries()) {
+    snapshot.set(uri, metric.getSummary());
+  }
+  return snapshot;
+}
 
 function clampNonNegativeInt(v: number | undefined): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0
