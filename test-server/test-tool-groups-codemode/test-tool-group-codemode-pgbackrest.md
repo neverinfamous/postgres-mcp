@@ -1,6 +1,6 @@
 # postgres-mcp Code Mode Testing: [pgbackrest]
 
-Execute all checks in a single `pg_execute_code` script using `pg.pgbackrest.*` (shorthand aliases `version`, `info`, `check`, `verify`, `archiveStatus`, `backup`, `expire`, `stanzaCreate`, `stanzaUpgrade`, `restore` resolve to canonical `backrestVersion`, `backrestInfo`, `backrestCheck`, `backrestVerify`, `backrestArchiveStatus`, `backrestBackup`, `backrestExpire`, `backrestStanzaCreate`, `backrestStanzaUpgrade`, `backrestRestore`).
+> **Instructions**: Execute all checks in a single `pg_execute_code` script using `pg.pgbackrest.*` (shorthand aliases `version`, `info`, `check`, `verify`, `archiveStatus`, `backup`, `expire`, `stanzaCreate`, `stanzaUpgrade`, `restore` resolve to canonical `backrestVersion`, `backrestInfo`, `backrestCheck`, `backrestVerify`, `backrestArchiveStatus`, `backrestBackup`, `backrestExpire`, `backrestStanzaCreate`, `backrestStanzaUpgrade`, `backrestRestore`).
 
 1. Unconfigured fail-closed check: `pg.pgbackrest.info()` → `{ success: false, code: "PGBACKREST_NOT_CONFIGURED" }`
 2. Configured read checks: `pg.pgbackrest.version()`, `pg.pgbackrest.info()`, `pg.pgbackrest.check()`, `pg.pgbackrest.verify()`, `pg.pgbackrest.archiveStatus()` and verify `metrics.tokenEstimate`

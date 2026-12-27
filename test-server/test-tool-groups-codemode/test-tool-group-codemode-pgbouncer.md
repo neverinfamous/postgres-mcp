@@ -1,6 +1,6 @@
 # postgres-mcp Code Mode Testing: [pgbouncer]
 
-Execute all checks in a single `pg_execute_code` script using `pg.pgbouncer.*` (shorthand aliases `pools`, `stats`, `clients`, `servers`, `databases`, `lists`, `config`, `reload`, `pause`, `resume`, `reconnect` resolve to canonical `bouncerPools`, `bouncerStats`, `bouncerClients`, `bouncerServers`, `bouncerDatabases`, `bouncerLists`, `bouncerConfig`, `bouncerReload`, `bouncerPause`, `bouncerResume`, `bouncerReconnect`).
+> **Instructions**: Execute all checks in a single `pg_execute_code` script using `pg.pgbouncer.*` (shorthand aliases `pools`, `stats`, `clients`, `servers`, `databases`, `lists`, `config`, `reload`, `pause`, `resume`, `reconnect` resolve to canonical `bouncerPools`, `bouncerStats`, `bouncerClients`, `bouncerServers`, `bouncerDatabases`, `bouncerLists`, `bouncerConfig`, `bouncerReload`, `bouncerPause`, `bouncerResume`, `bouncerReconnect`).
 
 1. Unconfigured fail-closed check: `pg.pgbouncer.pools()` → `{ success: false, code: "PGBOUNCER_NOT_CONFIGURED" }`
 2. Configured read checks: `pg.pgbouncer.pools()`, `pg.pgbouncer.stats({ mode: "totals" })`, `pg.pgbouncer.clients({ limit: 10 })`, `pg.pgbouncer.servers({ limit: 10 })`, `pg.pgbouncer.databases()`, `pg.pgbouncer.lists()`, `pg.pgbouncer.config()` (verify `auth_file` / `auth_query` redacted)

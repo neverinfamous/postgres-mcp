@@ -1,6 +1,6 @@
 # postgres-mcp Code Mode Testing: [patroni]
 
-Execute all checks in a single `pg_execute_code` script using `pg.patroni.*`.
+> **Instructions**: Execute all checks in a single `pg_execute_code` script using `pg.patroni.*`.
 
 1. Unconfigured fail-closed check: `pg.patroni.status()` → `{ success: false, code: "PATRONI_NOT_CONFIGURED" }`
 2. Configured read checks: `pg.patroni.status()`, `pg.patroni.cluster()`, `pg.patroni.health({ check: "primary" })`, `pg.patroni.config()` (verify DCS credentials redacted), `pg.patroni.history()` and verify `metrics.tokenEstimate`

@@ -1,6 +1,6 @@
 # postgres-mcp Code Mode Testing: [replication]
 
-Execute all checks in a single `pg_execute_code` script using `pg.replication.*` and return `{ failures, success: failures.length === 0 }`.
+> **Instructions**: Execute all checks in a single `pg_execute_code` script using `pg.replication.*` and return `{ failures, success: failures.length === 0 }`.
 
 1. `pg.replication.replicationStatus()` and backward-compatible `pg.monitoring.replicationStatus()`
 2. `pg.replication.recoveryStatus()` and backward-compatible `pg.monitoring.recoveryStatus()`

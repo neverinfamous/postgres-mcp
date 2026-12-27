@@ -86,6 +86,7 @@ describe("scripts/verify-ssot.ts", () => {
           "Header pg_read_query\n#### Deterministic Checklist\nBody pg_count",
         ),
       ).toBe("#### Deterministic Checklist\nBody pg_count");
+      expect(sliceChecklistBody("Header pg_read_query\nNo marker")).toBe("");
 
       const canonicalByGroup = new Map<string, Set<string>>();
       for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
@@ -174,7 +175,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\n`,
+          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -223,12 +224,12 @@ describe("scripts/verify-ssot.ts", () => {
 
         fs.writeFileSync(
           path.join(tgDir, "all.md"),
-          allNonCodemode.join("\n"),
+          `**Checklist:**\n${allNonCodemode.join("\n")}`,
           "utf8",
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          allNonCodemode.join("\n"),
+          `**Checklist:**\n${allNonCodemode.join("\n")}`,
           "utf8",
         );
 
@@ -286,10 +287,14 @@ describe("scripts/verify-ssot.ts", () => {
           .filter((t) => t !== "pg_explain")
           .join("\n");
 
-        fs.writeFileSync(path.join(tgDir, "all.md"), withoutExplain, "utf8");
+        fs.writeFileSync(
+          path.join(tgDir, "all.md"),
+          `**Checklist:**\n${withoutExplain}`,
+          "utf8",
+        );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          allNonCodemode.join("\n"),
+          `**Checklist:**\n${allNonCodemode.join("\n")}`,
           "utf8",
         );
         fs.writeFileSync(

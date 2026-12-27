@@ -33,6 +33,7 @@ const HAND_WIRED_GROUP_METHODS: Readonly<Record<string, readonly string[]>> = {
   performance: ["blockingQueries", "longRunningQueries", "runningQueries", "analyzeTable"],
 };
 
+// [INVARIANT]: Fails closed (returns `""`) when no checklist marker is found so header-only files cannot mask missing tools.
 export function sliceChecklistBody(text: string): string {
   const markers = [
     "**Checklist:**",
@@ -46,7 +47,7 @@ export function sliceChecklistBody(text: string): string {
     const idx = text.indexOf(marker);
     if (idx !== -1 && (earliest === -1 || idx < earliest)) earliest = idx;
   }
-  return earliest === -1 ? text : text.slice(earliest);
+  return earliest === -1 ? "" : text.slice(earliest);
 }
 
 export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
