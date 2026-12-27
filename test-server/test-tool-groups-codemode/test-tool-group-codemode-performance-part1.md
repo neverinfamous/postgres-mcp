@@ -255,7 +255,7 @@ performance Tool Group (24 tools +1 code mode)
 
 **Wrong-type numeric param coercion (🔴):**
 
-7. 🔴 `pg_table_stats({limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+7. 🔴 `pg_table_stats({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 **Remaining tools:**
 

@@ -332,3 +332,7 @@ Test `schema.table` parsing on these tools (use `public.test_products`):
 
 Also test with `test_schema.order_seq`: 32. `pg_list_sequences({schema: "test_schema"})` → expect `order_seq`
 33. OCC stress lifecycle (`pg_enable_versioning`, `pg_check_version`, `pg_conditional_update`, `pg_disable_versioning`) on `stress_occ_table` including concurrent version conflict detection.
+
+### Final Cleanup
+
+Ensure `stress_occ_table` and any other `stress_*` tables or objects created during this checklist are dropped (`DROP TABLE IF EXISTS stress_occ_table`).

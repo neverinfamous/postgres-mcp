@@ -241,14 +241,14 @@ vector Tool Group (16 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 rows, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
+**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base rows / 75 with `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
 **Checklist:**
 
 1. `pg.vector.createExtension()` → verify `{success: true}` (idempotent when `pgvector` is already installed)
-2. `pg.vector.addColumn({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first, `DROP` after) → verify vector column added
+2. `pg.vector.addColumn({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first) → verify vector column added
 3. `pg.vector.insert({table: "temp_vec_test", column: "emb2", vector: [0.1, 0.2, 0.3]})` → verify insert succeeds
-4. `pg.vector.batchInsert({table: "temp_vec_test", column: "emb2", vectors: [{vector: [0.4, 0.5, 0.6]}]})` → verify batch insert succeeds (drop `temp_vec_test` afterward)
+4. `pg.vector.batchInsert({table: "temp_vec_test", column: "emb2", vectors: [{vector: [0.4, 0.5, 0.6]}]})` → verify batch insert succeeds
 5. `pg_vector_search()` via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
 6. `pg.vector.createIndex({table: "temp_vec_test", column: "emb2", type: "hnsw", metric: "cosine"})` (drop `temp_vec_test` after) → verify HNSW index created
 7. `pg_vector_distance({vector1: [1,0,0], vector2: [0,1,0], metric: "cosine"})` → verify distance returned

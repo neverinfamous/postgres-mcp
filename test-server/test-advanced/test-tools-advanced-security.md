@@ -238,9 +238,9 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 Test tools against extreme parameters, zero-state inputs, and boundary sizing.
 
-1. `pg_security_audit` → Supply `limit: 0` boundary edge case. Verify whether handler returns empty findings array or clamps to minimum natively.
+1. `pg_security_audit` → Supply `limit: 0` boundary edge case. Verify `SecurityAuditSchema` (`min: 1`) returns a structured `VALIDATION_ERROR` (`{success: false, code: "VALIDATION_ERROR"}`).
 2. `pg_security_audit` → Supply extreme `limit: 999999` constraint. Verify `SecurityAuditSchema` (`max: 1000`) returns a structured `VALIDATION_ERROR` (and `limit: 1000` succeeds).
-3. `pg_security_password_validate` → Supply `password: ""` empty string. Verify Zod `min(1)` enforcement triggers structured handler error (not raw MCP `-32602`). Note: PasswordValidateSchema uses `z.string().min(1)` — this is the exact Zod refinement leak pattern documented above. Confirm this is handled correctly.
+3. `pg_security_password_validate` → Supply `password: ""` empty string. Verify `handlePasswordValidate` rejects `password.length === 0` with a structured `VALIDATION_ERROR` (not raw MCP `-32602`). Note: `PasswordValidateSchemaBase` / `PasswordValidateSchema` use plain `z.string()` so empty strings pass Zod and are rejected cleanly inside the handler.
 4. `pg_security_mask_data` → Supply `value: ""` with `type: "email"`. Verify empty-value masking produces deterministic empty-state output.
 
 ### Category 2: State Pollution & Idempotency

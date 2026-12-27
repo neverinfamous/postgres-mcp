@@ -298,7 +298,7 @@ migration Tool Group (6 tools +1 for code mode)
 6. `pg_migration_rollback({version: "test-apply-1.0", dryRun: true})` → verify rollback SQL returned without execution
 7. 🔴 `pg_migration_apply({})` → `{success: false, error: "Validation error: ..."}` (Zod validation — missing required fields)
 8. 🔴 `pg_migration_apply({version: "v1"})` → `{success: false, error: "Validation error: ..."}` (missing `migrationSql`)
-9. 🔴 `pg_migration_history({offset: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `offset` (wrong-type numeric param)
+9. 🔴 `pg_migration_history({offset: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 **Code mode parity:**
 

@@ -3,7 +3,8 @@
  *
  * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
  * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
- * `CROSS_GROUP_WRAPPERS`, and bounded symlink-safe output helpers for `scripts/verify-ssot.ts`.
+ * `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS` (`collectWrapperMethodsByGroup`),
+ * and symlink/TOCTOU-safe output helpers for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
  */
 
@@ -26,8 +27,20 @@ export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: str
   pg_recovery_status: [{ group: "monitoring", method: "recoveryStatus" }],
 };
 
+// [INVARIANT]: Intentional hand-wired helper methods exposed on `PgApi` groups in `src/codemode/api/group-api.ts`.
+const HAND_WIRED_GROUP_METHODS: Readonly<Record<string, readonly string[]>> = {
+  text: ["soundex", "metaphone"],
+  performance: ["blockingQueries", "longRunningQueries", "runningQueries", "analyzeTable"],
+};
+
 export function sliceChecklistBody(text: string): string {
-  const markers = ["**Checklist:**", "**Checklist**", "### Category"];
+  const markers = [
+    "**Checklist:**",
+    "**Checklist**",
+    "### Category",
+    "#### Deterministic Checklist",
+    "> **Instructions**:",
+  ];
   let earliest = -1;
   for (const marker of markers) {
     const idx = text.indexOf(marker);
@@ -38,6 +51,11 @@ export function sliceChecklistBody(text: string): string {
 
 export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>();
+  for (const [group, methods] of Object.entries(HAND_WIRED_GROUP_METHODS)) {
+    const set = map.get(group) ?? new Set<string>();
+    for (const method of methods) set.add(method);
+    map.set(group, set);
+  }
   for (const wrappers of Object.values(CROSS_GROUP_WRAPPERS)) {
     for (const w of wrappers) {
       const set = map.get(w.group) ?? new Set<string>();
@@ -49,24 +67,39 @@ export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
 }
 
 /**
- * Validate `METHOD_ALIASES` (no shadowing, valid same-group target) and `TOP_LEVEL_ALIASES`
- * (no group-name collision, target resolves to a canonical method or same-group alias).
+ * Validate `METHOD_ALIASES` (no canonical shadowing, no collision with
+ * `collectWrapperMethodsByGroup()` / `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS`,
+ * valid same-group target) and `TOP_LEVEL_ALIASES` (no duplicate `bindingName`,
+ * no group-name collision, target resolves to a canonical method or same-group alias).
  */
 export function validateAliases(
   canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   groupNames: ReadonlySet<string>,
+  overrides?: {
+    methodAliases?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+    topLevelAliases?: readonly { group: string; bindingName: string; methodName: string }[];
+  },
 ): { brokenAliases: string[]; aliasesByGroupAndTarget: Map<string, Map<string, string[]>>; aliasNamesByGroup: Map<string, Set<string>> } {
+  const methodAliases = overrides?.methodAliases ?? METHOD_ALIASES;
+  const topLevelAliases = overrides?.topLevelAliases ?? TOP_LEVEL_ALIASES;
   const brokenAliases: string[] = [];
   const aliasesByGroupAndTarget = new Map<string, Map<string, string[]>>();
   const aliasNamesByGroup = new Map<string, Set<string>>();
 
-  for (const [group, aliasMap] of Object.entries(METHOD_ALIASES)) {
+  const wrappersByGroup = collectWrapperMethodsByGroup();
+
+  for (const [group, aliasMap] of Object.entries(methodAliases)) {
     const canonical = canonicalByGroup.get(group);
+    const wrappers = wrappersByGroup.get(group);
     const byTarget = new Map<string, string[]>();
     const names = new Set<string>();
     for (const [alias, target] of Object.entries(aliasMap)) {
       if (canonical?.has(alias)) {
         brokenAliases.push(`${group}.${alias} shadows canonical method`);
+        continue;
+      }
+      if (wrappers?.has(alias)) {
+        brokenAliases.push(`${group}.${alias} collides with hand-wired method`);
         continue;
       }
       if (!canonical?.has(target)) {
@@ -82,7 +115,13 @@ export function validateAliases(
     aliasNamesByGroup.set(group, names);
   }
 
-  for (const entry of TOP_LEVEL_ALIASES) {
+  const seenTopLevelBindings = new Set<string>();
+  for (const entry of topLevelAliases) {
+    if (seenTopLevelBindings.has(entry.bindingName)) {
+      brokenAliases.push(`top-level ${entry.bindingName} is duplicated`);
+    } else {
+      seenTopLevelBindings.add(entry.bindingName);
+    }
     if (groupNames.has(entry.bindingName)) {
       brokenAliases.push(`top-level ${entry.bindingName} collides with group name`);
     }
@@ -186,7 +225,12 @@ export function writeReportSafely(resolvedOut: string, content: string): void {
   }
   fs.mkdirSync(dir, { recursive: true });
   const flags =
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0);
+    pre === undefined
+      ? fs.constants.O_WRONLY |
+        fs.constants.O_CREAT |
+        fs.constants.O_EXCL |
+        (fs.constants.O_NOFOLLOW ?? 0)
+      : fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0);
   const fd = fs.openSync(resolvedOut, flags, 0o644);
   try {
     const st = fs.fstatSync(fd, { bigint: true });

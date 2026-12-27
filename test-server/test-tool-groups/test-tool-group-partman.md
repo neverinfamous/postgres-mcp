@@ -258,7 +258,7 @@ partman Tool Group (10 tools +1 for code mode)
 6. Cleanup: `pg_partman_undo_partition` if applicable, or note state for reset-database.ps1
 7. 🔴 `pg_partman_show_partitions({parentTable: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
 8. 🔴 `pg_partman_create_parent({})` → `{success: false, error: "..."}` (Zod validation)
-9. 🔴 `pg_partman_partition_data({parentTable: "test_logs", batchSize: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `batchSize` (wrong-type numeric param)
+9. 🔴 `pg_partman_partition_data({parentTable: "test_logs", batchSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 10. `pg_partman_create_extension()` → verify `{success: true}` (idempotent when `pg_partman` is already installed)
 11. 🔴 `pg_partman_create_extension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error

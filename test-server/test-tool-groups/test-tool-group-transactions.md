@@ -250,16 +250,18 @@ transactions Tool Group (8 tools +1 for code mode):
 4. `pg_transaction_rollback_to({transactionId: <id>, name: "checklist_sp1"})` → `{success: true}`
 5. `pg_transaction_release({transactionId: <id>, name: "checklist_sp1"})` → note behavior (released savepoints cannot be rolled back to)
 6. `pg_transaction_commit({transactionId: <id>})` → `{success: true}`
-7. `pg_transaction_execute({statements: [{sql: "SELECT 1 AS a"}, {sql: "SELECT 2 AS b"}]})` → `{success: true, statementsExecuted: 2}`
-8. 🔴 `pg_transaction_commit({transactionId: "nonexistent-uuid"})` → `{success: false, error: "..."}` handler error
-9. 🔴 `pg_transaction_execute({})` → `{success: false, error: "..."}` (Zod validation — missing `statements`)
+7. `pg_transaction_begin()` → capture `transactionId`, then `pg_transaction_rollback({transactionId: <id>})` → `{success: true}`
+8. `pg_transaction_execute({statements: [{sql: "SELECT 1 AS a"}, {sql: "SELECT 2 AS b"}]})` → `{success: true, statementsExecuted: 2}`
+9. 🔴 `pg_transaction_commit({transactionId: "nonexistent-uuid"})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg_transaction_rollback({transactionId: "nonexistent-uuid"})` → `{success: false, error: "..."}` handler error
+11. 🔴 `pg_transaction_execute({})` → `{success: false, error: "..."}` (Zod validation — missing `statements`)
 
 **pg_transaction_status:**
 
-10. `pg_transaction_begin()` → capture `transactionId`, then `pg_transaction_status({transactionId: <id>})` → `{status: "active", transactionId: <id>}`
-11. After item 10: `pg_transaction_commit({transactionId: <id>})`, then `pg_transaction_status({transactionId: <id>})` → `{status: "not_found", transactionId: <id>}`
-12. `pg_transaction_begin()` → capture id, then `pg_read_query({sql: "SELECT FROM nonexistent_xyz", transactionId: <id>})` (force error), then `pg_transaction_status({transactionId: <id>})` → `{status: "aborted", transactionId: <id>}` — then rollback to clean up
-13. 🔴 `pg_transaction_status({transactionId: "nonexistent-uuid"})` → `{status: "not_found", transactionId: "nonexistent-uuid"}` — handler result, NOT MCP error
-14. 🔴 `pg_transaction_status({})` → `{success: false, error: "Validation error: ..."}` — Zod validation
+12. `pg_transaction_begin()` → capture `transactionId`, then `pg_transaction_status({transactionId: <id>})` → `{status: "active", transactionId: <id>}`
+13. After item 12: `pg_transaction_commit({transactionId: <id>})`, then `pg_transaction_status({transactionId: <id>})` → `{status: "not_found", transactionId: <id>}`
+14. `pg_transaction_begin()` → capture id, then `pg_read_query({sql: "SELECT FROM nonexistent_xyz", transactionId: <id>})` (force error), then `pg_transaction_status({transactionId: <id>})` → `{status: "aborted", transactionId: <id>}`, then `pg_transaction_rollback({transactionId: <id>})` to clean up
+15. 🔴 `pg_transaction_status({transactionId: "nonexistent-uuid"})` → `{status: "not_found", transactionId: "nonexistent-uuid"}` — handler result, NOT MCP error
+16. 🔴 `pg_transaction_status({})` → `{success: false, error: "Validation error: ..."}` — Zod validation
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-transactions.md`.)*

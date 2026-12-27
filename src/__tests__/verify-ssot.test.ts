@@ -9,6 +9,7 @@ import {
   toolNameToMethodName,
   verifySsot,
 } from "../../scripts/verify-ssot.ts";
+import { sliceChecklistBody, validateAliases } from "../../scripts/verify-ssot-io.ts";
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 
 describe("scripts/verify-ssot.ts", () => {
@@ -74,6 +75,72 @@ describe("scripts/verify-ssot.ts", () => {
       const md = formatSsotMarkdown(report);
       expect(md).toContain("# postgres-mcp SSoT Inventory");
       expect(md).toContain("- **Status:** PASS");
+    });
+
+    it("slices checklist bodies from Instructions and Deterministic Checklist headers and validates aliases cleanly", () => {
+      expect(
+        sliceChecklistBody("Header pg_read_query\n> **Instructions**:\nBody pg_count"),
+      ).toBe("> **Instructions**:\nBody pg_count");
+      expect(
+        sliceChecklistBody(
+          "Header pg_read_query\n#### Deterministic Checklist\nBody pg_count",
+        ),
+      ).toBe("#### Deterministic Checklist\nBody pg_count");
+
+      const canonicalByGroup = new Map<string, Set<string>>();
+      for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+        if (group === "codemode") continue;
+        canonicalByGroup.set(
+          group,
+          new Set(tools.map((t) => toolNameToMethodName(t, group))),
+        );
+      }
+      const { brokenAliases } = validateAliases(
+        canonicalByGroup,
+        new Set(Object.keys(TOOL_GROUPS)),
+      );
+      expect(brokenAliases).toEqual([]);
+
+      const negative = validateAliases(
+        canonicalByGroup,
+        new Set(Object.keys(TOOL_GROUPS)),
+        {
+          methodAliases: {
+            text: { soundex: "search" },
+          },
+          topLevelAliases: [
+            { group: "core", bindingName: "dupAlias", methodName: "readQuery" },
+            { group: "core", bindingName: "dupAlias", methodName: "readQuery" },
+          ],
+        },
+      );
+      expect(negative.brokenAliases).toEqual([
+        "text.soundex collides with hand-wired method",
+        "top-level dupAlias is duplicated",
+      ]);
+
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-markers-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        fs.mkdirSync(tgDir, { recursive: true });
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+        fs.writeFileSync(
+          path.join(tgDir, "tx.md"),
+          `Header: pg_transaction_rollback\n\n> **Instructions**:\n${allNonCodemode.filter((t) => t !== "pg_transaction_rollback").join("\n")}\n`,
+          "utf8",
+        );
+        const report = verifySsot(tmpRoot);
+        expect(report.suites["test-server/test-tool-groups"]?.missingTools).toEqual([
+          "pg_transaction_rollback (transactions)",
+        ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
   });
 

@@ -270,6 +270,10 @@ Ensure tools execute safely when repeated identically multiple times.
 
 Test parametric fallback modes and configuration matrices.
 
-8. `pg_index_recommendations` → Pass the `schema`, `table`, and custom `thresholds` limits simultaneously. Validate Zod parsing correctly cascades these bindings natively into the engine processor.
+8. `pg_index_recommendations` → Pass `schema`, `table`, and `sql`/`query` (with `params`) parameters simultaneously. Validate Zod parsing correctly cascades `IndexRecommendationsInputSchemaBase` bindings natively into the engine processor.
 9. `pg_vacuum_stats` → Compare behavior of explicitly setting `{table: "stress_perf_test"}` versus omitting it for the global sweep array map natively.
 10. `pg_detect_query_anomalies` → Set extremely volatile configurations `threshold: 0.1` and `minCalls: 1`. Validate payload returns properly unspooled or filters down correctly via internal bounds.
+
+### Final Cleanup
+
+Ensure all `stress_perf_*` temporary tables/objects created during this checklist are dropped (`DROP TABLE IF EXISTS stress_perf_test`).

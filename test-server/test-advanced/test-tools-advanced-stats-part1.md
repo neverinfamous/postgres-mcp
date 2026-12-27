@@ -250,6 +250,8 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 **1.1 Statistical Edge Cases**
 
+Create `stress_empty_table(id serial primary key, value numeric)` (if not already present) and insert 1 row before item 4:
+
 1. `pg_stats_correlation({table: "test_products", column1: "id", column2: "id"})` → self-correlation ≈ 1.0
 2. `pg_stats_hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 999})` → should reject null hypothesis (very different from actual mean)
 3. `pg_stats_regression` on single row (use `xColumn`/`yColumn` params, NOT `columnX`/`columnY`) → expect graceful handling (regression undefined for n=1)
@@ -258,7 +260,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 2: Window Function Boundary Values
 
-> Uses `stress_empty_table` (created in core Category 1). Insert data as needed for edge case testing.
+> Uses `stress_empty_table` created in Category 1 above. Insert data as needed for edge case testing.
 
 **2.1 Single-Row Window Functions**
 
@@ -277,3 +279,7 @@ Insert 5 rows into `stress_empty_table` all with `value: 42.00`, then:
 **2.3 Window Size Exceeds Data**
 
 12. `pg_stats_moving_avg({table: "stress_empty_table", column: "value", orderBy: "id", windowSize: 100, limit: 10})` → with 5 rows: verify graceful handling (window > data), moving averages still computed
+
+### Final Cleanup
+
+Drop the temporary stress table created for this checklist (`DROP TABLE IF EXISTS stress_empty_table`).

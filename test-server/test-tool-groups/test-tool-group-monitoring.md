@@ -254,7 +254,7 @@ monitoring group (9 tools +1 for code mode)
 7. `pg_alert_threshold_set({metric: "connection_usage"})` → verify thresholds returned
 8. `pg_alert_threshold_set({metric: "invalid_metric_xyz"})` → `{success: false}` structured error
 9. 🔴 `pg_table_sizes({})` → verify returns handler error or valid defaults (not MCP error)
-10. 🔴 `pg_table_sizes({limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+10. 🔴 `pg_table_sizes({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 11. `pg_capacity_planning({projectionDays: 90})` → verify `{success: true}` with growth projection metrics
 12. 🔴 `pg_capacity_planning({projectionDays: -1})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (strict `.int().min(0).max(36500)` bound)
 13. `pg_system_health()` → verify `{success: true}` with database health summary

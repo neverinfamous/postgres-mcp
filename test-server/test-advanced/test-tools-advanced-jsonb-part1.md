@@ -280,3 +280,7 @@ Stress test the analysis and scanning tools on degenerate and dangerous patterns
 **4.2 Security Scanning** 19. `pg_jsonb_security_scan` → Insert intentionally malicious payloads: script tags `<script>alert(1)</script>`, SQL injection strings `' OR 1=1; DROP TABLE users; --`, and mock credentials `{"api_key": "sk_test_123"}`. Verify detection. 20. `pg_jsonb_security_scan` → test with a large `sampleSize` parameter (allow coercion testing as well).
 
 **4.3 Statistical Analysis** 21. `pg_jsonb_stats` → Test on an entirely empty table. Expect graceful zero-state, not division-by-zero crashes. 22. `pg_jsonb_stats` → Test on a table with heterogeneous types in the same column (mixed objects, arrays, and scalars). Verify `typeDistribution` sums correctly.
+
+### Final Cleanup
+
+Ensure any temporary/`stress_*` tables and GIN indexes created during this checklist are dropped.

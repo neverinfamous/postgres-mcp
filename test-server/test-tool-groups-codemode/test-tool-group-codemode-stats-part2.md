@@ -265,7 +265,7 @@ stats Group (19 tools +1 for code mode)
 
 15. 🔴 `pg_stats_outliers({table: "nonexistent_xyz", column: "x"})` → `{success: false, error: "..."}` handler error
 16. 🔴 `pg_stats_frequency({table: "test_measurements", column: "nonexistent_col_xyz"})` → `{success: false, error: "..."}` handler error mentioning column
-17. 🔴 `pg_stats_top_n({table: "test_measurements", column: "temperature", n: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `n` (wrong-type numeric param)
+17. 🔴 `pg_stats_top_n({table: "test_measurements", column: "temperature", n: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 18. 🔴 `pg_stats_lag_lead({})` → `{success: false, error: "..."}` (Zod validation)
 19. 🔴 `pg_stats_running_total({})` → `{success: false, error: "..."}` (Zod validation)
 20. 🔴 `pg_stats_moving_avg({})` → `{success: false, error: "..."}` (Zod validation)

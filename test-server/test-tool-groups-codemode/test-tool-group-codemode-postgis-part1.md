@@ -255,13 +255,13 @@ Test distance calculations between cities (e.g., New York ↔ London).
 4. `pg.postgis.buffer({table: "test_locations", column: "location", distance: 1000})` → verify GeoJSON/WKT buffered rows returned
 5. `pg.postgis.intersection({table: "test_locations", column: "location", geometry: "POLYGON((-75 40, -73 40, -73 42, -75 42, -75 40))"})` → verify intersecting rows returned
 6. `pg.postgis.createExtension()` → verify idempotent `{success: true}`
-7. `pg.postgis.geometryColumn({table: "temp_geo_test", column: "geom", srid: 4326})` (create `temp_geo_test(id serial primary key)` first, `DROP` after) → verify column added
+7. `pg.postgis.geometryColumn({table: "temp_geo_test", column: "geom", srid: 4326})` (create `temp_geo_test(id serial primary key)` first) → verify column added
 8. `pg.postgis.spatialIndex({table: "temp_geo_test", column: "geom"})` (drop `temp_geo_test` after) → verify GiST index created
 
 **Domain and Zod error paths (🔴):**
 
 9. 🔴 `pg_distance({table: "nonexistent_xyz", column: "geom", lat: 0, lng: 0, distance: 100})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `distance` (wrong-type numeric param)
+10. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 11. 🔴 `pg.postgis.pointInPolygon({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. 🔴 `pg.postgis.buffer({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. 🔴 `pg.postgis.intersection({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

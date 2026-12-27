@@ -251,7 +251,7 @@ cron Tool Group (8 tools +1 for code mode)
 5. `pg_cron_list_jobs()` → verify job removed
 6. 🔴 `pg_cron_unschedule({jobName: "nonexistent_job_xyz"})` → `{success: false, error: "..."}` handler error
 7. 🔴 `pg_cron_schedule({})` → `{success: false, error: "..."}` (Zod validation)
-8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `days` (wrong-type numeric param)
+8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 9. `pg_cron_alter_job({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state
 10. 🔴 `pg_cron_alter_job({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `jobId` or `jobName`)

@@ -248,7 +248,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Category 3: Alias & Parameter Combinations
 
 10. Test partitioning options omitting explicit keys where defaults apply, or test out-of-order parameters (using alias bounds vs discrete bounds if supported).
-11. `pg_list_partitions` using `limit: 0` vs `limit: 5`.
+11. `pg_list_partitions` using `limit: 0` (must return structured `VALIDATION_ERROR`, as `PartitionLimitSchema` enforces `1..10000`) vs `limit: 5` (succeeds).
 
 ### Category 4: Error Message Quality
 

@@ -255,3 +255,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Category 3: Alias & Parameter Combinations
 
 4. Test `m` and `ef_construction` parameter aliases if applicable, mapping them through JS properties.
+
+### Final Cleanup
+
+Ensure `stress_vector_table` and any other `stress_*` vector indexes/tables created during this checklist are dropped (`DROP TABLE IF EXISTS stress_vector_table`).
