@@ -4,6 +4,7 @@
 
 import {
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
   appendFileSync,
@@ -1124,6 +1125,33 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       } finally {
         infoSpy.mockRestore();
         await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
+    it("enforces datadog.explain_statement hardening parity across all 4 provisioning scripts", () => {
+      const scripts = [
+        "test-server/infrastructure/scripts/ensure-datadog-role.mjs",
+        "examples/basic-postgres-datadog/config/postgres/init-exporter-role.sh",
+        "examples/enterprise-ha-postgres/config/postgres/init-exporter-role.sh",
+        "examples/full-observability-ecosystem/config/postgres/init-exporter-role.sh",
+      ];
+      for (const relPath of scripts) {
+        const content = readFileSync(relPath, "utf8");
+        expect(content, relPath).toContain("octet_length(l_query) > 65536");
+        expect(content, relPath).toContain(
+          "^(CREATE|EXECUTE|DECLARE|REFRESH|EXPLAIN)([^[:alnum:]_$]|$)",
+        );
+        expect(content, relPath).not.toContain(
+          "^(CREATE|EXECUTE|DECLARE|REFRESH|EXPLAIN)\\b",
+        );
+        expect(content, relPath).toContain(
+          "SET search_path = pg_catalog, public, pg_temp",
+        );
+        expect(content, relPath).toContain("SET statement_timeout = '5s'");
+        expect(content, relPath).toContain("SET lock_timeout = '1s'");
+        expect(content, relPath).toContain(
+          "REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC",
+        );
       }
     });
   });

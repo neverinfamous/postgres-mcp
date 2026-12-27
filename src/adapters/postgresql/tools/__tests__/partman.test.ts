@@ -3425,4 +3425,51 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
       /^<untrusted_remote_content_[0-9a-f]{32}>/,
     );
   });
+
+  it("narrows part_config projection in analyze_partition_health to consumed columns only", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ table_schema: "partman" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          premake: 4,
+          automatic_maintenance: "on",
+          _total_count: 1,
+        },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: true,
+          partition_count: 4,
+          default_schema: null,
+          default_partition: null,
+          default_live_tuples: 0,
+        },
+      ],
+    });
+
+    const tool = tools.find(
+      (t) => t.name === "pg_partman_analyze_partition_health",
+    )!;
+    const result = (await tool.handler({}, mockContext)) as {
+      success: boolean;
+    };
+
+    expect(result.success).toBe(true);
+    const configSql = String(mockAdapter.executeQuery.mock.calls[1]?.[0] ?? "");
+    expect(configSql).toContain("parent_table");
+    expect(configSql).toContain("premake");
+    expect(configSql).toContain("automatic_maintenance");
+    expect(configSql).toContain("_total_count");
+    expect(configSql).not.toContain("partition_interval");
+    expect(configSql).not.toContain("retention");
+    expect(configSql).not.toContain("retention_keep_table");
+    expect(configSql).not.toContain("template_table");
+    expect(configSql).not.toMatch(/\bcontrol\b/);
+  });
 });

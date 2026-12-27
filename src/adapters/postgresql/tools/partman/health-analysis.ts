@@ -184,8 +184,7 @@ async function fetchHealthConfigs(
 
   const queryParams: unknown[] = [];
   let configSql = `
-    SELECT parent_table, control, partition_interval, premake,
-           retention, retention_keep_table, automatic_maintenance, template_table,
+    SELECT parent_table, premake, automatic_maintenance,
            COUNT(*) OVER () AS _total_count
     FROM ${partmanSchema}.part_config
   `;

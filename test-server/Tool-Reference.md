@@ -460,7 +460,7 @@ pg_partman extension — automated partition lifecycle management.
 | `pg_partman_partition_data`           | Move data from the default partition to appropriate child partitions. Creates new partitions if needed.                                                                                                |
 | `pg_partman_set_retention`            | Configure retention policy for a partition set. Old partitions will be dropped or detached during maintenance.                                                                                         |
 | `pg_partman_undo_partition`           | Convert a partitioned table back to a regular table. Requires `targetTable` parameter — pg_partman does not consolidate data back to the parent directly.                                              |
-| `pg_partman_analyze_partition_health` | Analyze partition health: data in default partitions, missing premake partitions, stale maintenance, and retention configuration.                                                                      |
+| `pg_partman_analyze_partition_health` | Analyze partition health: orphaned configurations, missing premake partitions, data in default partitions, and disabled automatic maintenance.                                                                |
 
 ---
 
