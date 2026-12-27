@@ -447,7 +447,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `PORT`                             | `3000`      | HTTP port for `http` transport                                                              | `--port`                           |
 | `ALLOWED_IO_ROOTS`                 | —           | Comma-separated/JSON absolute directory roots for host file I/O (required for `http`)       | `--allowed-io-roots`               |
 | `MCP_ALLOWED_HOSTS`                | —           | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`)   | `--allowed-hosts`                  |
-| `MCP_ALLOW_UNAUTHENTICATED_NETWORK`| `false`     | Permit non-loopback HTTP bind without OAuth or `MCP_AUTH_TOKEN`                             | `--allow-unauthenticated-network`  |
+| `MCP_ALLOW_UNAUTHENTICATED_NETWORK`| `false`     | Permit non-loopback HTTP (or stdio `/metrics`) bind without OAuth or `MCP_AUTH_TOKEN`       | `--allow-unauthenticated-network`  |
 | `ALLOW_COPY_PROGRAM`               | `false`     | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements                                     | `--allow-copy-program`             |
 | `MCP_AUTH_TOKEN`                   | —           | Simple bearer token for HTTP (and stdio `/metrics`) auth                                    | `--auth-token`                     |
 | `LOG_LEVEL`                        | `info`      | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` | `--log-level`                  |
@@ -552,7 +552,7 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | `--server-host <host>`                 | Server bind host for HTTP and stdio `/metrics` (default: `127.0.0.1`)                                                                             |
 | `--allowed-io-roots <roots>`           | Allowed absolute directory roots for host file I/O (required for `--transport http`)                                                              |
 | `--allowed-hosts <hosts>`              | Comma-separated allowed `Host` header hostnames for HTTP transport                                                                                |
-| `--allow-unauthenticated-network`      | Permit non-loopback HTTP bind without OAuth or `--auth-token`                                                                                     |
+| `--allow-unauthenticated-network`      | Permit non-loopback HTTP (or stdio `/metrics`) bind without OAuth or `--auth-token`                                                               |
 | `--allow-copy-program`                 | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements (disabled by default)                                                                     |
 | `--auth-token <token>`                 | Simple bearer token for HTTP (and stdio `/metrics`) authentication                                                                                |
 | `--stateless`                          | Stateless HTTP mode (no sessions, no SSE)                                                                                                         |

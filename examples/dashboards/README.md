@@ -16,3 +16,12 @@ pup dashboards create --file datadog-postgresql.json -y
 pup dashboards create --file datadog-logs.json -y
 pup dashboards create --file datadog-ha-ecosystem.json -y
 ```
+
+## Sync Existing Dashboards
+
+To update or back up existing Datadog dashboards in place, use the companion scripts in `test-server/infrastructure/scripts/`:
+
+- `test-server/infrastructure/scripts/upload-dashboards.mjs` — push local dashboard JSON templates to existing dashboards
+- `test-server/infrastructure/scripts/backup-dashboards.mjs` — export live dashboards back to local JSON
+
+Both scripts accept `DD_DASHBOARD_ID_*` environment variables or `--resolve-by-title` to match dashboards without hardcoded IDs.

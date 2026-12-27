@@ -37,7 +37,7 @@ pnpm run build
 pnpm test
 
 # Run the full quality check
-pnpm run check   # Runs ESLint, tsgo typecheck, and 500-line ceiling + path-containment checks (scripts/run-checks.ts)
+pnpm run check   # Runs ESLint, tsgo typecheck, 500-line ceiling + path-containment checks, and code-map regeneration (scripts/run-checks.ts)
 ```
 
 ### Running the Server Locally
@@ -109,7 +109,7 @@ pnpm run bench
 
 ```bash
 # Lint + type check (required before submitting)
-pnpm run check   # ESLint + tsgo typecheck + 500-line ceiling & path-containment checks
+pnpm run check   # ESLint + tsgo typecheck + 500-line ceiling, path-containment & code-map regeneration
 
 # Or individually
 pnpm run lint        # ESLint over src/ and scripts/
@@ -329,7 +329,7 @@ src/
 | `pnpm run build:js`              | JavaScript bundle only (tsup)                                 |
 | `pnpm run build:types`           | Declaration emit only (`tsgo --emitDeclarationOnly`)          |
 | `pnpm run dev`                   | Watch mode (incremental builds)                               |
-| `pnpm run check`                 | **Quality gate** — lint + typecheck + 500-line ceiling & path-containment checks |
+| `pnpm run check`                 | **Quality gate** — lint + typecheck + 500-line ceiling, path-containment & code-map regeneration |
 | `pnpm run lint`                  | ESLint over `src/` and `scripts/`                             |
 | `pnpm run lint:fix`              | Auto-fix ESLint issues and re-run lint checks                 |
 | `pnpm run typecheck`             | TypeScript strict-mode type checking (`src/` + `scripts/`)    |

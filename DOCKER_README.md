@@ -169,7 +169,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `PORT` | `3000` | HTTP port for `http` transport |
 | `ALLOWED_IO_ROOTS` | — | Allowed absolute directory roots for host file I/O (required for `http` transport) |
 | `MCP_ALLOWED_HOSTS` | — | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`) |
-| `MCP_ALLOW_UNAUTHENTICATED_NETWORK` | `false` | Permit non-loopback HTTP bind without OAuth or `MCP_AUTH_TOKEN` |
+| `MCP_ALLOW_UNAUTHENTICATED_NETWORK` | `false` | Permit non-loopback HTTP (or stdio `/metrics`) bind without OAuth or `MCP_AUTH_TOKEN` |
 | `ALLOW_COPY_PROGRAM` | `false` | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements |
 | `LOG_LEVEL` | `info` | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` |
 | `METADATA_CACHE_TTL_MS` | `30000` | Schema cache TTL (ms) |
