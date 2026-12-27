@@ -171,6 +171,7 @@ export function createStatsResource(
       }));
       const fencedRecs = recommendations.map((r) => ({
         ...r,
+        // [INVARIANT]: Keep full-string fenceMetadataIdentifier on r.table (matching resources.test.ts contract).
         ...(r.table !== undefined
           ? { table: fenceMetadataIdentifier(r.table, nonce) }
           : {}),

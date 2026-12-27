@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import type { RequestContext } from "../types/index.js";
 import { fenceMetadataQualifiedIdentifier } from "../adapters/postgresql/metadata-fencing.js";
+import { createAnalyzeQueryIndexesTool } from "../adapters/postgresql/tools/core/health.js";
 import { createKcacheDatabaseStatsTool } from "../adapters/postgresql/tools/kcache/admin.js";
 import {
   createPartmanShowPartitionsTool,
@@ -250,5 +251,95 @@ describe("security audit per-response nonce fencing regressions", () => {
       setPgBackRestExecutorForTesting(null);
       warnSpy.mockRestore();
     }
+  });
+
+  it("pg_analyze_query_indexes nonce-fences and redacts expanded EXPLAIN plan fields with one nonce", async () => {
+    mockAdapter.executeReadOnlyPoolQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          "QUERY PLAN": [
+            {
+              Plan: {
+                "Node Type": "Hash Join",
+                "Actual Rows": 10,
+                "Plan Rows": 10,
+                "Actual Total Time": 1.2,
+                Alias: 'evil"alias',
+                Schema: 'evil"schema',
+                "Function Name": 'evil"fn',
+                "Subplan Name": 'evil"subplan',
+                "CTE Name": 'evil"cte',
+                "Hash Cond": "(a.id = 'top_secret_val'::text)",
+                "Merge Cond": "(a.k = 'top_secret_val'::text)",
+                "Join Filter": "(a.v = 'top_secret_val'::text)",
+                "Recheck Cond": "(a.r = 'top_secret_val'::text)",
+                "One-Time Filter": "(a.o = 'top_secret_val'::text)",
+                "Sort Key": ["a.id", "(a.s = 'top_secret_val'::text)"],
+                "Group Key": ["a.gid", "(a.g = 'top_secret_val'::text)"],
+                Plans: [
+                  {
+                    "Node Type": "Seq Scan",
+                    "Actual Rows": 5,
+                    "Plan Rows": 5,
+                    "Actual Total Time": 0.4,
+                    "Relation Name": 'child"tbl',
+                    Filter: "(x = 'top_secret_val'::text)",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const tool = createAnalyzeQueryIndexesTool(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await tool.handler(
+      { sql: "SELECT 1", verbosity: "full" },
+      mockContext,
+    )) as {
+      success?: boolean;
+      plan: Record<string, unknown>;
+    };
+
+    expect(result.success).not.toBe(false);
+    const plan = result.plan;
+    const expectedNonce = extractNonce(String(plan["Alias"] ?? ""));
+    expect(expectedNonce).not.toBeNull();
+
+    for (const key of [
+      "Alias",
+      "Schema",
+      "Function Name",
+      "Subplan Name",
+      "CTE Name",
+      "Hash Cond",
+      "Merge Cond",
+      "Join Filter",
+      "Recheck Cond",
+      "One-Time Filter",
+    ] as const) {
+      const value = String(plan[key] ?? "");
+      expect(extractNonce(value)).toBe(expectedNonce);
+      expect(value).not.toContain("top_secret_val");
+    }
+
+    for (const arrKey of ["Sort Key", "Group Key"] as const) {
+      const items = plan[arrKey] as string[];
+      expect(Array.isArray(items)).toBe(true);
+      for (const item of items) {
+        expect(extractNonce(item)).toBe(expectedNonce);
+        expect(item).not.toContain("top_secret_val");
+      }
+    }
+
+    const child = (plan["Plans"] as Record<string, unknown>[])[0];
+    expect(extractNonce(String(child?.["Relation Name"] ?? ""))).toBe(
+      expectedNonce,
+    );
+    expect(extractNonce(String(child?.["Filter"] ?? ""))).toBe(expectedNonce);
+    expect(String(child?.["Filter"] ?? "")).not.toContain("top_secret_val");
   });
 });
