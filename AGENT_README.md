@@ -62,11 +62,11 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (42 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (383 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (385 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (14 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (30 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (24 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
-│   ├── codemode/ (30 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── codemode/ (31 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (14 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
@@ -74,7 +74,7 @@ postgres-mcp/
 │   ├── server/ (17 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (15 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (37 files)                         # SQL identifier quoting, error formatting, and token estimation
+│   ├── utils/ (38 files)                         # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps

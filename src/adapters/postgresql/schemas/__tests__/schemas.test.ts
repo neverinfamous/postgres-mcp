@@ -1440,13 +1440,13 @@ describe("VacuumSchema", () => {
     expect(result.schema).toBe("public");
   });
 
-  it("should not override explicit schema", () => {
-    const result = VacuumSchema.parse({
-      table: "other.orders",
-      schema: "explicit",
-    });
-    expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("other.orders");
+  it("should reject conflicting embedded schema without overriding explicit schema", () => {
+    expect(() =>
+      VacuumSchema.parse({
+        table: "other.orders",
+        schema: "explicit",
+      }),
+    ).toThrow(/invalid identifier/i);
   });
 
   it("should handle null input", () => {

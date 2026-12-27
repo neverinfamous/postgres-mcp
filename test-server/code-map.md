@@ -134,6 +134,7 @@ src/
 │   ├── pg-sql-classifier.ts        # Read-only vs write SQL statement classifier
 │   ├── pg-sql-fragments.ts         # Shared SQL fragment builders
 │   ├── pg-sql-lexer.ts             # O(N) PostgreSQL SQL lexer
+│   ├── pg-sql-lexer-escapes.ts     # Unicode (U&) and E'...' escape decoding & quoted scan helpers
 │   ├── pg-sql-redactor.ts          # Inline SQL credential/literal redactor
 │   ├── pg-sql-relations.ts         # SQL relation/table extractor for OAuth scope enforcement
 │   ├── pg-sql-relations-keywords.ts # SQL keyword/relation sets for OAuth scope & write classification
@@ -214,6 +215,7 @@ src/
 │   ├── sandbox-ivm.ts              # isolated-vm SandboxPool & isolate lifecycle manager
 │   ├── sandbox-ivm-bootstrap.ts    # Isolate context & frozen global bootstrap helpers
 │   ├── sandbox-ivm-polyfills.ts    # Deterministic isolate polyfills & console bridge
+│   ├── sandbox-ivm-manifest-binder.ts # Frozen null-prototype pg.* manifest binder & wipeIntrinsics template
 │   ├── sandbox-ivm-redact.ts       # Sandbox error/output credential redaction helpers
 │   ├── sandbox-ivm-revive.ts       # Depth-bounded isolate return value reviver
 │   ├── sandbox-ivm-runner.ts       # Bounded RPC dispatch (200 calls / 2 MiB / 16 concurrent)
@@ -362,6 +364,7 @@ Each handler file registers tools with `group` labels.
 | **performance**   | `performance/explain.ts`             | 3     | `pg_explain`, `pg_explain_analyze`, `pg_explain_buffers`                                                                                                                                                                         |
 |                   | `performance/query-stats.ts`         | 3     | `pg_stat_statements`, `pg_stat_activity`, `pg_query_plan_stats`                                                                                                                                                                  |
 |                   | `performance/analysis.ts`            | 2     | `pg_seq_scan_tables`, `pg_index_recommendations`                                                                                                                                                                                 |
+|                   | `performance/hypopg-helpers.ts`      | —     | EXPLAIN plan extraction, read-only explain runner, and session-scoped HypoPG evaluation helpers                                                                                                                                  |
 |                   | `performance/optimization.ts`        | 3     | `pg_performance_baseline`, `pg_connection_pool_optimize`, `pg_partition_strategy_suggest`                                                                                                                                        |
 |                   | `performance/catalog-stats.ts`       | 3     | `pg_index_stats`, `pg_table_stats`, `pg_vacuum_stats`                                                                                                                                                                            |
 |                   | `performance/index-analysis.ts`      | 2     | `pg_unused_indexes`, `pg_duplicate_indexes`                                                                                                                                                                                      |
@@ -390,6 +393,7 @@ Each handler file registers tools with `group` labels.
 |                   | `backup/planning-optimize.ts`        | 2     | `pg_restore_validate`, `pg_backup_schedule_optimize`                                                                                                                                                                             |
 |                   | `backup/audit-backup.ts`             | 2     | `pg_audit_list_backups`, `pg_audit_restore_backup`                                                                                                                                                                               |
 |                   | `backup/audit-backup-diff.ts`        | 1     | `pg_audit_diff_backup`                                                                                                                                                                                                           |
+|                   | `backup/audit-backup-diff-helpers.ts`| —     | Pure DDL sequence/PK formatting, line diffing, volume summaries, and output capping helpers                                                                                                                                      |
 | **schema**        | `schema/catalog.ts`                  | 3     | `pg_list_functions`, `pg_list_triggers`, `pg_list_constraints`                                                                                                                                                                   |
 |                   | `schema/catalog-helpers.ts`          | —     | Shared catalog limit bounds (`resolveCatalogLimit`, `MAX_CATALOG_LIMIT`), `EXTENSION_ALIASES`, constraint-type maps, and SQL/identifier fencing helpers                                                                          |
 |                   | `schema/objects.ts`                  | 6     | `pg_list_schemas`, `pg_create_schema`, `pg_drop_schema`, `pg_list_sequences`, `pg_create_sequence`, `pg_drop_sequence`                                                                                                           |
