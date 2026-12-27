@@ -33,11 +33,6 @@ import {
 } from "./prometheus.js";
 import type { SystemDb } from "./system-db.js";
 import type { JsonlDeltaLoader } from "./jsonl-loader.js";
-
-const MAX_TRACKED_TOOLS = 512;
-const OVERFLOW_TOOL_NAME = "__other__";
-const MAX_TRACKED_RESOURCES = 256;
-const OVERFLOW_RESOURCE_URI = "postgres://other";
 import type {
   CacheMetricSummary,
   HttpTrafficSummary,
@@ -46,6 +41,11 @@ import type {
   ResourceMetricSummary,
   ServerInfoMetadata,
 } from "./types.js";
+
+const MAX_TRACKED_TOOLS = 512;
+const OVERFLOW_TOOL_NAME = "__other__";
+const MAX_TRACKED_RESOURCES = 256;
+const OVERFLOW_RESOURCE_URI = "postgres://other";
 
 const DEFAULT_FLUSH_INTERVAL_MS = 30_000;
 const DEFAULT_SYNC_INTERVAL_MS = 5_000;
@@ -222,6 +222,7 @@ export class MetricsRegistry {
     this.cache.reset();
     this.httpTraffic.reset();
     this.httpErrors.reset();
+    this.otel.reset();
     this.localRequestIds.clear();
     this.maxSeenAuditId = 0;
     this.lastFlushedAuditId = 0;
@@ -234,10 +235,10 @@ export class MetricsRegistry {
   preRegisterTools(toolNames: readonly string[]): void {
     let changed = false;
     for (const name of toolNames) {
-      if (!this.tools.has(name)) {
-        this.tools.set(name, new ToolMetric());
-        changed = true;
-      }
+      if (this.tools.has(name)) continue;
+      if (this.tools.size >= MAX_TRACKED_TOOLS) break;
+      this.tools.set(name, new ToolMetric());
+      changed = true;
     }
     if (changed) this.prefixVersion++;
   }
@@ -245,10 +246,10 @@ export class MetricsRegistry {
   preRegisterResources(uris: readonly string[]): void {
     let changed = false;
     for (const uri of uris) {
-      if (!this.resources.has(uri)) {
-        this.resources.set(uri, new ResourceMetric());
-        changed = true;
-      }
+      if (this.resources.has(uri)) continue;
+      if (this.resources.size >= MAX_TRACKED_RESOURCES) break;
+      this.resources.set(uri, new ResourceMetric());
+      changed = true;
     }
     if (changed) this.prefixVersion++;
   }
@@ -261,7 +262,8 @@ export class MetricsRegistry {
     outputTokens = 0,
     errorCategory?: string,
   ): void {
-    this.getOrCreateTool(toolName).record(
+    const { name: resolvedName, metric } = this.resolveToolBucket(toolName);
+    metric.record(
       durationMs,
       success,
       inputTokens,
@@ -269,7 +271,7 @@ export class MetricsRegistry {
       errorCategory,
     );
     this.otel.recordToolCall(
-      toolName,
+      resolvedName,
       durationMs,
       success,
       inputTokens,
@@ -415,19 +417,26 @@ export class MetricsRegistry {
   }
 
   private getOrCreateTool(toolName: string): ToolMetric {
+    return this.resolveToolBucket(toolName).metric;
+  }
+
+  private resolveToolBucket(toolName: string): {
+    name: string;
+    metric: ToolMetric;
+  } {
     let metric = this.tools.get(toolName);
     if (!metric) {
       if (this.tools.size >= MAX_TRACKED_TOOLS) {
         const overflow = this.tools.get(OVERFLOW_TOOL_NAME);
-        if (overflow) return overflow;
+        if (overflow) return { name: OVERFLOW_TOOL_NAME, metric: overflow };
         metric = new ToolMetric();
         this.tools.set(OVERFLOW_TOOL_NAME, metric);
-        return metric;
+        return { name: OVERFLOW_TOOL_NAME, metric };
       }
       metric = new ToolMetric();
       this.tools.set(toolName, metric);
     }
-    return metric;
+    return { name: toolName, metric };
   }
 
   private getOrCreateResource(uri: string): ResourceMetric {

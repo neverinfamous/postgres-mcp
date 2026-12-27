@@ -10,6 +10,7 @@ import type { Counter, Histogram, Meter } from "@opentelemetry/api";
 import { getMeter } from "./tracing.js";
 
 const MAX_CACHED_TOOL_ATTRS = 512;
+const OVERFLOW_TOOL_NAME = "__other__";
 
 export interface OtelMetricsBundle {
   recordToolCall: (
@@ -19,6 +20,7 @@ export interface OtelMetricsBundle {
     inputTokens: number,
     outputTokens: number,
   ) => void;
+  reset: () => void;
 }
 
 interface CachedToolAttrs {
@@ -27,6 +29,17 @@ interface CachedToolAttrs {
   readonly inputTokens: Readonly<Record<string, string>>;
   readonly outputTokens: Readonly<Record<string, string>>;
 }
+
+function buildToolAttrs(toolName: string): CachedToolAttrs {
+  return {
+    ok: { tool: toolName, success: true },
+    err: { tool: toolName, success: false },
+    inputTokens: { tool: toolName, "gen_ai.token.type": "input" },
+    outputTokens: { tool: toolName, "gen_ai.token.type": "output" },
+  };
+}
+
+const OVERFLOW_TOOL_ATTRS: CachedToolAttrs = buildToolAttrs(OVERFLOW_TOOL_NAME);
 
 const GEN_AI_DURATION_BUCKETS = [
   0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
@@ -80,15 +93,11 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
   const getToolAttrs = (toolName: string): CachedToolAttrs => {
     const existing = attrCache.get(toolName);
     if (existing !== undefined) return existing;
-    const attrs: CachedToolAttrs = {
-      ok: { tool: toolName, success: true },
-      err: { tool: toolName, success: false },
-      inputTokens: { tool: toolName, "gen_ai.token.type": "input" },
-      outputTokens: { tool: toolName, "gen_ai.token.type": "output" },
-    };
-    if (attrCache.size < MAX_CACHED_TOOL_ATTRS) {
-      attrCache.set(toolName, attrs);
+    if (attrCache.size >= MAX_CACHED_TOOL_ATTRS) {
+      return OVERFLOW_TOOL_ATTRS;
     }
+    const attrs = buildToolAttrs(toolName);
+    attrCache.set(toolName, attrs);
     return attrs;
   };
 
@@ -115,6 +124,9 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
       if (safeOutput > 0) {
         tokens.add(safeOutput, attrs.outputTokens);
       }
+    },
+    reset(): void {
+      attrCache.clear();
     },
   };
 }

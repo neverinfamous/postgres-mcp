@@ -871,6 +871,117 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       }
     });
 
+    it("buckets OTel tool attributes into __other__ once 512 unique tools are cached", () => {
+      const recordDuration = vi.fn();
+      const addCount = vi.fn();
+      const addTokens = vi.fn();
+      const fakeMeter = {
+        createHistogram: vi.fn(() => ({ record: recordDuration })),
+        createCounter: vi.fn((name: string) => ({
+          add: name === "gen_ai.server.request.count" ? addCount : addTokens,
+        })),
+      } as unknown as Meter;
+      const fakeProvider: MeterProvider = {
+        getMeter: vi.fn(() => fakeMeter),
+      };
+      otelMetrics.disable();
+      try {
+        otelMetrics.setGlobalMeterProvider(fakeProvider);
+        const bundle = createOtelMetricsBundle();
+        for (let i = 0; i < 515; i++) {
+          bundle.recordToolCall(`tool_${String(i)}`, 10, true, 1, 2);
+        }
+        expect(addCount).toHaveBeenCalledTimes(515);
+        expect(recordDuration).toHaveBeenCalledTimes(515);
+        expect(addTokens).toHaveBeenCalledTimes(1030);
+        for (let i = 0; i < 512; i++) {
+          expect(addCount).toHaveBeenNthCalledWith(i + 1, 1, {
+            tool: `tool_${String(i)}`,
+            success: true,
+          });
+        }
+        for (let i = 512; i < 515; i++) {
+          expect(addCount).toHaveBeenNthCalledWith(i + 1, 1, {
+            tool: "__other__",
+            success: true,
+          });
+          expect(recordDuration).toHaveBeenNthCalledWith(i + 1, 0.01, {
+            tool: "__other__",
+            success: true,
+          });
+        }
+        expect(addTokens).toHaveBeenNthCalledWith(1025, 1, {
+          tool: "__other__",
+          "gen_ai.token.type": "input",
+        });
+        expect(addTokens).toHaveBeenNthCalledWith(1030, 2, {
+          tool: "__other__",
+          "gen_ai.token.type": "output",
+        });
+      } finally {
+        otelMetrics.disable();
+      }
+    });
+
+    it("enforces MAX_TRACKED_TOOLS (512) and MAX_TRACKED_RESOURCES (256) in preRegisterTools and preRegisterResources", () => {
+      const reg = new MetricsRegistry();
+      try {
+        const tools = Array.from({ length: 520 }, (_, i) => `tool_${String(i)}`);
+        const resources = Array.from(
+          { length: 265 },
+          (_, i) => `postgres://res/${String(i)}`,
+        );
+        reg.preRegisterTools(tools);
+        reg.preRegisterResources(resources);
+        expect(Object.keys(reg.getSummary().tools).length).toBe(512);
+        expect(reg.getResourceSnapshot().size).toBe(256);
+      } finally {
+        reg.close();
+      }
+    });
+
+    it("clears OTel attribute cache on reset() and aligns overflow bucketing after preRegisterTools()", () => {
+      const addCount = vi.fn();
+      const fakeMeter = {
+        createHistogram: vi.fn(() => ({ record: vi.fn() })),
+        createCounter: vi.fn((name: string) => ({
+          add: name === "gen_ai.server.request.count" ? addCount : vi.fn(),
+        })),
+      } as unknown as Meter;
+      const fakeProvider: MeterProvider = {
+        getMeter: vi.fn(() => fakeMeter),
+      };
+      otelMetrics.disable();
+      const reg = new MetricsRegistry();
+      try {
+        otelMetrics.setGlobalMeterProvider(fakeProvider);
+        const tools = Array.from({ length: 512 }, (_, i) => `pre_${String(i)}`);
+        reg.preRegisterTools(tools);
+        // Unregistered tool after 512 pre-registered tools must bucket to __other__ in both registry & OTel
+        reg.recordToolCall("overflow_after_prereg", 5, true, 0, 1);
+        expect(addCount).toHaveBeenLastCalledWith(1, {
+          tool: "__other__",
+          success: true,
+        });
+        expect(reg.getSummary().tools["__other__"]?.calls).toBe(1);
+
+        // Fill OTel cache to 512, then reset() must allow new tool names without collapsing to __other__
+        reg.reset();
+        for (let i = 0; i < 512; i++) {
+          reg.recordToolCall(`batch_a_${String(i)}`, 1, true, 0, 1);
+        }
+        reg.reset();
+        reg.recordToolCall("fresh_after_reset", 1, true, 0, 1);
+        expect(addCount).toHaveBeenLastCalledWith(1, {
+          tool: "fresh_after_reset",
+          success: true,
+        });
+      } finally {
+        reg.close();
+        otelMetrics.disable();
+      }
+    });
+
     it("keeps SystemDb STRICT tables compatible with fractional durationMs and token counts", async () => {
       const strictDir = mkdtempSync(join(tmpdir(), "pg-mcp-strict-"));
       const dbPath = join(strictDir, "strict.sqlite");
