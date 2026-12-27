@@ -538,7 +538,7 @@ Security auditing, SSL/TLS monitoring, HBA firewall management, data masking, pr
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pg_security_audit`             | Comprehensive security audit analyzing authentication, SSL, password policies, superuser exposure, and pg_hba.conf rules. Returns risk-scored findings. |
 | `pg_security_firewall_status`   | Summarize pg_hba.conf rules by type and authentication method. Requires superuser for `pg_hba_file_rules` access.                                       |
-| `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by type, database, or auth method. Requires superuser.                                          |
+| `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by user or rule type. Requires OAuth `admin` scope and superuser.                              |
 | `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details.                                        |
 | `pg_security_encryption_status` | Analyze encryption-related PostgreSQL settings (ssl, password_encryption) and installed security extensions.                                            |
 | `pg_security_password_validate` | Validate password strength against built-in policy (length, complexity, common patterns). Pure JS — no database query.                                |
@@ -561,7 +561,7 @@ Role management, privilege control, membership assignment, session role switchin
 | `pg_role_grants`       | Show all privileges and memberships for a role — object grants, schema grants, and role memberships.                                     |
 | `pg_role_grant`        | Grant privileges (SELECT, INSERT, UPDATE, DELETE, ALL, etc.) on tables, schemas, or sequences to a role.                                 |
 | `pg_role_assign`       | Grant role membership to a user/role. Supports WITH ADMIN OPTION for delegation and SET option control.                                  |
-| `pg_role_revoke`       | Revoke role membership or object privileges from a user/role. Supports CASCADE for dependent privilege removal.                          |
+| `pg_role_revoke`       | Revoke role membership or object privileges from a user/role.                                                                            |
 | `pg_user_roles`        | List all roles assigned to a user including admin option and SET option status.                                                          |
 | `pg_role_set`          | Set the active role using `SET LOCAL ROLE` (transaction-scoped with `transactionId`, or immediately rolled back on pooled connections) or reset with `RESET ROLE`. |
 | `pg_role_rls_enable`   | Enable or disable row-level security on a table. Supports FORCE option to apply RLS even to the table owner.                             |

@@ -232,17 +232,17 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 core Tool Group (24 tools +1 for code mode):
 
-11. 'pg_object_details'
-12. 'pg_list_extensions'
-13. 'pg_analyze_db_health'
-14. 'pg_analyze_workload_indexes'
-15. 'pg_analyze_query_indexes'
-16. 'pg_upsert' (convenience)
-17. 'pg_batch_insert' (convenience)
-18. 'pg_count' (convenience)
-19. 'pg_exists' (convenience)
-20. 'pg_truncate' (convenience)
-21. 'pg_execute_code' (codemode, auto-added)
+15. 'pg_object_details'
+16. 'pg_list_extensions'
+17. 'pg_analyze_db_health'
+18. 'pg_analyze_workload_indexes'
+19. 'pg_analyze_query_indexes'
+20. 'pg_upsert' (convenience)
+21. 'pg_batch_insert' (convenience)
+22. 'pg_count' (convenience)
+23. 'pg_exists' (convenience)
+24. 'pg_truncate' (convenience)
+25. 'pg_execute_code' (codemode, auto-added)
 
 All tools implement P154 structured error handling for nonexistent tables/schemas. The 5 convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) use explicit pre-checks and serve as canonical P154 verification targets. Test with `test_products` and `test_orders`.
 

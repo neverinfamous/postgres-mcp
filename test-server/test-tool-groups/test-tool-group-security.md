@@ -274,4 +274,4 @@ security Tool Group (9 tools +1 for code mode)
 20. 🔴 `pg_security_mask_data({value: "test", type: "invalid_type"})` → `{success: false, error: "..."}` handler error for invalid masking type
 21. 🔴 `pg_security_user_privileges({user: "nonexistent_role_xyz"})` → `{success: false, error: "Role 'nonexistent_role_xyz' does not exist."}` (P154)
 22. 🔴 `pg_security_sensitive_tables({schema: "fake_schema_xyz"})` → `{success: false, error: "Schema 'fake_schema_xyz' does not exist..."}` (P154)
-23. 🔴 `pg_security_firewall_rules({type: 999})` → `{success: false, error: "..."}` (Zod type mismatch — number instead of string)
+23. 🔴 `pg_security_firewall_rules({type: 999})` → MCP SDK rejects invalid string type on typed `string` Base field (`type`)

@@ -262,7 +262,7 @@ admin Tool Group (13 tools +1 code mode):
 
 9. 🔴 `pg_analyze({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 10. 🔴 `pg_reindex({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_cancel_backend({pid: "abc"})` → SDK rejects invalid numeric type on typed `number` Base field (`pid`); handler-side `VALIDATION_ERROR` is verified via `{}`
+11. 🔴 `pg_cancel_backend({pid: "abc"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Code Mode invokes handler directly without MCP SDK `inputSchema` validation)
 
 12. `pg_terminate_backend({pid: 99999})` → verify structured `PROCESS_NOT_FOUND` (no active backend with PID 99999)
 13. 🔴 `pg_terminate_backend({})` → verify structured P154 error response or valid defaults

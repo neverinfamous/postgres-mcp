@@ -280,4 +280,4 @@ admin Tool Group (13 tools +1 code mode):
 22. `pg_server_config({action: "get"})` → verify `{success: true, config: {logLevel: "..."}}`
 23. 🔴 `pg_server_config({action: "set", setting: "logLevel", value: "invalid_level"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 24. `pg_audit_search({limit: 10})` → verify structured audit log search results
-25. 🔴 `pg_audit_search({limit: -1})` → SDK type validation rejects `< 1` (`Too small: expected number to be >=1`, intentional `.int().min(1).max(1000)` bound per `AGENTS.md` Rule 3)
+25. 🔴 `pg_audit_search({limit: -1})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (handler-side `.int().min(1).max(1000)` bound on relaxed `AuditSearchSchemaBase.limit`)
