@@ -26,12 +26,10 @@ function preprocessTableParams(input: unknown): unknown {
   }
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Parse schema.table format
   const tableVal = result["table"];
   if (typeof tableVal === "string" && tableVal.includes(".")) {
     const parts = tableVal.split(".");
@@ -48,7 +46,6 @@ function preprocessTableParams(input: unknown): unknown {
   return result;
 }
 
-// ============== VACUUM SCHEMA ==============
 export const VacuumSchemaBase = z.object({
   table: z.string().optional().describe("Table name (all tables if omitted)"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -99,7 +96,6 @@ export const VacuumOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// ============== ANALYZE SCHEMA ==============
 export const AnalyzeSchemaBase = z.object({
   table: z.string().optional().describe("Table name (all tables if omitted)"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -134,7 +130,6 @@ export const AnalyzeSchema = z
     },
   );
 
-// ============== REINDEX SCHEMA ==============
 /**
  * Preprocess reindex parameters:
  * - Alias: tableName/table/indexName → name
@@ -224,7 +219,6 @@ export const ReindexSchema = z
     },
   );
 
-// ============== TERMINATE/CANCEL BACKEND SCHEMAS ==============
 /**
  * Preprocess backend PID parameters:
  * - Alias: processId → pid
@@ -234,7 +228,6 @@ function preprocessPidParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: processId → pid
   if (result["processId"] !== undefined && result["pid"] === undefined) {
     result["pid"] = result["processId"];
   }
@@ -277,7 +270,6 @@ export const CancelBackendSchema = z.preprocess(
   }),
 );
 
-// ============== CONFIG SCHEMAS ==============
 export const ReloadConfSchemaBase = z.object({});
 export const ResetStatsSchemaBase = z.object({});
 
@@ -319,7 +311,6 @@ export const SetConfigSchema = z.preprocess(
   }),
 );
 
-// ============== CLUSTER SCHEMA ==============
 /**
  * Preprocess cluster parameters:
  * - Alias: tableName → table
@@ -409,7 +400,6 @@ export const ClusterSchema = z
     },
   );
 
-// ============== OUTPUT SCHEMAS (MCP 2025-11-25 structuredContent) ==============
 
 export const AnalyzeOutputSchema = z
   .object({
@@ -478,7 +468,6 @@ export const ConfigOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// ============== INSIGHT SCHEMAS ==============
 export {
   AppendInsightSchemaBase,
   AppendInsightSchema,

@@ -191,7 +191,7 @@ export function filterAndPaginateAuditEntries(
 }
 
 /**
- * Rotate the audit JSONL log file if it exceeds `maxSizeBytes`, keeping `.1`–`.5`.
+ * Rotate the audit JSONL log file if it reaches or exceeds `Math.floor(maxSizeBytes)`, keeping `.1`–`.5`.
  * Non-fatal: rotation failures log to stderr without blocking tool execution.
  */
 export async function rotateAuditLogFiles(opts: {

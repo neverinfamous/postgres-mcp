@@ -29,7 +29,7 @@ import {
 } from "./sandbox-ivm-runner.js";
 
 // [INVARIANT]: MAX_RPC_ARGS_BYTES (2 MiB) and log limits must stay synchronized
-// with their in-isolate mirrors in `sandbox-ivm-polyfills.ts` and `sandbox-ivm-bootstrap.ts`.
+// with their in-isolate mirrors in `sandbox-ivm-manifest-binder.ts` and `sandbox-ivm-bootstrap.ts`.
 const MAX_RPC_CALLS = 200;
 const MAX_RPC_ARGS_BYTES = 2 * 1024 * 1024;
 const MAX_CONCURRENT_RPCS = 16;

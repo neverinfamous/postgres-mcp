@@ -25,7 +25,7 @@ import {
 } from "./scope-regtype-targets.js";
 
 const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
-  // Existing fail-closed privilege/object-address probes
+  // Privilege and object-address probes
   "has_function_privilege",
   "has_database_privilege",
   "pg_get_object_address",
@@ -47,7 +47,7 @@ const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
   "pg_tablespace_size",
   "pg_tablespace_location",
   "pg_tablespace_databases",
-  // Omitted privilege-probe functions
+  // Additional privilege-probe functions
   "has_tablespace_privilege",
   "has_foreign_data_wrapper_privilege",
   "has_server_privilege",

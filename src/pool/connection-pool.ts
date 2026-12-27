@@ -398,7 +398,7 @@ export class ConnectionPool {
 
   /**
    * Apply initialization SQL to a connection if configured and not yet applied.
-   * Uses WeakSet tracking so init runs exactly once per physical connection.
+   * Uses WeakSet tracking so init runs once per physical connection until `DISCARD ALL` resets session state (`scrubDirtyClient` removes it).
    * Destroys the connection (`client.release(true)`) and throws PoolError on failure.
    */
   private async applyInitializationSql(client: PoolClient): Promise<void> {

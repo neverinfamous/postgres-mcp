@@ -63,12 +63,10 @@ export function preprocessTextParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Base Schemas (for MCP inputSchema visibility - no preprocess)
 // [INTENT]: Numeric fields use z.union([z.number(), z.string()]) on MCP-visible
 // Base schemas so string inputs (e.g. "abc") pass SDK ingress and return
 // structured handler JSON errors instead of raw MCP -32602 frames.
-// =============================================================================
 
 export const TextSearchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -324,9 +322,7 @@ export const ToQuerySchemaBase = z.object({
 
 export const TextSearchConfigSchemaBase = z.object({});
 
-// =============================================================================
-// Full Schemas (with preprocess - for handler parsing)
-// =============================================================================
+// Full Schemas (for handler parsing; alias-bearing schemas use z.preprocess)
 
 const TextLimitSchema = z
   .preprocess(

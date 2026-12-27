@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Zod 4 Standard Schema (`~standard`) Parameter Extractor
  *
- * Extracts acyclic JSON Schema parameter summaries from tool `inputSchema`s
+ * Extracts top-level JSON Schema parameter summaries from tool `inputSchema`s
  * using WeakMap memoization for `postgres://help/{group}` responses.
  */
 

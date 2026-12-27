@@ -30,9 +30,6 @@ import {
   FirewallRulesOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// Types
-// =============================================================================
 
 interface AuditFinding {
   check: string;
@@ -42,9 +39,6 @@ interface AuditFinding {
   recommendation?: string | undefined;
 }
 
-// =============================================================================
-// pg_security_audit
-// =============================================================================
 
 async function checkSecurityGucFindings(
   adapter: PostgresAdapter,
@@ -294,9 +288,6 @@ export function createSecurityAuditTool(
   };
 }
 
-// =============================================================================
-// pg_security_firewall_status
-// =============================================================================
 
 /**
  * Get pg_hba.conf rules summary (firewall equivalent)
@@ -373,9 +364,6 @@ export function createSecurityFirewallStatusTool(
   };
 }
 
-// =============================================================================
-// pg_security_firewall_rules
-// =============================================================================
 
 const VALID_HBA_TYPES: readonly string[] = [
   "local",

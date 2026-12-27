@@ -224,7 +224,7 @@ export function isPrivateClusterIp(ip: string): boolean {
  * (`0.0.0.0/8`, `::`), cloud metadata/link-local (`169.254.0.0/16`, `fe80::/10`),
  * multicast/reserved/broadcast (`224.0.0.0/3`, `ff00::/8`), IPv4-mapped IPv6
  * equivalents, and IPv6 transition/embedded prefixes (NAT64, 6to4, Teredo,
- * ISATAP, IPv4-compatible/translated). Malformed inputs return `true`.
+ * ISATAP, IPv4-compatible/translated). `::1` loopback is explicitly exempted. Malformed inputs return `true`.
  */
 export function isAlwaysBlockedIp(ip: string): boolean {
   const clean = stripIpv6Brackets(ip).toLowerCase();

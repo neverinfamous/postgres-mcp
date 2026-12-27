@@ -29,9 +29,6 @@ import {
   UptimeOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_server_version
-// =============================================================================
 
 const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 
@@ -68,9 +65,6 @@ export function createServerVersionTool(
   };
 }
 
-// =============================================================================
-// pg_show_settings
-// =============================================================================
 
 function fenceSettingRow(
   row: Record<string, unknown>,
@@ -183,9 +177,6 @@ export function createShowSettingsTool(
   };
 }
 
-// =============================================================================
-// pg_uptime
-// =============================================================================
 
 export function createUptimeTool(adapter: PostgresAdapter): ToolDefinition {
   return {

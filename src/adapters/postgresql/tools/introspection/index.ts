@@ -13,17 +13,14 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Graph analysis tools
 import {
   createDependencyGraphTool,
   createTopologicalSortTool,
   createCascadeSimulatorTool,
 } from "./graph.js";
 
-// Schema snapshot tool
 import { createSchemaSnapshotTool } from "./snapshot.js";
 
-// Schema analysis tools
 import {
   createConstraintAnalysisTool,
   createMigrationRisksTool,
@@ -45,7 +42,6 @@ export function getIntrospectionTools(
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createDependencyGraphTool,
   createTopologicalSortTool,

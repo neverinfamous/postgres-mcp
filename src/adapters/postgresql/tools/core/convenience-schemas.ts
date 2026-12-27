@@ -15,9 +15,6 @@ import {
   type ErrorResponse,
 } from "../../../../types/error-types.js";
 
-// =============================================================================
-// Table Existence Validation
-// =============================================================================
 
 /**
  * Validate that a table exists before executing operations.
@@ -75,9 +72,6 @@ export async function validateTableExists(
   return null;
 }
 
-// =============================================================================
-// Common Preprocessors
-// =============================================================================
 
 /**
  * Preprocess table parameters:
@@ -125,9 +119,6 @@ function preprocessUpsertParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
-// Upsert Schema
-// =============================================================================
 
 // MCP visibility schema - all fields optional; requiredness enforced in UpsertSchema
 export const UpsertSchemaBase = z.object({
@@ -191,9 +182,6 @@ export const UpsertSchema = z
       "conflictColumns must not be empty - specify columns for ON CONFLICT clause",
   });
 
-// =============================================================================
-// BatchInsert Schema
-// =============================================================================
 
 // MCP visibility schema - all fields optional; requiredness enforced in BatchInsertSchema
 export const BatchInsertSchemaBase = z.object({
@@ -231,9 +219,6 @@ export const BatchInsertSchema = z
       'rows must not be empty. Provide at least one row to insert, e.g., rows: [{ column: "value" }]',
   });
 
-// =============================================================================
-// Count Schema
-// =============================================================================
 
 // MCP visibility schema - all fields optional; requiredness enforced in CountSchema
 export const CountSchemaBase = z.object({
@@ -316,9 +301,6 @@ export const CountSchema = z
       'table (or tableName alias) is required. Usage: pg_count({ table: "users" }) or pg_count({ table: "users", where: "active = true" })',
   });
 
-// =============================================================================
-// Exists Schema
-// =============================================================================
 
 // MCP visibility schema - all fields optional; requiredness enforced in ExistsSchema
 export const ExistsSchemaBase = z.object({
@@ -390,9 +372,6 @@ export const ExistsSchema = z
       'table (or tableName alias) is required. Usage: pg_exists({ table: "users" }) or pg_exists({ table: "users", where: "id = 1" })',
   });
 
-// =============================================================================
-// Truncate Schema
-// =============================================================================
 
 // MCP visibility schema - all fields optional; requiredness enforced in TruncateSchema
 export const TruncateSchemaBase = z.object({

@@ -1,8 +1,9 @@
 /**
- * postgres-mcp - V8 Isolate Polyfill & Manifest Binder Templates
+ * postgres-mcp - V8 Isolate Polyfill Templates
  *
- * [BOUNDARY]: Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`),
- * bounded log formatting, and `pg.*` manifest binding executed strictly inside `isolated-vm`.
+ * [BOUNDARY]: Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`)
+ * and bounded log formatting executed strictly inside `isolated-vm`. `pg.*` manifest
+ * binding lives in `sandbox-ivm-manifest-binder.ts` and is re-exported below.
  * Zero Node.js built-ins or host references are reachable on `globalThis`.
  */
 

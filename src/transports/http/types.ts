@@ -7,9 +7,6 @@
 import type { OAuthResourceServer } from "../../auth/oauth-resource-server.js";
 import type { TokenValidator } from "../../auth/token-validator.js";
 
-// =============================================================================
-// Server Timeout Constants
-// =============================================================================
 
 /** HTTP request timeout (ms) — prevents slowloris-style DoS */
 export const HTTP_REQUEST_TIMEOUT_MS = 120_000;
@@ -29,9 +26,6 @@ export const SESSION_SWEEP_INTERVAL_MS = 60_000;
 /** Stateful Streamable HTTP absolute session TTL (24 hours) */
 export const SESSION_ABSOLUTE_TTL_MS = 24 * 60 * 60_000;
 
-// =============================================================================
-// Configuration
-// =============================================================================
 
 /**
  * HTTP transport configuration
@@ -67,9 +61,6 @@ export interface HttpTransportConfig {
   /** Enable stateless mode — no sessions, no SSE, each request is independent */
   stateless?: boolean;
 
-  // =========================================================================
-  // Security Options
-  // =========================================================================
 
   /**
    * Enable rate limiting (default: true)

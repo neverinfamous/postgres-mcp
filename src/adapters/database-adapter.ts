@@ -134,9 +134,6 @@ export abstract class DatabaseAdapter {
     return undefined;
   }
 
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
 
   /**
    * Connect to the database
@@ -161,9 +158,6 @@ export abstract class DatabaseAdapter {
    */
   abstract getHealth(): Promise<HealthStatus>;
 
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
 
   /**
    * Execute a read-only query (SELECT)
@@ -192,9 +186,6 @@ export abstract class DatabaseAdapter {
    */
   abstract executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 
-  // =========================================================================
-  // Schema Operations
-  // =========================================================================
 
   /**
    * Get full database schema information
@@ -221,9 +212,6 @@ export abstract class DatabaseAdapter {
    */
   abstract listSchemas(): Promise<string[]>;
 
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
 
   /**
    * Get adapter capabilities
@@ -235,9 +223,6 @@ export abstract class DatabaseAdapter {
    */
   abstract getSupportedToolGroups(): ToolGroup[];
 
-  // =========================================================================
-  // MCP Registration
-  // =========================================================================
 
   /**
    * Get all tool definitions for this adapter

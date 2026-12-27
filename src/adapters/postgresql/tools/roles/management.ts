@@ -37,9 +37,6 @@ import {
   RoleAttributesOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
 
 /** Narrow a database timestamp (Date or string) to ISO string, verbatim special/unparseable string, or null */
 function toIsoOrNull(val: unknown): string | null {
@@ -69,9 +66,6 @@ async function roleExists(
   return (result.rows?.length ?? 0) > 0;
 }
 
-// =============================================================================
-// pg_role_list
-// =============================================================================
 
 /**
  * List all roles with optional pattern filter
@@ -158,9 +152,6 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_create
-// =============================================================================
 
 function buildRoleAttributes(parsed: {
   login?: boolean | undefined;
@@ -281,9 +272,6 @@ export function createRoleCreateTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_drop
-// =============================================================================
 
 /**
  * Drop a PostgreSQL role
@@ -339,9 +327,6 @@ export function createRoleDropTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_attributes
-// =============================================================================
 
 /**
  * Get detailed role attributes

@@ -478,6 +478,7 @@ export function detectsSessionDirtyingSql(
     if (hasSessionDirtyingStatementToken(tokens)) return true;
     return findCalledBlockedFunction(tokens, SESSION_DIRTYING_FUNCTIONS) !== null;
   } catch {
+    // [INVARIANT]: Fail closed on lex/size errors so pooled clients are destroyed rather than reused.
     return true;
   }
 }

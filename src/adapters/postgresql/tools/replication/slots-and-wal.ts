@@ -40,9 +40,6 @@ import {
 const EMPTY_SCHEMA_BASE = z.object({});
 const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 
-// =============================================================================
-// pg_replication_slots
-// =============================================================================
 
 function sanitizeSlotRow(
   row: Record<string, unknown>,
@@ -138,9 +135,6 @@ export function createReplicationSlotsTool(
   };
 }
 
-// =============================================================================
-// pg_wal_status
-// =============================================================================
 
 export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
   const annotations = readOnly("WAL Status");
@@ -219,9 +213,6 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_wal_receiver
-// =============================================================================
 
 const WAL_RECEIVER_TIMESTAMP_COLS = [
   "last_msg_send_time",

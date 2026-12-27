@@ -94,7 +94,7 @@ export class SystemDb {
   }
 
   private async runInit(): Promise<void> {
-    // [INVARIANT]: Re-check epoch !== this.initEpoch after every await so concurrent close() cannot leak a DB handle or pruneInterval.
+    // [INVARIANT]: Re-check epoch !== this.initEpoch between async init phases and before assigning this.db or starting pruneInterval so concurrent close() cannot leak a DB handle or timer.
     const epoch = ++this.initEpoch;
     let db: Database | null = null;
     try {

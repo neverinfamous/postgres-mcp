@@ -52,7 +52,7 @@ export {
 } from "./algorithms.js";
 export { createCascadeSimulatorTool } from "./cascade-simulator.js";
 
-// [INTENT]: Edges run dependent -> referenced (from -> to), opposite of buildTopoStructures; rootTables have no outgoing FKs and leafTables have no incoming FKs.
+// [INTENT]: Edges run dependent -> referenced (from -> to), opposite of buildTopoStructures' "create" direction (createAdj), matching its "drop" adjacency; rootTables have no outgoing FKs and leafTables have no incoming FKs.
 function buildAdjacencyAndNodes(
   tables: TableNode[],
   fks: FkEdge[],

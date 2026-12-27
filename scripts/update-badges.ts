@@ -1,6 +1,6 @@
 /**
  * [INTENT]: Updates test and coverage badges in `README.md` and `DOCKER_README.md`.
- * [SIDE-EFFECT]: Modifies badge Markdown files in place and auto-commits unless `--no-commit` or on a release branch.
+ * [SIDE-EFFECT]: Modifies badge Markdown files in place and auto-commits unless `--no-commit`, `GITHUB_ACTIONS` is set, or on a release branch.
  */
 import fs from "node:fs";
 import path from "node:path";

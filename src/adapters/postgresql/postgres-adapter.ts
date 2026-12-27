@@ -221,9 +221,6 @@ export class PostgresAdapter extends DatabaseAdapter {
     );
   }
 
-  // =========================================================================
-  // Transaction Support (delegated to transaction-operations.ts)
-  // =========================================================================
 
   async beginTransaction(
     isolationLevel?: string,

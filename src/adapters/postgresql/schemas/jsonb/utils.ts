@@ -18,7 +18,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
  * '[-1]' → ['-1'] (supports negative indices)
  */
 export function stringPathToArray(path: string): string[] {
-  // Handle JSONPath format ($.a.b) - strip leading $. if present
+  // Handle JSONPath format ($.a.b) - strip leading $., standalone $, or leading . if present
   let normalized = path.startsWith("$.") ? path.slice(2) : path;
   if (normalized.startsWith("$")) normalized = normalized.slice(1);
   if (normalized.startsWith(".")) normalized = normalized.slice(1);

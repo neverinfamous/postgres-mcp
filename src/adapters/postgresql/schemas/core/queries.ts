@@ -155,7 +155,6 @@ export function preprocessTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name → table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
@@ -335,7 +334,6 @@ function preprocessCreateTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Get table name from table, tableName, or name aliases
   const tableName = result["table"] ?? result["tableName"] ?? result["name"];
 
   // Parse schema.table format if schema not explicitly provided
@@ -347,8 +345,7 @@ function preprocessCreateTableParams(input: unknown): unknown {
     const parts = tableName.split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
-      // Update the correct field based on which was provided
-      if (result["table"] !== undefined) {
+          if (result["table"] !== undefined) {
         result["table"] = parts[1];
       } else if (result["tableName"] !== undefined) {
         result["tableName"] = parts[1];

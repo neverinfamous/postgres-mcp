@@ -38,9 +38,7 @@ export {
   createRecoveryStatusTool,
 } from "../replication/status.js";
 
-// =============================================================================
 // pg_database_size
-// =============================================================================
 
 export function createDatabaseSizeTool(
   adapter: PostgresAdapter,
@@ -84,9 +82,7 @@ export function createDatabaseSizeTool(
   };
 }
 
-// =============================================================================
 // pg_table_sizes
-// =============================================================================
 
 function buildTableSizesWhere(
   schema: string | undefined,
@@ -219,9 +215,7 @@ export function createTableSizesTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
 // pg_connection_stats
-// =============================================================================
 
 export function createConnectionStatsTool(
   adapter: PostgresAdapter,

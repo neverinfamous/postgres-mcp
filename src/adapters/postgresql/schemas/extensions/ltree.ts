@@ -190,7 +190,7 @@ export const LtreeIndexSchemaBase = z.object({
 
 /**
  * Schema for querying ltree hierarchies (ancestors/descendants).
- * Accepts 'pattern' as alias for 'path', 'type' as alias for 'mode', 'col'/'tableName'/'name' aliases.
+ * Accepts 'pattern' as alias for 'path', 'type' as alias for 'mode', 'maxResults' as alias for 'limit', 'col'/'tableName'/'name' aliases.
  */
 export const LtreeQuerySchema = z.preprocess(
   (input) => {

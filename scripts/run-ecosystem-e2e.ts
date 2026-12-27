@@ -1,9 +1,9 @@
 /**
  * Automated live ecosystem E2E runner (`pnpm run test:e2e:ecosystem`).
  *
- * [BOUNDARY]: Uses `execFileSync` (`shell: false`, `windowsHide: true`) to boot
+ * [BOUNDARY]: Uses `execFileSync` (default `shell: false`, `windowsHide: true`) to boot
  * Docker Compose profile `ecosystem` (`postgres-pgbouncer`), runs Playwright
- * `--project=ecosystem`, and stops `pgbouncer` on exit ONLY if this runner
+ * `--project=ecosystem` (via `cmd.exe /d /s /c` for `pnpm` on Windows), and stops `pgbouncer` on exit ONLY if this runner
  * started it (or when `--teardown` is explicitly passed).
  */
 

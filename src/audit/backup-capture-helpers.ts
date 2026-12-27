@@ -2,7 +2,7 @@
  * postgres-mcp — Audit Backup Capture Pure Helpers
  *
  * [BOUNDARY]: Snapshot metadata parsing, SQL value/sequence formatting, and identifier
- * splitting helpers extracted from `backup-capture.ts`.
+ * splitting helpers.
  */
 
 import type { SnapshotContent, SnapshotMetadata } from "./types.js";

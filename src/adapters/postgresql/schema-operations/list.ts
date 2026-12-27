@@ -209,7 +209,7 @@ export async function queryIndexesPage(
 }
 
 /**
- * List all user tables, views, and materialized views.
+ * List all user tables, views, materialized views, foreign tables, and partitioned tables.
  */
 export async function queryListTables(
   executeQuery: QueryExecutor,

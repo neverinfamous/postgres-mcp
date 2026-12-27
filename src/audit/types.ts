@@ -2,7 +2,7 @@
  * postgres-mcp — Audit Log Types
  *
  * Types and configuration for the JSONL audit trail.
- * Records write/admin tool invocations with OAuth identity,
+ * Records write/admin (and optional read/auth/error) tool invocations with OAuth identity,
  * timing, and outcome for forensic-grade team visibility.
  */
 

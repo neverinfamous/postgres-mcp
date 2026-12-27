@@ -107,9 +107,6 @@ export function createStatsOutliersTool(
   };
 }
 
-// =============================================================================
-// Z-Score Detection
-// =============================================================================
 
 interface QueryParts {
   qualifiedTable: string;
@@ -203,9 +200,6 @@ async function detectZScoreOutliers(
   return response;
 }
 
-// =============================================================================
-// IQR Detection
-// =============================================================================
 
 async function detectIqrOutliers(
   adapter: PostgresAdapter,

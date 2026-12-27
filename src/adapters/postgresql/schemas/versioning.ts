@@ -28,9 +28,6 @@ function preprocessConditionalUpdateParams(input: unknown): unknown {
   return out;
 }
 
-// =============================================================================
-// pg_enable_versioning
-// =============================================================================
 
 export const EnableVersioningSchemaBase = z.object({
   table: z
@@ -72,9 +69,6 @@ export const EnableVersioningOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// =============================================================================
-// pg_disable_versioning
-// =============================================================================
 
 export const DisableVersioningSchemaBase = z.object({
   table: z
@@ -125,9 +119,6 @@ export const DisableVersioningOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// =============================================================================
-// pg_check_version
-// =============================================================================
 
 export const CheckVersionSchemaBase = z.object({
   table: z
@@ -183,9 +174,6 @@ export const CheckVersionOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// =============================================================================
-// pg_conditional_update
-// =============================================================================
 
 export const ConditionalUpdateSchemaBase = z.object({
   table: z

@@ -42,9 +42,6 @@ import {
   WindowNtileOutputSchema,
 } from "../../schemas/stats/window.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
 
 const ALLOWED_RANK_METHODS = new Set(["rank", "dense_rank", "percent_rank"]);
 const ALLOWED_LAG_DIRECTIONS = new Set(["lag", "lead"]);
@@ -88,9 +85,6 @@ function resolveLimit(limit?: unknown): number {
   return limit;
 }
 
-// =============================================================================
-// ROW_NUMBER
-// =============================================================================
 
 export function createStatsRowNumberTool(
   adapter: PostgresAdapter,
@@ -138,9 +132,6 @@ export function createStatsRowNumberTool(
   };
 }
 
-// =============================================================================
-// RANK / DENSE_RANK / PERCENT_RANK
-// =============================================================================
 
 export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -191,9 +182,6 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// LAG / LEAD
-// =============================================================================
 
 const MAX_WINDOW_INT = 10_000;
 
@@ -282,9 +270,6 @@ export function createStatsLagLeadTool(
   };
 }
 
-// =============================================================================
-// RUNNING TOTAL
-// =============================================================================
 
 export function createStatsRunningTotalTool(
   adapter: PostgresAdapter,
@@ -334,9 +319,6 @@ export function createStatsRunningTotalTool(
   };
 }
 
-// =============================================================================
-// MOVING AVERAGE
-// =============================================================================
 
 export function createStatsMovingAvgTool(
   adapter: PostgresAdapter,
@@ -393,9 +375,6 @@ export function createStatsMovingAvgTool(
   };
 }
 
-// =============================================================================
-// NTILE
-// =============================================================================
 
 export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
   return {

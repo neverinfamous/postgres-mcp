@@ -12,9 +12,6 @@ import {
   preprocessTableParams,
 } from "./queries.js";
 
-// =============================================================================
-// Index Schemas
-// =============================================================================
 
 // Base schema for MCP visibility - exported for inputSchema (Dual-Schema pattern)
 export const GetIndexesSchemaBase = z.object({
@@ -69,6 +66,7 @@ export const GetIndexesSchema = z
 /**
  * Preprocess create index params:
  * - Alias: tableName → table
+ * - Alias: method → type (lowercased)
  * - Parse schema.table format (e.g., 'public.users' → schema: 'public', table: 'users')
  * - Parse JSON-encoded columns array
  */

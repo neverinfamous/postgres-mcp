@@ -303,8 +303,8 @@ export function createPartmanAnalyzeHealthTool(
   return {
     name: "pg_partman_analyze_partition_health",
     description: `Analyze the health of partition sets managed by pg_partman.
-Checks for issues like data in default partitions, missing premake partitions,
-stale maintenance, and retention configuration.`,
+Checks for orphaned configurations, missing premake partitions, data in default partitions,
+and disabled automatic maintenance.`,
     group: "partman",
     inputSchema: PartmanAnalyzeHealthSchemaBase,
     outputSchema: PartmanAnalyzeHealthOutputSchema,

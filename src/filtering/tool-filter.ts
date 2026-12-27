@@ -5,7 +5,7 @@
  * Compatible with db-mcp filtering syntax.
  *
  * Syntax:
- *   -group    → Disable all tools in a group or meta-group (or `all`)
+ *   -group    → Disable all tools in a group, meta-group, or preset (`readonly`, `all`)
  *   +group    → Enable all tools in a group, meta-group, or preset (`readonly`, `all`)
  *   -tool     → Disable a specific tool
  *   +tool     → Enable a specific tool (after group disable)
@@ -154,7 +154,7 @@ function resolveFilterTargets(
   );
 }
 
-/** Apply a single parsed filter token (+group, -group, +tool, -tool, starter, readonly, all). */
+/** Apply a single parsed filter token (+/-/unprefixed group, meta-group, tool, `readonly`, or `all`). */
 function applyFilterPart(
   part: string,
   allTools: readonly string[],

@@ -266,7 +266,6 @@ export const CreateDocIndexSchema = z.preprocess(
   (val: unknown) => {
     if (isRecord(val)) {
       const processed: Record<string, unknown> = { ...val };
-      // Map 'field' to 'fields' array if 'fields' is missing
       if (
         processed["fields"] === undefined &&
         typeof processed["field"] === "string"

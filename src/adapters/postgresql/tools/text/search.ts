@@ -34,9 +34,6 @@ import {
   TextSearchConfigSchemaBase,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_text_normalize
-// =============================================================================
 
 export function createTextNormalizeTool(
   adapter: PostgresAdapter,
@@ -84,9 +81,6 @@ export function createTextNormalizeTool(
   };
 }
 
-// =============================================================================
-// pg_text_to_vector
-// =============================================================================
 
 export function createTextToVectorTool(
   adapter: PostgresAdapter,
@@ -119,9 +113,6 @@ export function createTextToVectorTool(
   };
 }
 
-// =============================================================================
-// pg_text_to_query
-// =============================================================================
 
 export function createTextToQueryTool(
   adapter: PostgresAdapter,
@@ -168,9 +159,6 @@ export function createTextToQueryTool(
   };
 }
 
-// =============================================================================
-// pg_text_search_config
-// =============================================================================
 
 export function createTextSearchConfigTool(
   adapter: PostgresAdapter,

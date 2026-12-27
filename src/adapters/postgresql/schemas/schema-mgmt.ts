@@ -124,7 +124,6 @@ function preprocessCreateSequenceParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Resolve sequenceName/sequence alias to name before dotted-name extraction
   if (result["name"] === undefined || result["name"] === "") {
     if (result["sequenceName"] !== undefined && result["sequenceName"] !== "") {
       result["name"] = result["sequenceName"];
@@ -144,7 +143,6 @@ function preprocessCreateSequenceParams(input: unknown): unknown {
   return extractSchemaFromDottedName(result);
 }
 
-// Transformed schema with alias resolution and schema.name preprocessing
 export const CreateSequenceSchema = z.preprocess(
   preprocessCreateSequenceParams,
   z
@@ -219,7 +217,7 @@ export const CreateViewSchemaBase = z.object({
 });
 
 /**
- * Preprocess view create params to handle schema.name format
+ * Preprocess view create params to resolve viewName/view aliases and handle schema.name format
  */
 function preprocessCreateViewParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
@@ -237,7 +235,6 @@ function preprocessCreateViewParams(input: unknown): unknown {
   return extractSchemaFromDottedName(result);
 }
 
-// Transformed schema with alias resolution and schema.name preprocessing
 export const CreateViewSchema = z
   .preprocess(preprocessCreateViewParams, CreateViewSchemaBase)
   .transform((data) => ({
@@ -275,7 +272,7 @@ export const DropSequenceSchemaBase = z.object({
 });
 
 /**
- * Preprocess sequence drop params to handle schema.name format
+ * Preprocess sequence drop params to resolve sequenceName/sequence aliases and handle schema.name format
  */
 function preprocessDropSequenceParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
@@ -319,7 +316,7 @@ export const DropViewSchemaBase = z.object({
 });
 
 /**
- * Preprocess view drop params to handle schema.name format
+ * Preprocess view drop params to resolve viewName/view aliases and handle schema.name format
  */
 function preprocessDropViewParams(input: unknown): unknown {
   if (!isRecord(input)) return input;

@@ -7,10 +7,6 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
-
 const DependencyNodeSchema = z.object({
   table: z.string(),
   schema: z.string(),

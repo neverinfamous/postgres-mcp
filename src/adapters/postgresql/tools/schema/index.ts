@@ -18,7 +18,7 @@ import {
   createDropSequenceTool,
 } from "./objects.js";
 
-// Views CRUD
+// Views (list, create, drop)
 import {
   createListViewsTool,
   createCreateViewTool,

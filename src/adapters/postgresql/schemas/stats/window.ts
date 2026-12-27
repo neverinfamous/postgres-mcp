@@ -36,9 +36,6 @@ const strictPosInt = (name: string, max: number): z.ZodType<number | undefined> 
     )
     .optional();
 
-// =============================================================================
-// Base Schemas (for MCP visibility)
-// =============================================================================
 
 export const StatsRowNumberSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -180,9 +177,6 @@ export const StatsNtileSchemaBase = z.object({
     .describe("Maximum rows to return (default: 20)"),
 });
 
-// =============================================================================
-// Preprocessed Schemas (for handler parsing with alias support)
-// =============================================================================
 
 export const StatsRowNumberSchema = z.preprocess(
   preprocessBasicStatsParams,
@@ -242,9 +236,6 @@ export const StatsNtileSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
 
 export const WindowRowNumberOutputSchema = z
   .object({

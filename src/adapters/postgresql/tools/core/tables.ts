@@ -302,7 +302,6 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
 
         await adapter.executeQuery(sql);
 
-        // Manually invalidate metadata cache for deterministic updates
         adapter.invalidateTableCache(table, schemaName);
 
         return {

@@ -2,8 +2,9 @@
  * PostgreSQL Performance Tools - Anomaly Detection
  *
  * Lightweight anomaly detectors that compare current state against
- * historical baselines using PostgreSQL system views. Returns risk
- * scores, trend analysis, and actionable recommendations.
+ * historical baselines using PostgreSQL system views. `pg_detect_query_anomalies`
+ * returns `riskLevel`; `pg_detect_bloat_risk` returns `riskScore`, `riskLevel`,
+ * and actionable recommendations.
  *
  * Tools:
  *   - pg_detect_query_anomalies: z-score analysis via pg_stat_statements

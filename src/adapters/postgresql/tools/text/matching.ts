@@ -68,9 +68,6 @@ function resolveMatchLimit(safeLimit: number | undefined): number {
   return safeLimit;
 }
 
-// =============================================================================
-// pg_trigram_similarity
-// =============================================================================
 
 async function handleTrigramSimilarity(
   adapter: PostgresAdapter,
@@ -175,9 +172,6 @@ export function createTrigramSimilarityTool(
   };
 }
 
-// =============================================================================
-// pg_fuzzy_match
-// =============================================================================
 
 const VALID_FUZZY_METHODS: ReadonlySet<string> = new Set([
   "levenshtein",
@@ -280,9 +274,6 @@ export function createFuzzyMatchTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_regexp_match
-// =============================================================================
 
 async function handleRegexpMatch(
   adapter: PostgresAdapter,

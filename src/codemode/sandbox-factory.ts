@@ -20,7 +20,6 @@ export interface ISandbox {
   dispose?: () => void;
 }
 
-/** Common pool interface */
 export interface ISandboxPool {
   initialize?: () => void;
   execute(

@@ -52,7 +52,7 @@ CREATE TABLE orders_default PARTITION OF orders DEFAULT;
 SELECT partman.create_parent(
     p_parent_table => 'public.orders',
     p_control => 'id',
-    p_interval => '1000000',  -- 1 million rows per partition
+    p_interval => '1000000',  -- 1 million IDs per partition
     p_premake => 4
 );
 \`\`\`

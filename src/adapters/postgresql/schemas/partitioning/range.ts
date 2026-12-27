@@ -378,10 +378,6 @@ export const DetachPartitionSchema = z.preprocess(
   ),
 );
 
-// ============================================================================
-// Output Schemas
-// ============================================================================
-
 /**
  * pg_create_partitioned_table output
  */

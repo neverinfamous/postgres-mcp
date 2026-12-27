@@ -36,9 +36,6 @@ export {
   createRoleRlsPoliciesTool,
 } from "./rls.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
 
 /** Validate a SQL identifier to prevent injection */
 function validateIdentifier(name: string): boolean {
@@ -144,9 +141,6 @@ async function roleExists(
   return (result.rows?.length ?? 0) > 0;
 }
 
-// =============================================================================
-// pg_user_roles
-// =============================================================================
 
 async function handleUserRoles(
   adapter: PostgresAdapter,
@@ -241,9 +235,6 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_set
-// =============================================================================
 
 /**
  * Set or reset the active role (SET LOCAL ROLE, transaction-scoped or rolled back on pooled connections)

@@ -44,9 +44,7 @@ import {
   formatRecord,
 } from "./helpers.js";
 
-// =============================================================================
 // pg_migration_init
-// =============================================================================
 
 export function createMigrationInitTool(
   adapter: PostgresAdapter,
@@ -108,9 +106,7 @@ export function createMigrationInitTool(
   };
 }
 
-// =============================================================================
 // pg_migration_record
-// =============================================================================
 
 export function createMigrationRecordTool(
   adapter: PostgresAdapter,
@@ -181,9 +177,7 @@ export function createMigrationRecordTool(
   };
 }
 
-// =============================================================================
 // pg_migration_apply
-// =============================================================================
 
 async function recordMigrationFailure(
   adapter: PostgresAdapter,

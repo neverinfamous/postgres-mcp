@@ -60,7 +60,7 @@ export const REGCLASS_TARGET_FUNCTIONS = new Set([
   "col_description",
 ]);
 
-/** Functions that accept either 1 arg (`fn('tbl')`) or additional args (`fn('tbl', ...)`). */
+/** Functions that accept additional args after the leading target arg (`setval` requires >= 2 args; others accept 1 or more). */
 const MULTI_ARG_REGCLASS_FUNCTIONS = new Set([
   "setval",
   "pg_get_viewdef",

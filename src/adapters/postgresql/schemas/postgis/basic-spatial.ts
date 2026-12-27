@@ -205,7 +205,6 @@ const IntersectionSchemaStrict = IntersectionSchemaBase.extend({
 export const IntersectionSchema = z
   .preprocess(preprocessIntersectionParams, IntersectionSchemaStrict)
   .transform((data) => {
-    // Ensure geometry is a string (preprocessor should have converted objects)
     const geometry =
       typeof data.geometry === "object"
         ? JSON.stringify(data.geometry)

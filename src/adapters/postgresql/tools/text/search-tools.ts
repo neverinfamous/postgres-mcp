@@ -32,9 +32,6 @@ import {
   TextSentimentOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_like_search
-// =============================================================================
 
 function resolveSearchLimit(safeLimit: number | undefined): number {
   if (safeLimit === undefined) return 100;
@@ -130,9 +127,6 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_text_sentiment
-// =============================================================================
 
 const POSITIVE_SENTIMENT_WORDS: readonly string[] = [
   "good",

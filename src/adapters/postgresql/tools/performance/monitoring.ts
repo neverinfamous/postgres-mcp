@@ -35,7 +35,6 @@ import {
   validatePerformanceTableExists,
 } from "./helpers.js";
 
-// ─── pg_locks ────────────────────────────────────────────────────────────────
 
 function formatLockRow(
   row: Record<string, unknown>,
@@ -123,7 +122,6 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// ─── pg_bloat_check ──────────────────────────────────────────────────────────
 
 function parseBloatTarget(
   table: string | undefined,
@@ -223,7 +221,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// ─── pg_cache_hit_ratio ──────────────────────────────────────────────────────
 
 export function createCacheHitRatioTool(
   adapter: PostgresAdapter,

@@ -234,7 +234,7 @@ export const StatsSamplingSchemaBase = z.object({
   percentage: z
     .unknown()
     .optional()
-    .describe("Percentage for bernoulli/system sampling (0-100)"),
+    .describe("Percentage for bernoulli/system sampling (>0 to 100)"),
   schema: z.string().optional().describe("Schema name"),
   select: z.array(z.string()).optional().describe("Columns to select"),
   columns: z.array(z.string()).optional().describe("Alias for select"),

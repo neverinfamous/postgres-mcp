@@ -414,9 +414,13 @@ async function handleVectorValidate(
         parsed.table,
         parsed.schema,
       );
+      const schemaName =
+        resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+          ? resolvedSchema
+          : "public";
       const lookup = await lookupColumnDimensions(
         adapter,
-        resolvedSchema ?? "public",
+        schemaName,
         resolvedTable,
         parsed.column,
       );

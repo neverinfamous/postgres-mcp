@@ -21,10 +21,6 @@ const IntrospectionLimitSchema = z
   )
   .transform((v) => v ?? 100);
 
-// =============================================================================
-// Input Schemas
-// =============================================================================
-
 /**
  * pg_dependency_graph input
  */
@@ -114,6 +110,8 @@ const CascadeSimulatorInnerSchema = z.object({
   operation: z.enum(["DELETE", "DROP", "TRUNCATE"]).optional(),
 });
 
+// [INVARIANT]: Skip schema.table splitting when schema is already set or parts.length !== 2
+// so conflicting or multi-dot names pass through untouched for downstream fail-closed validation.
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
   const normalized = typeof input === "string" ? { table: input } : input;
   if (isRecord(normalized)) {

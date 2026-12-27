@@ -41,7 +41,7 @@ export async function resolveBundledSkillsDir(
 }
 
 /**
- * Loads the bundled SEP-2640 skill catalog from disk once at startup.
+ * Loads the bundled SEP-2640 skill catalog from disk (callers should invoke once at startup and cache).
  * Returns `undefined` (never throws) if the directory is absent or unreadable.
  */
 export async function loadBundledSkillCatalog(

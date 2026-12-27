@@ -293,7 +293,7 @@ export const PerformanceSchema = PerformanceSchemaBase.extend({
   schema: data.schema,
 }));
 
-// Management schemas
+// Clustering and index optimization schemas
 export const VectorClusterSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),

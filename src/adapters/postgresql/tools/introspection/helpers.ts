@@ -28,10 +28,6 @@ export interface TableNode {
   sizeBytes?: number;
 }
 
-// =============================================================================
-// Shared queries
-// =============================================================================
-
 /**
  * Fetch all foreign key relationships across user schemas
  */
@@ -161,10 +157,6 @@ export async function fetchTableNodes(
     sizeBytes: Number(row["size_bytes"]) || 0,
   }));
 }
-
-// =============================================================================
-// Utility functions
-// =============================================================================
 
 /**
  * Parse PostgreSQL array column (handles both native arrays and string format)

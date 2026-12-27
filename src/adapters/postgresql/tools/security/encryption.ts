@@ -36,9 +36,6 @@ import {
   PasswordValidateOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_security_ssl_status
-// =============================================================================
 
 function fenceSslConnections(
   rows: Record<string, unknown>[],
@@ -163,9 +160,6 @@ export function createSecuritySSLStatusTool(
   };
 }
 
-// =============================================================================
-// pg_security_encryption_status
-// =============================================================================
 
 async function handleEncryptionStatus(
   adapter: PostgresAdapter,
@@ -260,9 +254,6 @@ export function createSecurityEncryptionStatusTool(
   };
 }
 
-// =============================================================================
-// pg_security_password_validate
-// =============================================================================
 
 const COMMON_PASSWORDS = new Set([
   "password",

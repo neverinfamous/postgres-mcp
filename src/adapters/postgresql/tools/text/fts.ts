@@ -72,9 +72,6 @@ function buildFtsResponse(
   };
 }
 
-// =============================================================================
-// pg_text_search
-// =============================================================================
 
 async function validateFtsColumns(
   adapter: PostgresAdapter,
@@ -191,9 +188,6 @@ export function createTextSearchTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_text_rank
-// =============================================================================
 
 async function handleTextRank(
   adapter: PostgresAdapter,
@@ -279,9 +273,6 @@ export function createTextRankTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_text_headline
-// =============================================================================
 
 function buildHeadlineOptions(parsed: {
   options?: string | undefined;
@@ -380,9 +371,6 @@ export function createTextHeadlineTool(
   };
 }
 
-// =============================================================================
-// pg_create_fts_index
-// =============================================================================
 
 async function checkFtsIndexTarget(
   adapter: PostgresAdapter,

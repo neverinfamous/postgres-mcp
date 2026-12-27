@@ -72,9 +72,6 @@ export const ADMIN_IDEMPOTENT: ToolAnnotations = {
   sensitiveHint: true,
 };
 
-// =============================================================================
-// Helper Functions
-// =============================================================================
 
 export function withTitle(
   title: string,

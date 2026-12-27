@@ -40,9 +40,6 @@ import {
 
 export { createRoleRevokeTool };
 
-// =============================================================================
-// pg_role_grants
-// =============================================================================
 
 function fenceTableGrantRow(
   row: Record<string, unknown>,
@@ -145,9 +142,6 @@ export function createRoleGrantsTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_grant
-// =============================================================================
 
 async function handleRoleGrant(
   adapter: PostgresAdapter,
@@ -244,9 +238,6 @@ export function createRoleGrantTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_role_assign
-// =============================================================================
 
 /**
  * Grant role membership to a user/role

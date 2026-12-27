@@ -42,7 +42,6 @@ function preprocessListObjectsParams(input: unknown): unknown {
   return result;
 }
 
-// Valid object types for ListObjects
 export const VALID_OBJECT_TYPES = [
   "table",
   "view",
@@ -86,7 +85,6 @@ export const ListObjectsSchema = z.preprocess(
   ListObjectsParseSchema,
 );
 
-// Valid object types for ObjectDetails
 export const VALID_OBJECT_DETAIL_TYPES = [
   "table",
   "view",

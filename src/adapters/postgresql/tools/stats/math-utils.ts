@@ -10,9 +10,6 @@ import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 export { validateNumericColumn } from "./validators.js";
 
-// =============================================================================
-// P-Value Calculation Utilities
-// =============================================================================
 
 /**
  * Log gamma function using Lanczos approximation.
@@ -176,9 +173,6 @@ export function calculateZTestPValue(z: number): number {
   return 2 * (1 - normalCDF(absZ));
 }
 
-// =============================================================================
-// Validation Helpers
-// =============================================================================
 
 /**
  * Validate that a table exists (for tools that don't require a specific column).

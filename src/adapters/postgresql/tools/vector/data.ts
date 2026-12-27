@@ -430,7 +430,10 @@ async function handleVectorAddColumn(
     const inputErr = validateAddColumnInput(parsed);
     if (inputErr !== null) return inputErr;
 
-    const schemaName = parsed.schema ?? "public";
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const tableName = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 

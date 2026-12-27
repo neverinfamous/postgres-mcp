@@ -57,7 +57,7 @@ export const TRUST_PROXY_HOPS_BOUNDS = {
 } as const satisfies IntBounds;
 
 /**
- * [INTENT]: Parse a non-negative integer string with strict bounds checking.
+ * [INTENT]: Parse a non-negative (or positive when min >= 1) integer string with strict bounds checking.
  * [INVARIANT]: Rejects leading zeros, decimals, scientific notation, signs,
  * whitespace-only inputs, and unsafe integers so CLI/env numbers fail closed.
  */

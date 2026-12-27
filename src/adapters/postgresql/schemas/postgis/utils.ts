@@ -130,7 +130,6 @@ export function convertToMeters(distance: number, unit?: string): number {
   if (u === "miles" || u === "mi") {
     return distance * 1609.344;
   }
-  // Default to meters for unknown units
   return distance;
 }
 

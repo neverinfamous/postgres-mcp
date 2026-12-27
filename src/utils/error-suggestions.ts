@@ -32,7 +32,7 @@ const ERROR_SUGGESTIONS: {
   {
     pattern: /invalid table name/i,
     suggestion:
-      "Table names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters or underscores.",
+      "Table names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {

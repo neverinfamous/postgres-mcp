@@ -4,7 +4,7 @@
  * [INTENT]: Native-Node TypeScript verifier (non-mutating unless `--output`
  * is passed) comparing live tool, alias, prompt, and resource registries against hand-maintained checklists in
  * `test-server/test-{tool-groups,tool-groups-codemode,advanced}/` and reference
- * docs (`README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
+ * docs (`test-server/README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
  * Excludes suite `README.md` files from checklist token scanning (stale-count checked only);
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
@@ -242,12 +242,6 @@ function hasCodeModeCall(
   return false;
 }
 
-/**
- * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
- * duplicate tool (`duplicateTools`), broken alias, unresolved Code Mode call
- * (`unresolvedCalls`), missing source path, missing doc file (`missingFile: true`),
- * missing tool reference, or stale count across suites/docs.
- */
 function checkSuitesParity(
   rootDir: string,
   groupEntries: readonly [string, readonly string[]][],
@@ -330,6 +324,12 @@ function checkDocsParity(
   return docs;
 }
 
+/**
+ * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
+ * duplicate tool (`duplicateTools`), broken alias, unresolved Code Mode call
+ * (`unresolvedCalls`), missing source path, missing doc file (`missingFile: true`),
+ * missing tool reference, or stale count across suites/docs.
+ */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const groupEntries = Object.entries(TOOL_GROUPS);
   const groupNames = new Set(groupEntries.map(([g]) => g));

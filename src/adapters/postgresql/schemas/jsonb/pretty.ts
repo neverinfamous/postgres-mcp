@@ -51,7 +51,6 @@ export const JsonbPrettySchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Preprocessed schema for handler parsing
 export const JsonbPrettySchema = z.preprocess(
   preprocessJsonbParams,
   JsonbPrettySchemaBase.extend({

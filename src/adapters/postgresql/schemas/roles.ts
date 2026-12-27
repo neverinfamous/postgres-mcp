@@ -13,9 +13,7 @@ import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-// =============================================================================
 // Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
-// =============================================================================
 
 /**
  * pg_role_list — list all roles with optional pattern filter

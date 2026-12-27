@@ -53,9 +53,6 @@ function sanitizeReplicationRow(
   return out;
 }
 
-// =============================================================================
-// pg_replication_status
-// =============================================================================
 
 export function createReplicationStatusTool(
   adapter: PostgresAdapter,
@@ -106,9 +103,6 @@ export function createReplicationStatusTool(
   };
 }
 
-// =============================================================================
-// pg_recovery_status
-// =============================================================================
 
 export function createRecoveryStatusTool(
   adapter: PostgresAdapter,
@@ -150,9 +144,6 @@ export function createRecoveryStatusTool(
   };
 }
 
-// =============================================================================
-// pg_replication_lag
-// =============================================================================
 
 async function queryReplicaLag(
   adapter: PostgresAdapter,

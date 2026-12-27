@@ -72,6 +72,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       const argsJson = args.length === 0 ? "[]" : serializeRpcArgs(args);
       if (
+        // [INVARIANT]: Keep synced with MAX_RPC_ARGS_BYTES (2 MiB) in sandbox-ivm.ts.
         argsJson.length > 2097152 ||
         (argsJson.length * 3 > 2097152 && globalThis.__utf8_byte_length(argsJson, 2097152) > 2097152)
       ) {

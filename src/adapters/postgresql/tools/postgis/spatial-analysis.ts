@@ -36,9 +36,6 @@ import {
   GeoClusterOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_geo_index_optimize
-// =============================================================================
 
 function buildIndexRecommendations(
   indexRows: readonly Record<string, unknown>[],
@@ -227,9 +224,6 @@ export function createGeoIndexOptimizeTool(
   };
 }
 
-// =============================================================================
-// pg_geo_cluster
-// =============================================================================
 
 const MAX_GEO_CLUSTERS = 1_000;
 const MAX_GEO_MIN_POINTS = 10_000;

@@ -208,8 +208,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           rowsAffected: result.rowsAffected ?? 0,
           command: result.command,
           executionTimeMs: result.executionTimeMs,
-          // Include returned rows when using RETURNING clause
-          ...(result.rows && result.rows.length > 0 && { rows: result.rows }),
+            ...(result.rows && result.rows.length > 0 && { rows: result.rows }),
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

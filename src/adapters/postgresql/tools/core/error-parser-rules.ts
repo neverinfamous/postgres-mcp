@@ -2,7 +2,8 @@
  * PostgreSQL Core Tools - Error Parser Rules
  *
  * Each helper checks a cohesive family of PG error codes / message patterns
- * and throws a structured Error with `cause` preserved when matched.
+ * and throws a structured Error with `cause` preserved when matched
+ * (`Collection '...'` matches re-throw the original error unchanged).
  */
 
 import type { ErrorContext } from "../../../../types/error-types.js";
