@@ -361,6 +361,21 @@ export function validateAstAndExtractOffset(code: string): {
     return { error: buildValidationErrorResult(message), autoReturnOffset: null };
   }
 
+  if (
+    !isRecord(ast) ||
+    !Array.isArray(ast["body"]) ||
+    ast["body"].length !== 2 ||
+    !isRecord(ast["body"][1]) ||
+    ast["body"][1]["type"] !== "FunctionDeclaration"
+  ) {
+    return {
+      error: buildValidationErrorResult(
+        "Syntax error: malformed code block boundary",
+      ),
+      autoReturnOffset: null,
+    };
+  }
+
   const violation = validateAstNode(ast, new Map<string, string>());
   if (violation !== null) {
     return {

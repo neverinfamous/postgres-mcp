@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getConvenienceTools } from "../utility.js";
+import { BatchInsertSchema, UpsertSchema } from "../convenience-schemas.js";
 import type { PostgresAdapter } from "../../../postgres-adapter.js";
 import {
   createMockPostgresAdapter,
@@ -447,6 +448,30 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
       expect(result.success).toBe(false);
       expect(result.error).not.toContain("\u001b");
       expect(result.error).not.toContain("\n");
+    });
+
+    it("should reject own __proto__ keys in UpsertSchema and BatchInsertSchema", () => {
+      const poisoned = JSON.parse('{"__proto__":"x"}') as Record<string, unknown>;
+      expect(
+        UpsertSchema.safeParse({
+          table: "users",
+          data: poisoned,
+          conflictColumns: ["id"],
+        }).success,
+      ).toBe(false);
+      expect(
+        UpsertSchema.safeParse({
+          table: "users",
+          values: poisoned,
+          conflictColumns: ["id"],
+        }).success,
+      ).toBe(false);
+      expect(
+        BatchInsertSchema.safeParse({
+          table: "users",
+          rows: [poisoned],
+        }).success,
+      ).toBe(false);
     });
   });
 });

@@ -10,6 +10,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { safeUnknownRecordSchema } from "../../schemas/prototype-guard.js";
 import {
   ErrorCategory,
   type ErrorResponse,
@@ -154,8 +155,13 @@ export const UpsertSchemaBase = z.object({
     .describe("Optional transaction ID to execute within"),
 });
 
+const UpsertParseSchema = UpsertSchemaBase.extend({
+  data: safeUnknownRecordSchema().optional(),
+  values: safeUnknownRecordSchema().optional(),
+});
+
 export const UpsertSchema = z
-  .preprocess(preprocessUpsertParams, UpsertSchemaBase)
+  .preprocess(preprocessUpsertParams, UpsertParseSchema)
   .transform((d) => ({
     ...d,
     table: d.table ?? d.tableName ?? "",
@@ -203,8 +209,12 @@ export const BatchInsertSchemaBase = z.object({
     .describe("Optional transaction ID to execute within"),
 });
 
+const BatchInsertParseSchema = BatchInsertSchemaBase.extend({
+  rows: z.array(safeUnknownRecordSchema()).optional(),
+});
+
 export const BatchInsertSchema = z
-  .preprocess(preprocessTableParams, BatchInsertSchemaBase)
+  .preprocess(preprocessTableParams, BatchInsertParseSchema)
   .transform((data) => ({
     ...data,
     table: data.table ?? data.tableName ?? "",

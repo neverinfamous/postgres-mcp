@@ -82,11 +82,11 @@ ${SANDBOX_POLYFILLS_JS}
   const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
   const KV_SECRET_RE = pinRegex(
-    /\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\.)*(?:"|$)|'(?:[^'\\\\]|\\\\.)*(?:'|$)|[^\\s,;)"']+)/gi,
+    /\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\.)*(?:"|$)|'(?:[^'\\\\]|\\\\.)*(?:'|$)|\`(?:[^\`\\\\]|\\\\.)*(?:\`|$)|[^\\s,;)"']+)/gi,
   );
-  const KV_ESC_PREFIX_RE = pinRegex(/\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*\\\\"/gi);
-  const JSON_KEY_RE = pinRegex(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
-  const JSON_ESC_PREFIX_RE = pinRegex(/\\\\"([a-zA-Z0-9_-]{1,64})\\\\"\\s*:\\s*\\\\"/g);
+  const KV_ESC_PREFIX_RE = pinRegex(/\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*\\\\"/gi);
+  const JSON_KEY_RE = pinRegex(/"([^"\\\\]{1,128})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
+  const JSON_ESC_PREFIX_RE = pinRegex(/\\\\"([^"\\\\]{1,128})\\\\"\\s*:\\s*\\\\"/g);
 
   const callStrSlice = nativeFnCall.bind(nativeStrSlice);
   const callStrIndexOf = nativeFnCall.bind(nativeStrIndexOf);

@@ -602,6 +602,7 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
 
     const queries = [
       // OID metadata & object-identification functions
+      "SELECT format_type(16384, -1) FROM public.allowed LIMIT 1",
       "SELECT pg_describe_object(1259, 16384, 0) FROM public.allowed LIMIT 1",
       "SELECT pg_identify_object(1259, 16384, 0) FROM public.allowed LIMIT 1",
       "SELECT pg_identify_object_as_address(1259, 16384, 0) FROM public.allowed LIMIT 1",
@@ -609,10 +610,14 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       "SELECT pg_get_function_arguments(16384) FROM public.allowed LIMIT 1",
       "SELECT pg_get_function_identity_arguments(16384) FROM public.allowed LIMIT 1",
       "SELECT pg_get_function_result(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_function_arg_default(16384, 1) FROM public.allowed LIMIT 1",
       "SELECT pg_get_constraintdef(16384) FROM public.allowed LIMIT 1",
       "SELECT pg_get_triggerdef(16384) FROM public.allowed LIMIT 1",
       "SELECT pg_get_ruledef(16384) FROM public.allowed LIMIT 1",
       "SELECT pg_get_statisticsobjdef(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_statisticsobjdef_columns(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_statisticsobjdef_expressions(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_publication_tables('my_pub') FROM public.allowed LIMIT 1",
       "SELECT shobj_description(16384, 'pg_database') FROM public.allowed LIMIT 1",
       "SELECT pg_get_userbyid(10) FROM public.allowed LIMIT 1",
       "SELECT pg_database_size('postgres') FROM public.allowed LIMIT 1",

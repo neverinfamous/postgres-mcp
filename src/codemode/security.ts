@@ -10,7 +10,9 @@ import {
   isSensitiveKey,
   redactInlineSecrets,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../utils/log-sanitizer.js";
+import { isRecord } from "../utils/type-guards.js";
 import { validateAstOrError } from "./ast-validator.js";
 import {
   DEFAULT_SECURITY_CONFIG,
@@ -101,6 +103,37 @@ function redactPreviewSecrets(text: string): string {
 
 const MAX_RATE_LIMIT_ENTRIES = 10_000;
 const RATE_LIMIT_SWEEP_COOLDOWN_MS = 1_000;
+
+function sanitizeStringResult(
+  result: string,
+  maxResSize: number,
+  previewLen: number,
+  knownBytes?: number,
+): unknown {
+  const byteSize =
+    knownBytes ??
+    (result.length * 3 <= maxResSize
+      ? result.length * 3
+      : Buffer.byteLength(result, "utf8"));
+  if (result.length > maxResSize || byteSize > maxResSize) {
+    const exactBytes =
+      knownBytes ??
+      (result.length * 3 <= maxResSize
+        ? Buffer.byteLength(result, "utf8")
+        : byteSize);
+    return {
+      truncated: true,
+      originalSize: exactBytes,
+      maxSize: maxResSize,
+      preview:
+        redactPreviewSecrets(result.slice(0, previewLen + 256)).slice(
+          0,
+          previewLen,
+        ) + "...",
+    };
+  }
+  return result;
+}
 
 function serializePreviewBounded(value: unknown, maxChars: number): string {
   const seen = new WeakSet();
@@ -278,29 +311,12 @@ export class CodeModeSecurityManager {
    */
   sanitizeResult(result: unknown, knownBytes?: number): unknown {
     if (typeof result === "string") {
-      const maxResSize = this.config.maxResultSize;
-      const byteSize =
-        knownBytes ??
-        (result.length * 3 <= maxResSize
-          ? result.length * 3
-          : Buffer.byteLength(result, "utf8"));
-      if (result.length > maxResSize || byteSize > maxResSize) {
-        const exactBytes =
-          knownBytes ??
-          (result.length * 3 <= maxResSize
-            ? Buffer.byteLength(result, "utf8")
-            : byteSize);
-        return {
-          truncated: true,
-          originalSize: exactBytes,
-          maxSize: maxResSize,
-          preview:
-            redactPreviewSecrets(
-              result.slice(0, this.config.resultPreviewLength + 256),
-            ).slice(0, this.config.resultPreviewLength) + "...",
-        };
-      }
-      return result;
+      return sanitizeStringResult(
+        result,
+        this.config.maxResultSize,
+        this.config.resultPreviewLength,
+        knownBytes,
+      );
     }
 
     if (result === null || typeof result !== "object") {
@@ -322,6 +338,27 @@ export class CodeModeSecurityManager {
               0,
               this.config.resultPreviewLength,
             ) + `... (and ${String(result.length - 500)} more rows)`,
+        };
+      }
+
+      if (
+        isRecord(result) &&
+        result["truncated"] === true &&
+        typeof result["originalSize"] === "number" &&
+        typeof result["maxSize"] === "number" &&
+        typeof result["preview"] === "string" &&
+        result["preview"].length <= this.config.resultPreviewLength + 256 &&
+        Object.keys(result).length === 4 &&
+        (knownBytes === undefined || knownBytes <= this.config.maxResultSize)
+      ) {
+        return {
+          truncated: true,
+          originalSize: result["originalSize"],
+          maxSize: result["maxSize"],
+          preview: stripUnsafeControlChars(
+            redactPreviewSecrets(result["preview"]),
+            false,
+          ).slice(0, this.config.resultPreviewLength + 64),
         };
       }
 
@@ -397,7 +434,9 @@ export class CodeModeSecurityManager {
     readonly: boolean,
     clientId?: string,
   ): ExecutionRecord {
-    const redactedCode = sanitizeLogText(code.slice(0, 512));
+    const redactedCode = sanitizeLogText(
+      redactPreviewSecrets(code.slice(0, 512)),
+    );
     const codePreview =
       redactedCode.length > 200
         ? redactedCode.substring(0, 200) + "..."

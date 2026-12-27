@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CodeModeSecurityManager } from "../security.js";
+import { validateAstOrError } from "../ast-validator.js";
 import type { SandboxResult } from "../types.js";
 
 describe("CodeModeSecurityManager", () => {
@@ -306,6 +307,59 @@ describe("CodeModeSecurityManager", () => {
       );
       security.auditLog(record);
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe("security audit regressions", () => {
+    it("should redact secrets and strip control characters in isolate-truncated previews", () => {
+      const rawPreview =
+        'ssl_passphrase=TopSecret123 pg_dump --password CliSecret456 {"db.password":"DotSecret789"}\x1b[31m';
+      const sanitized = security.sanitizeResult(
+        {
+          truncated: true,
+          originalSize: 110_000,
+          maxSize: 100_000,
+          preview: rawPreview,
+        },
+        rawPreview.length,
+      ) as { truncated: boolean; preview: string };
+      expect(sanitized.truncated).toBe(true);
+      expect(sanitized.preview).not.toContain("TopSecret123");
+      expect(sanitized.preview).not.toContain("CliSecret456");
+      expect(sanitized.preview).not.toContain("DotSecret789");
+      expect(sanitized.preview).not.toContain("\x1b");
+      expect(sanitized.preview).toContain("[REDACTED]");
+
+      // Spoofed/extra-key objects or oversized previews must not bypass envelope bounds
+      const spoofed = {
+        truncated: true,
+        originalSize: 1,
+        maxSize: 1,
+        preview: "a".repeat(5000),
+        extra: "keep-out",
+      };
+      expect(security.sanitizeResult(spoofed)).toBe(spoofed);
+    });
+
+    it("should redact JSON-quoted secrets in codePreview", () => {
+      const successResult: SandboxResult = {
+        success: true,
+        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 1 },
+      };
+      const record = security.createExecutionRecord(
+        'const cfg = {"password":"SuperSecret123"}; return 1;',
+        successResult,
+        true,
+        "client-redaction",
+      );
+      expect(record.codePreview).not.toContain("SuperSecret123");
+      expect(record.codePreview).toContain("[REDACTED]");
+    });
+
+    it("should reject malformed wrapper-breaking code in validateAstOrError", () => {
+      const result = validateAstOrError("}\n+ {\n");
+      expect(result).not.toBeNull();
+      expect(result?.success).toBe(false);
     });
   });
 });
