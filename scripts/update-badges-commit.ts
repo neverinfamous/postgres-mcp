@@ -25,8 +25,8 @@ function isRegularNonSymlinkFile(filePath: string): boolean {
 }
 
 /**
- * [BOUNDARY]: Symlink-checked commit runner resolution order (`scripts/commit.ts`
- * via local `tsx` -> `git commit`).
+ * [BOUNDARY]: Symlink-checked commit runner resolution (`scripts/commit.ts`
+ * via local `tsx` when present; otherwise returns `null`).
  */
 function resolveCommitRunner(rootDir: string): CommitRunner | null {
   const localScriptsCommit = path.join(rootDir, "scripts", "commit.ts");

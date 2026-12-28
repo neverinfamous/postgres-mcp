@@ -96,7 +96,8 @@ export const CreateSequenceSchemaBase = z.object({
 
 /**
  * Extract schema from dotted name format (e.g., "myschema.myname" → schema="myschema", name="myname").
- * Shared by sequence/view preprocessors. [INVARIANT]: Skips splitting when explicit schema is already set (unlike stats parseSchemaTable, where embedded schema wins).
+ * Shared by sequence/view preprocessors. [INVARIANT]: Skips splitting when explicit schema is already set
+ * (like stats `parseSchemaTable`, which preserves conflicting `schema.table` under explicit schema so validation fails closed).
  */
 function extractSchemaFromDottedName(
   result: Record<string, unknown>,

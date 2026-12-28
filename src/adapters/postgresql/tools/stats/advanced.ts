@@ -386,16 +386,19 @@ async function handleStatsSummary(
     const tableRef = sanitizeTableName(table, schemaName);
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
-    const [tableCheck, targetColumns] = await Promise.all([
-      adapter.executeQuery(
-        `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-        [schemaName, table],
-      ),
-      resolveSummaryColumns(adapter, schemaName, table, parsed.columns),
-    ]);
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+      [schemaName, table],
+    );
     if (!tableCheck.rows || tableCheck.rows.length === 0) {
       throw new ValidationError(`Table "${schemaName}.${table}" does not exist`);
     }
+    const targetColumns = await resolveSummaryColumns(
+      adapter,
+      schemaName,
+      table,
+      parsed.columns,
+    );
 
     if (targetColumns.length === 0) {
       return {

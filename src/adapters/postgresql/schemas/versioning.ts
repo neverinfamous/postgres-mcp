@@ -237,6 +237,9 @@ export const ConditionalUpdateSchema = z
   .refine((d) => d.table !== "", {
     error: "table (or tableName/name alias) is required",
   })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
+  })
   .refine((d) => Object.keys(d.filter).length > 0, {
     error: "filter must contain at least one column equality predicate",
   })
