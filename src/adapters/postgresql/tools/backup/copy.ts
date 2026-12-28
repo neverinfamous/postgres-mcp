@@ -86,7 +86,9 @@ async function buildDelimitedExport(
   const lines: string[] = [];
 
   if (options.includeHeader && headers.length > 0) {
-    lines.push(headers.join(options.delim));
+    lines.push(
+      headers.map((h) => options.formatCell(h, options.delim)).join(options.delim),
+    );
   }
 
   if (result.rows === undefined || result.rows.length === 0) {

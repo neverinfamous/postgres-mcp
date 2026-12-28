@@ -142,7 +142,11 @@ export function fenceMigrationField(
 }
 
 export function fenceRollbackSql(sql: string, nonce: string): string {
-  return fenceMigrationField(redactPgSqlLiterals(sql.slice(0, 16_384)), 8192, nonce);
+  return fenceMigrationField(
+    redactPgSqlLiterals(sql.slice(0, 16_384 + 512)),
+    8192,
+    nonce,
+  );
 }
 
 export function formatRecord(

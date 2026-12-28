@@ -249,7 +249,8 @@ async function handleDistance(
         ? `${nonGeomCols}, ${columnName}, ST_Distance(${columnName}::geography, ${pointExpr}) as distance_meters`
         : `${columnName}, ST_Distance(${columnName}::geography, ${pointExpr}) as distance_meters`;
 
-    const result = await adapter.executeQuery(
+    const result = await executeReadOnlyQuery(
+      adapter,
       `WITH top_rows AS (
          SELECT ${innerCols}
          FROM ${tableName}

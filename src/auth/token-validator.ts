@@ -88,7 +88,7 @@ export class TokenValidator {
       ) {
         return {
           valid: false,
-          error: `Unsupported JWT typ header: ${typeof headerTyp === "string" ? headerTyp : typeof headerTyp}`,
+          error: `Unsupported JWT typ header: ${typeof headerTyp === "string" ? sanitizeLogText(headerTyp).slice(0, 64) : typeof headerTyp}`,
           errorCode: "INVALID_CLAIMS",
         };
       }

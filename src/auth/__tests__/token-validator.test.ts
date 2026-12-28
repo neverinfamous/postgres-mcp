@@ -310,6 +310,20 @@ describe("TokenValidator (Branch Coverage)", () => {
     const badTyp = await validator.validate("bad.typ");
     expect(badTyp.valid).toBe(false);
     expect(badTyp.errorCode).toBe("INVALID_CLAIMS");
+
+    const noisyTyp = `bad\u001b[31m\r\n${"x".repeat(120)}`;
+    vi.mocked(jose.jwtVerify).mockResolvedValueOnce({
+      payload: { sub: "u1", exp: Math.floor(Date.now() / 1000) + 3600 },
+      protectedHeader: { alg: "RS256", typ: noisyTyp },
+    } as unknown as Awaited<ReturnType<typeof jose.jwtVerify>>);
+    const sanitized = await validator.validate("noisy.typ");
+    expect(sanitized.valid).toBe(false);
+    expect(sanitized.errorCode).toBe("INVALID_CLAIMS");
+    expect(sanitized.error).not.toContain("\u001b");
+    expect(sanitized.error).not.toMatch(/[\r\n]/);
+    expect((sanitized.error ?? "").length).toBeLessThanOrEqual(
+      "Unsupported JWT typ header: ".length + 64,
+    );
   });
 
   it("M2: passes jose.customFetch guarded fetch to createRemoteJWKSet", async () => {

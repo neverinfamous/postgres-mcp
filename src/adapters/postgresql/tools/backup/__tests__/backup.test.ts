@@ -1232,6 +1232,23 @@ describe("pg_copy_export", () => {
       error: expect.stringContaining("Binary format is not supported"),
     });
   });
+
+  it("should escape formula and delimiter characters in CSV headers", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      fields: [{ name: "=SUM(A1)" }, { name: 'a,"b"' }],
+      rows: [{ "=SUM(A1)": "ok", 'a,"b"': 1 }],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_copy_export")!;
+    const result = (await tool.handler(
+      { query: "SELECT 1", format: "csv", header: true },
+      mockContext,
+    )) as { success: boolean; data: string };
+
+    expect(result.success).toBe(true);
+    const [headerLine] = result.data.split("\n");
+    expect(headerLine).toBe(`'=SUM(A1),"a,""b"""`);
+  });
 });
 
 describe("pg_dump_table timestamp serialization", () => {
