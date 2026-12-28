@@ -81,12 +81,12 @@ const UNFILTERED_CLUSTER_DB_TOOLS = new Set([
   "pg_backrest_archive_status",
 ]);
 
-const DB_FILTERABLE_CLUSTER_TOOLS = new Set([
-  "pg_connection_stats",
-  "pg_kcache_query_stats",
-  "pg_kcache_database_stats",
-  "pg_bouncer_clients",
-  "pg_bouncer_servers",
+const DB_FILTERABLE_CLUSTER_TOOLS = new Map<string, "database" | "dbname">([
+  ["pg_connection_stats", "database"],
+  ["pg_kcache_query_stats", "dbname"],
+  ["pg_kcache_database_stats", "database"],
+  ["pg_bouncer_clients", "database"],
+  ["pg_bouncer_servers", "database"],
 ]);
 
 const CLUSTER_WIDE_DB_RESOURCES = new Set([
@@ -137,12 +137,16 @@ function authorizeDatabaseGranularScope(
     throw new InsufficientScopeError(["db:{name}"]);
   }
   const requestedDb = databaseArg ?? dbnameArg;
-  if (requestedDb !== undefined) {
-    if (!hasDatabaseScope(scopes, requestedDb)) {
-      throw new InsufficientScopeError([`db:${requestedDb}`]);
+  if (requestedDb !== undefined && !hasDatabaseScope(scopes, requestedDb)) {
+    throw new InsufficientScopeError([`db:${requestedDb}`]);
+  }
+  const requiredDbParam = DB_FILTERABLE_CLUSTER_TOOLS.get(toolName);
+  if (requiredDbParam !== undefined) {
+    const canonicalDbArg =
+      requiredDbParam === "dbname" ? dbnameArg : databaseArg;
+    if (canonicalDbArg === undefined) {
+      throw new InsufficientScopeError(["db:{name}"]);
     }
-  } else if (DB_FILTERABLE_CLUSTER_TOOLS.has(toolName)) {
-    throw new InsufficientScopeError(["db:{name}"]);
   }
 }
 

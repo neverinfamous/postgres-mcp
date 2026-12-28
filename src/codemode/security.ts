@@ -52,11 +52,7 @@ export class CodeModeSecurityManager {
   validateCode(code: string): ValidationResult {
     const errors: string[] = [];
 
-    if (
-      typeof code !== "string" ||
-      code.length === 0 ||
-      !/\S/.test(code)
-    ) {
+    if (typeof code !== "string" || code.length === 0) {
       errors.push("Code must be a non-empty string");
       return { valid: false, errors };
     }
@@ -70,6 +66,11 @@ export class CodeModeSecurityManager {
       errors.push(
         `Code exceeds maximum length of ${String(maxCodeLen)} bytes`,
       );
+      return { valid: false, errors };
+    }
+
+    if (!/\S/.test(code)) {
+      errors.push("Code must be a non-empty string");
       return { valid: false, errors };
     }
 

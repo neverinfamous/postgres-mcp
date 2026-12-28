@@ -126,7 +126,7 @@ const KcacheQueryStatsInputSchema = z.object({
   ),
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
-});
+}).strict();
 
 async function handleKcacheQueryStats(
   adapter: PostgresAdapter,
@@ -218,14 +218,14 @@ const KcacheTopCpuInputSchema = z.object({
   limit: KcacheLimitSchema,
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
-});
+}).strict();
 
 const KcacheTopIoInputSchema = z.object({
   type: z.string().optional(),
   limit: KcacheLimitSchema,
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
-});
+}).strict();
 
 async function handleKcacheTopCpu(
   adapter: PostgresAdapter,
@@ -301,12 +301,15 @@ async function handleKcacheTopIo(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const preprocessed =
+    let preprocessed: unknown = params ?? {};
+    if (
       isRecord(params) &&
       params["ioType"] !== undefined &&
       params["type"] === undefined
-        ? { ...params, type: params["ioType"] }
-        : (params ?? {});
+    ) {
+      const { ioType, ...rest } = params;
+      preprocessed = { ...rest, type: ioType };
+    }
     const parsed = KcacheTopIoInputSchema.parse(preprocessed);
 
     let ioType = parsed.type ?? "both";

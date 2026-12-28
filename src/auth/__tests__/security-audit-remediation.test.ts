@@ -28,6 +28,11 @@ import { parseJsonObjectFilter } from "../../adapters/postgresql/tools/docstore/
 import { formatRecord } from "../../adapters/postgresql/tools/migration/helpers.js";
 import { formatHandlerErrorResponse } from "../../adapters/postgresql/tools/core/error-helpers.js";
 import { classifySqlForRead, classifySqlForWrite } from "../../utils/pg-sql-classifier.js";
+import { ConnectionStatsSchema } from "../../adapters/postgresql/schemas/monitoring.js";
+import { createKcacheQueryStatsTool, createKcacheTopIoTool } from "../../adapters/postgresql/tools/kcache/query.js";
+import { createKcacheDatabaseStatsTool } from "../../adapters/postgresql/tools/kcache/admin.js";
+import { CodeModeSecurityManager } from "../../codemode/security.js";
+import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import { ErrorCategory, PostgresMcpError, ValidationError } from "../../types/index.js";
 
 function authWithScopes(scopes: string[]): AuthenticatedContext {
@@ -819,5 +824,94 @@ describe("Security Audit Remediation — PG 17-19 OID/Visibility/Stat Probes & S
         `write(dml): ${sql}`,
       ).toThrow(ValidationError);
     }
+  });
+
+  it("D-M1: enforces canonical database/dbname keys on DB_FILTERABLE_CLUSTER_TOOLS", () => {
+    const ctx = authWithScopes(["read", "db:tenant_a"]);
+    const cases: readonly {
+      tool: string;
+      canonical: "database" | "dbname";
+      alias: "database" | "dbname";
+    }[] = [
+      { tool: "pg_connection_stats", canonical: "database", alias: "dbname" },
+      { tool: "pg_kcache_query_stats", canonical: "dbname", alias: "database" },
+      { tool: "pg_kcache_database_stats", canonical: "database", alias: "dbname" },
+      { tool: "pg_bouncer_clients", canonical: "database", alias: "dbname" },
+      { tool: "pg_bouncer_servers", canonical: "database", alias: "dbname" },
+    ];
+
+    for (const c of cases) {
+      expect(
+        () => authorizeToolCall(ctx, c.tool, { [c.canonical]: "tenant_a" }, "tenant_a"),
+        `${c.tool} canonical`,
+      ).not.toThrow();
+      expect(
+        () => authorizeToolCall(ctx, c.tool, { [c.alias]: "tenant_a" }, "tenant_a"),
+        `${c.tool} alias-only`,
+      ).toThrow(InsufficientScopeError);
+      expect(
+        () =>
+          authorizeToolCall(
+            ctx,
+            c.tool,
+            { [c.canonical]: "tenant_a", [c.alias]: "tenant_b" },
+            "tenant_a",
+          ),
+        `${c.tool} conflicting`,
+      ).toThrow(InsufficientScopeError);
+    }
+  });
+
+  it("D-M1: strict kcache & connection_stats schemas reject unknown/alias keys and accept ioType on pg_kcache_top_io", async () => {
+    expect(ConnectionStatsSchema.safeParse({ dbname: "tenant_a" }).success).toBe(false);
+    expect(ConnectionStatsSchema.safeParse({ database: "tenant_a" }).success).toBe(true);
+
+    const fakeAdapter = {
+      executeQuery: async (sql: string) => {
+        if (sql.includes("pg_attribute") || sql.includes("information_schema")) {
+          return { rows: [{ column_name: "exec_user_time" }] };
+        }
+        return { rows: [] };
+      },
+    } as unknown as PostgresAdapter;
+
+    const queryStatsRes = (await createKcacheQueryStatsTool(fakeAdapter).handler(
+      { database: "tenant_a" },
+      { timestamp: new Date(), requestId: "req-1" },
+    )) as { success: boolean; code?: string };
+    expect(queryStatsRes.success).toBe(false);
+    expect(queryStatsRes.code).toBe("VALIDATION_ERROR");
+
+    const dbStatsRes = (await createKcacheDatabaseStatsTool(fakeAdapter).handler(
+      { dbname: "tenant_a" },
+      { timestamp: new Date(), requestId: "req-2" },
+    )) as { success: boolean; code?: string };
+    expect(dbStatsRes.success).toBe(false);
+    expect(dbStatsRes.code).toBe("VALIDATION_ERROR");
+
+    const topIoRes = (await createKcacheTopIoTool(fakeAdapter).handler(
+      { ioType: "reads" },
+      { timestamp: new Date(), requestId: "req-3" },
+    )) as { success: boolean; ioType?: string };
+    expect(topIoRes.success).toBe(true);
+    expect(topIoRes.ioType).toBe("reads");
+  });
+
+  it("C-L1: aligns pg_append_insight OAuth scope to write", () => {
+    expect(getRequiredScope("pg_append_insight")).toBe("write");
+    expect(() =>
+      authorizeToolCall(authWithScopes(["write"]), "pg_append_insight", { insight: "ok" }),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(authWithScopes(["read"]), "pg_append_insight", { insight: "nope" }),
+    ).toThrow(InsufficientScopeError);
+  });
+
+  it("H1 (codemode): checks maxCodeLength before whitespace regex scan", () => {
+    const manager = new CodeModeSecurityManager({ maxCodeLength: 64 });
+    const result = manager.validateCode(" ".repeat(65));
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => /maximum length/i.test(e))).toBe(true);
+    manager.dispose();
   });
 });

@@ -183,6 +183,9 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_audit_list_backups: SCOPES.READ,
   pg_audit_diff_backup: SCOPES.READ,
 
+  // Admin group — non-destructive write override matching SECURITY.md & requiredScopes
+  pg_append_insight: SCOPES.WRITE,
+
   // Security group — admin-level tools
   pg_security_encryption_status: SCOPES.ADMIN,
   pg_security_user_privileges: SCOPES.ADMIN,

@@ -87,7 +87,7 @@ Requires pg_stat_statements to be installed first. Both extensions must be in sh
 const KcacheDatabaseStatsInputSchema = z.object({
   database: z.string().optional(),
   compact: z.boolean().optional(),
-});
+}).strict();
 
 async function handleKcacheDatabaseStats(
   adapter: PostgresAdapter,
@@ -249,7 +249,7 @@ const ResourceAnalysisInputSchema = z.object({
   ),
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
-});
+}).strict();
 
 function parseResourceAnalysisInput(params: unknown): {
   queryId?: string | undefined;

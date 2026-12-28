@@ -26,7 +26,7 @@ export const ConnectionStatsSchema = z.preprocess(
   defaultToEmpty,
   ConnectionStatsSchemaBase.extend({
     database: z.string().optional(),
-  }),
+  }).strict(),
 );
 
 export const DatabaseSizeSchema = z.preprocess(

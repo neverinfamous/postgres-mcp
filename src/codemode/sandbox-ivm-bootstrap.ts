@@ -81,7 +81,7 @@ ${SANDBOX_POLYFILLS_JS}
     /password|passwd|pwd|secret|token|authorization|^key$|[_-]key$|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|authorization_?server_?url|bearer_?format|oauth_?config|^oauth$|scopes_?supported|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|secret[_-]?key|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i,
   );
   const CRED_URI_RE = pinRegex(
-    /(\\b(?:postgresql|postgres|mysql|mysqlx|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,
+    /(\\b(?:postgresql|postgres|mysql|mysqlx|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"'@]{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,
   );
   const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
