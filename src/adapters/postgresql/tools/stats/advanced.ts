@@ -119,7 +119,7 @@ async function handleStatsTopN(
     if (direction !== "asc" && direction !== "desc") {
       throw new ValidationError(`Invalid sort direction: '${String(direction)}'`);
     }
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     validateIdentifier(schemaName);
     validateIdentifier(table);
     validateIdentifier(column);
@@ -194,7 +194,7 @@ export function createStatsDistinctTool(
         const parsed = StatsDistinctSchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        const schemaName = schema ?? "public";
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
         validateIdentifier(schemaName);
         validateIdentifier(table);
         validateIdentifier(column);
@@ -257,7 +257,7 @@ export function createStatsFrequencyTool(
         const parsed = StatsFrequencySchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        const schemaName = schema ?? "public";
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
         validateIdentifier(schemaName);
         validateIdentifier(table);
         validateIdentifier(column);
@@ -376,7 +376,7 @@ async function handleStatsSummary(
   try {
     const parsed = StatsSummarySchema.parse(params);
     const { table, schema, where } = parsed;
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     validateIdentifier(schemaName);
     validateIdentifier(table);
     if (parsed.columns) {

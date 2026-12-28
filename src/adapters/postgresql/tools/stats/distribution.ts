@@ -297,7 +297,7 @@ async function handleStatsDistribution(
       groupLimit,
     } = StatsDistributionSchema.parse(params);
 
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
     if (buckets !== undefined && typeof buckets !== "number") {

@@ -12,15 +12,18 @@ import { ErrorResponseFields } from "../error-response-fields.js";
 
 // Transaction Schemas
 
-const ISOLATION_LEVEL_MAP: Readonly<Record<string, string>> = Object.freeze({
-  RU: "READ UNCOMMITTED",
-  RC: "READ COMMITTED",
-  RR: "REPEATABLE READ",
-  S: "SERIALIZABLE",
-  READUNCOMMITTED: "READ UNCOMMITTED",
-  READCOMMITTED: "READ COMMITTED",
-  REPEATABLEREAD: "REPEATABLE READ",
-});
+const ISOLATION_LEVEL_MAP: ReadonlyMap<string, string> = new Map<
+  string,
+  string
+>([
+  ["RU", "READ UNCOMMITTED"],
+  ["RC", "READ COMMITTED"],
+  ["RR", "REPEATABLE READ"],
+  ["S", "SERIALIZABLE"],
+  ["READUNCOMMITTED", "READ UNCOMMITTED"],
+  ["READCOMMITTED", "READ COMMITTED"],
+  ["REPEATABLEREAD", "REPEATABLE READ"],
+]);
 
 /**
  * Preprocess transaction begin params:
@@ -40,7 +43,7 @@ function preprocessBeginParams(input: unknown): unknown {
   if (typeof normalized["isolationLevel"] === "string") {
     const level = normalized["isolationLevel"].toUpperCase().trim();
     normalized["isolationLevel"] =
-      ISOLATION_LEVEL_MAP[level.replace(/\s+/g, "")] ?? level;
+      ISOLATION_LEVEL_MAP.get(level.replace(/\s+/g, "")) ?? level;
   }
   return normalized;
 }

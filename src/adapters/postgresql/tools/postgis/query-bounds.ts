@@ -88,7 +88,7 @@ async function handleIntersection(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = IntersectionSchema.parse(params ?? {});
-    const schemaName = parsed.schema ?? "public";
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema.trim() : "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
@@ -205,7 +205,7 @@ async function handleBoundingBox(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = BoundingBoxSchema.parse(params ?? {});
-    const schemaName = parsed.schema ?? "public";
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema.trim() : "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 

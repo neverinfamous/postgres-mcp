@@ -72,7 +72,7 @@ async function prepareJsonbAnalyticsTarget(
   const whereClause = parsed.where
     ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
     : "";
-  const schemaName = parsed.schema ?? "public";
+  const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema.trim() : "public";
   if (schemaName !== "public") {
     const schemaResult = await adapter.executeQuery(
       `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,

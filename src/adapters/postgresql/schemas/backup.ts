@@ -127,14 +127,17 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
   };
 });
 
-export const DumpSchemaSchema = z.object({
-  table: z.string().optional().describe("Table name"),
-  schema: z.string().optional().describe("Schema name"),
-  filename: z
-    .string()
-    .optional()
-    .describe("Output filename (default: backup.dump)"),
-});
+export const DumpSchemaSchema = z.preprocess(
+  (val: unknown) => val ?? {},
+  z.object({
+    table: z.string().optional().describe("Table name"),
+    schema: z.string().optional().describe("Schema name"),
+    filename: z
+      .string()
+      .optional()
+      .describe("Output filename (default: backup.dump)"),
+  }),
+);
 
 export const CreateBackupPlanSchemaBase = z.object({
   frequency: z
@@ -147,21 +150,24 @@ export const CreateBackupPlanSchemaBase = z.object({
     .describe("Number of backups to retain (default: 7)"),
 });
 
-export const CreateBackupPlanSchema = z.object({
-  frequency: z.string().optional(),
-  retention: z
-    .preprocess(
-      coerceStrictNumber,
-      z
-        .number()
-        .int()
-        .min(1, "retention must be at least 1")
-        .max(10_000, "retention must be at most 10000")
-        .refine(Number.isSafeInteger, "retention must be a safe integer")
-        .optional(),
-    )
-    .optional(),
-});
+export const CreateBackupPlanSchema = z.preprocess(
+  (val: unknown) => val ?? {},
+  z.object({
+    frequency: z.string().optional(),
+    retention: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1, "retention must be at least 1")
+          .max(10_000, "retention must be at most 10000")
+          .refine(Number.isSafeInteger, "retention must be a safe integer")
+          .optional(),
+      )
+      .optional(),
+  }),
+);
 
 export const PhysicalBackupSchemaBase = z.object({
   targetDir: z.string().optional().describe("Target directory for backup"),
@@ -170,23 +176,26 @@ export const PhysicalBackupSchemaBase = z.object({
   compress: z.unknown().optional().describe("Compression level 0-9"),
 });
 
-export const PhysicalBackupSchema = z.object({
-  targetDir: z.string().optional(),
-  format: z.string().optional(),
-  checkpoint: z.string().optional(),
-  compress: z
-    .preprocess(
-      coerceStrictNumber,
-      z
-        .number()
-        .int()
-        .min(0, "compress must be between 0 and 9")
-        .max(9, "compress must be between 0 and 9")
-        .refine(Number.isSafeInteger, "compress must be a safe integer")
-        .optional(),
-    )
-    .optional(),
-});
+export const PhysicalBackupSchema = z.preprocess(
+  (val: unknown) => val ?? {},
+  z.object({
+    targetDir: z.string().optional(),
+    format: z.string().optional(),
+    checkpoint: z.string().optional(),
+    compress: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0, "compress must be between 0 and 9")
+          .max(9, "compress must be between 0 and 9")
+          .refine(Number.isSafeInteger, "compress must be a safe integer")
+          .optional(),
+      )
+      .optional(),
+  }),
+);
 
 export const DumpTableSchemaBase = z.object({
   table: z
@@ -285,23 +294,26 @@ export const AuditListBackupsSchemaBase = z.object({
     ),
 });
 
-export const AuditListBackupsSchema = z.object({
-  tool: z.string().optional(),
-  target: z.string().optional(),
-  limit: z
-    .preprocess(
-      coerceStrictNumber,
-      z
-        .number()
-        .int()
-        .min(0)
-        .max(500)
-        .refine(Number.isSafeInteger, "limit must be a safe integer")
-        .optional(),
-    )
-    .optional(),
-  compact: z.boolean().optional(),
-});
+export const AuditListBackupsSchema = z.preprocess(
+  (val: unknown) => val ?? {},
+  z.object({
+    tool: z.string().optional(),
+    target: z.string().optional(),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0)
+          .max(500)
+          .refine(Number.isSafeInteger, "limit must be a safe integer")
+          .optional(),
+      )
+      .optional(),
+    compact: z.boolean().optional(),
+  }),
+);
 
 export const AuditRestoreBackupSchema = z.object({
   filename: z

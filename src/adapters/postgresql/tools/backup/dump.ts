@@ -92,7 +92,7 @@ async function handleDumpTable(
     return dumpSequenceDdl(adapter, schemaName, tableName, parsed.includeData);
   }
   if (relkind === "v" || relkind === "m") {
-    return dumpViewDdl(adapter, schemaName, tableName, relkind);
+    return dumpViewDdl(adapter, schemaName, tableName, relkind, parsed.includeData);
   }
 
   const isPartitionedTable = relkind === "p";

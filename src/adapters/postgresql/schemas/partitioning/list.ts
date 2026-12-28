@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 
 import { ErrorResponseFields } from "../error-response-fields.js";
@@ -49,15 +50,7 @@ function preprocessListInfoParams(input: unknown): unknown {
 
 const PartitionLimitSchema = z
   .preprocess(
-    (val) => {
-      if (val === undefined || val === null) return undefined;
-      if (typeof val === "number") return val;
-      if (typeof val === "string") {
-        const trimmed = val.trim();
-        if (/^[1-9]\d*$/.test(trimmed)) return Number(trimmed);
-      }
-      return val;
-    },
+    coerceStrictNumber,
     z
       .number()
       .int("limit must be an integer between 1 and 10000")

@@ -224,15 +224,16 @@ export function createVectorExtensionTool(
       try {
         const parsed = VectorCreateExtensionSchemaBase.parse(_params ?? {});
 
-        if (parsed.schema) {
+        const targetSchema = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema.trim() : undefined;
+        if (targetSchema !== undefined) {
           const schemaCheck = await adapter.executeQuery(
             `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-            [parsed.schema],
+            [targetSchema],
           );
           if ((schemaCheck.rows?.length ?? 0) === 0) {
             return {
               success: false,
-              error: `Schema "${sanitizeLogText(parsed.schema)}" does not exist.`,
+              error: `Schema "${sanitizeLogText(targetSchema)}" does not exist.`,
               code: "SCHEMA_NOT_FOUND",
               category: "resource",
               suggestion:
@@ -242,8 +243,8 @@ export function createVectorExtensionTool(
           }
         }
 
-        const schemaClause = parsed.schema
-          ? ` SCHEMA ${sanitizeIdentifier(parsed.schema)}`
+        const schemaClause = targetSchema
+          ? ` SCHEMA ${sanitizeIdentifier(targetSchema)}`
           : "";
         await adapter.executeQuery(
           `CREATE EXTENSION IF NOT EXISTS vector${schemaClause}`,

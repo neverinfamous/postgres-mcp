@@ -237,6 +237,7 @@ src/
 │       ├── maps-examples.ts        # Code Mode API usage examples
 │       ├── maps-params.ts          # Parameter metadata for Code Mode API
 │       ├── group-api.ts            # Per-group API surface generation
+│       ├── performance-wrappers.ts # pg.performance.* wrappers (longRunningQueries, blockingQueries, analyzeTable)
 │       ├── aliases.ts              # Tool alias resolution
 │       ├── aliases-part1.ts        # Tool alias definitions (part 1)
 │       ├── aliases-part2.ts        # Tool alias definitions (part 2)
@@ -389,7 +390,8 @@ Each handler file registers tools with `group` labels.
 |                   | `admin/server-config.ts`             | 1     | `pg_server_config`                                                                                                                                                                                                               |
 |                   | `admin/audit-search.ts`              | 1     | `pg_audit_search`                                                                                                                                                                                                                |
 | **backup**        | `backup/dump.ts`                     | 2     | `pg_dump_table`, `pg_dump_schema`                                                                                                                                                                                                |
-|                   | `backup/dump-helpers.ts`             | —     | Sequence/view/partition DDL generation, row INSERT formatting, and target validation                                                                                                                                             |
+|                   | `backup/dump-helpers.ts`             | —     | Sequence/view/partition DDL generation and target validation (re-exports row INSERT helpers from `dump-data-helpers.ts`)                                                                                                          |
+|                   | `backup/dump-data-helpers.ts`        | —     | Row INSERT formatting and bounded `LIMIT + 1` table data export                                                                                                                                                                  |
 |                   | `backup/copy.ts`                     | 2     | `pg_copy_export`, `pg_copy_import`                                                                                                                                                                                               |
 |                   | `backup/planning.ts`                 | 3     | `pg_create_backup_plan`, `pg_restore_command`, `pg_backup_physical`                                                                                                                                                              |
 |                   | `backup/planning-optimize.ts`        | 2     | `pg_restore_validate`, `pg_backup_schedule_optimize`                                                                                                                                                                             |
@@ -500,7 +502,8 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `extensions/citext.ts`                                                                                                                                    | Citext schemas                                                                    |
 | `extensions/ltree.ts`                                                                                                                                     | Ltree schemas                                                                     |
 | `extensions/ltree-output.ts`                                                                                                                              | Ltree output schemas                                                              |
-| `extensions/pgcrypto.ts`                                                                                                                                  | pgcrypto schemas                                                                  |
+| `extensions/pgcrypto.ts`                                                                                                                                  | pgcrypto input schemas                                                            |
+| `extensions/pgcrypto-output.ts`                                                                                                                           | pgcrypto output schemas                                                           |
 | `extensions/pgcrypto-bounds.ts`                                                                                                                           | pgcrypto CPU work-factor & PGP option bounds                                      |
 | `extensions/kcache.ts`                                                                                                                                    | pg_stat_kcache schemas                                                            |
 | `extensions/shared.ts`                                                                                                                                    | Shared extension schemas                                                          |

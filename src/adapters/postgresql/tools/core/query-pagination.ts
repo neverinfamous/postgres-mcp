@@ -140,8 +140,19 @@ export function preparePaginatedReadSql(
   const offset = cursor !== undefined ? decodeOffsetCursor(cursor) : 0;
   const pageSize = limit ?? DEFAULT_CURSOR_PAGE_SIZE;
 
-  if (canInjectSqlPagination(sql, preTokenized)) {
+  const tokens = preTokenized ?? tokenizePgSql(sql);
+  if (canInjectSqlPagination(sql, tokens)) {
     const baseSql = stripTrailingSemicolons(sql);
+    if (tokens[tokens.length - 1]?.kind === "semi" && !baseSql.endsWith(";")) {
+      // A trailing semicolon was followed by a SQL comment (e.g. `SELECT 1; -- note`).
+      // Fall back to in-memory slicing rather than injecting LIMIT after the semicolon.
+      return {
+        effectiveSql: sql,
+        pageSize,
+        offset,
+        injectedSqlLimit: false,
+      };
+    }
     const offsetSql = offset > 0 ? ` OFFSET ${String(offset)}` : "";
     return {
       effectiveSql: `${baseSql}\nLIMIT ${String(pageSize + 1)}${offsetSql}`,

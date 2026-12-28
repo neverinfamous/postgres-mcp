@@ -223,6 +223,7 @@ export const VectorCreateExtensionSchemaBase = z.object({
 export const HybridSearchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
+  schema: z.string().optional().describe("Database schema (default: public)"),
   vectorColumn: z.string().optional().describe("Vector column"),
   vectorCol: z.string().optional().describe("Alias for vectorColumn"),
   vector_column: z.string().optional().describe("Alias for vectorColumn"),
@@ -259,6 +260,7 @@ export const HybridSearchSchema = HybridSearchSchemaBase.extend({
   limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
 }).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
+  schema: data.schema,
   vectorColumn:
     data.vectorColumn ??
     data.vector_column ??

@@ -48,7 +48,7 @@ const VALID_IO_TYPES: readonly string[] = [
 ];
 
 function resolvePreviewLength(raw: number | undefined): number {
-  return raw === 0 ? 10000 : Math.min(raw ?? 100, 500);
+  return raw === 0 ? 8192 : Math.min(raw ?? 100, 500);
 }
 
 function buildQueryStatsFilters(parsed: {
@@ -302,13 +302,12 @@ async function handleKcacheTopIo(
 ): Promise<Record<string, unknown>> {
   try {
     let preprocessed: unknown = params ?? {};
-    if (
-      isRecord(params) &&
-      params["ioType"] !== undefined &&
-      params["type"] === undefined
-    ) {
+    if (isRecord(params) && Object.hasOwn(params, "ioType")) {
       const { ioType, ...rest } = params;
-      preprocessed = { ...rest, type: ioType };
+      preprocessed =
+        rest["type"] === undefined && ioType !== undefined
+          ? { ...rest, type: ioType }
+          : rest;
     }
     const parsed = KcacheTopIoInputSchema.parse(preprocessed);
 

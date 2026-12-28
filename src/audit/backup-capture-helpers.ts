@@ -15,24 +15,54 @@ import {
 import { quoteCatalogIdentifier } from "../utils/identifiers.js";
 import { tokenizePgSql } from "../utils/pg-sql-lexer.js";
 
-/** Tools that trigger pre-mutation snapshots, mapped to target/schema argument keys. */
+/** Tools that trigger pre-mutation snapshots, mapped to ordered canonical+alias target/schema argument keys. */
 export const SNAPSHOT_TOOL_ARGS: Record<
   string,
-  { targetKey: string; schemaKey?: string }
+  { targetKeys: readonly string[]; schemaKeys?: readonly string[] }
 > = {
-  pg_drop_table: { targetKey: "table", schemaKey: "schema" },
-  pg_drop_index: { targetKey: "index", schemaKey: "schema" },
-  pg_truncate: { targetKey: "table", schemaKey: "schema" },
-  pg_vacuum: { targetKey: "table", schemaKey: "schema" },
-  pg_reindex: { targetKey: "table", schemaKey: "schema" },
-  pg_cluster: { targetKey: "table", schemaKey: "schema" },
-  pg_drop_schema: { targetKey: "schema" },
-  pg_drop_view: { targetKey: "view", schemaKey: "schema" },
-  pg_drop_sequence: { targetKey: "sequence", schemaKey: "schema" },
-  pg_detach_partition: { targetKey: "partition", schemaKey: "schema" },
-  pg_migration_apply: { targetKey: "sql" },
-  pg_migration_rollback: { targetKey: "id" },
-  pg_disable_versioning: { targetKey: "table", schemaKey: "schema" },
+  pg_drop_table: {
+    targetKeys: ["table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_drop_index: {
+    targetKeys: ["name", "index", "indexName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_truncate: {
+    targetKeys: ["table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_vacuum: {
+    targetKeys: ["table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_reindex: {
+    targetKeys: ["name", "table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_cluster: {
+    targetKeys: ["table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_drop_schema: { targetKeys: ["name", "schema", "schemaName"] },
+  pg_drop_view: {
+    targetKeys: ["name", "view", "viewName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_drop_sequence: {
+    targetKeys: ["name", "sequence", "sequenceName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_detach_partition: {
+    targetKeys: ["partition", "partitionName", "partitionTable"],
+    schemaKeys: ["schema", "schemaName"],
+  },
+  pg_migration_apply: { targetKeys: ["migrationSql", "sql", "query"] },
+  pg_migration_rollback: { targetKeys: ["id", "version"] },
+  pg_disable_versioning: {
+    targetKeys: ["table", "tableName"],
+    schemaKeys: ["schema", "schemaName"],
+  },
 };
 
 /** Parse and validate a deserialized JSON snapshot object without unsafe assertions. */
@@ -172,21 +202,46 @@ export function formatSqlValue(v: unknown): string {
 export function resolveSnapshotTarget(
   toolName: string,
   args: Record<string, unknown>,
-  targetKey: string,
+  targetKeys: string | readonly string[],
 ): string {
-  const rawTarget = args[targetKey];
-  if (typeof rawTarget === "string" && rawTarget.length > 0) {
-    return rawTarget;
-  }
-  if (toolName === "pg_migration_rollback") {
-    if (typeof rawTarget === "number" && Number.isFinite(rawTarget)) {
+  const keys = typeof targetKeys === "string" ? [targetKeys] : targetKeys;
+  for (const key of keys) {
+    const rawTarget = args[key];
+    if (typeof rawTarget === "string" && rawTarget.trim().length > 0) {
+      return rawTarget;
+    }
+    if (
+      toolName === "pg_migration_rollback" &&
+      typeof rawTarget === "number" &&
+      Number.isFinite(rawTarget)
+    ) {
       return String(rawTarget);
     }
+  }
+  if (toolName === "pg_migration_rollback") {
     if (typeof args["version"] === "string" && args["version"].length > 0) {
       return args["version"];
     }
   }
   return "unknown";
+}
+
+/**
+ * Resolve the snapshot schema name across canonical + alias schema keys.
+ */
+export function resolveSnapshotSchema(
+  args: Record<string, unknown>,
+  schemaKeys?: readonly string[],
+): string {
+  if (schemaKeys !== undefined) {
+    for (const key of schemaKeys) {
+      const rawSchema = args[key];
+      if (typeof rawSchema === "string" && rawSchema.trim().length > 0) {
+        return rawSchema.trim();
+      }
+    }
+  }
+  return "public";
 }
 
 /**

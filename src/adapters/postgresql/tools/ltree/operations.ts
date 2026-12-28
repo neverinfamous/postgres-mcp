@@ -115,7 +115,7 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, column, pattern, schema, limit } =
           LtreeMatchSchema.parse(params);
 
-        const schemaName = schema ?? "public";
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
         const qualifiedTable = sanitizeTableName(table, schemaName);
         const quotedCol = sanitizeIdentifier(column);
         const limitClause = `LIMIT ${String(limit)}`;

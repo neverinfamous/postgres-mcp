@@ -1,12 +1,12 @@
 /**
  * PostgreSQL Backup Tools - Dump Helpers
  *
- * Handles sequence/view/partition DDL generation, row INSERT formatting, and target validation.
- * [INVARIANT]: Preserves exported row literals in INSERT dumps while redacting SQL literals in view/column DDL.
+ * Handles sequence/view/partition DDL generation and target validation (row INSERT helpers re-exported from `./dump-data-helpers.ts`).
+ * [INVARIANT]: Redacts SQL literals in view DDL here (column DDL redaction is in `dump.ts`; exported row literal preservation is in `dump-data-helpers.ts`).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import { ValidationError, type RequestContext } from "../../../../types/index.js";
+import { ValidationError } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import {
   fenceUntrustedContent,
@@ -20,13 +20,12 @@ import {
   sanitizeTableName,
   validateIdentifier,
 } from "../../../../utils/identifiers.js";
-import {
-  sendProgress,
-  buildProgressContext,
-} from "../../../../utils/progress-utils.js";
+export {
+  MAX_DUMP_DATA_LIMIT,
+  MAX_INSERT_STATEMENTS_BYTES,
+  appendTableData,
+} from "./dump-data-helpers.js";
 
-export const MAX_DUMP_DATA_LIMIT = 10_000;
-export const MAX_INSERT_STATEMENTS_BYTES = 100 * 1024;
 export const MAX_DUMP_DDL_CHARS = 100 * 1024;
 
 export function parseDumpTarget(
@@ -151,9 +150,14 @@ export async function dumpViewDdl(
   schemaName: string,
   tableName: string,
   relkind: "v" | "m",
+  includeData?: boolean,
 ): Promise<Record<string, unknown>> {
   const createType = relkind === "m" ? "MATERIALIZED VIEW" : "VIEW";
   const type = relkind === "m" ? "materialized_view" : "view";
+  const includeDataWarning =
+    includeData === true
+      ? `includeData is ignored for ${type === "materialized_view" ? "materialized views" : "views"} - use SELECT queries to read view rows.`
+      : undefined;
   try {
     const viewDefSql =
       relkind === "m"
@@ -180,6 +184,7 @@ export async function dumpViewDdl(
         ),
         type,
         note: "Use pg_list_views to see all views.",
+        ...(includeDataWarning !== undefined ? { warning: includeDataWarning } : {}),
       };
     }
   } catch (err: unknown) {
@@ -193,7 +198,10 @@ export async function dumpViewDdl(
   return {
     success: true,
     partial: true,
-    warning: "View definition query failed; returned stub DDL is incomplete.",
+    warning:
+      includeDataWarning !== undefined
+        ? `View definition query failed; returned stub DDL is incomplete. ${includeDataWarning}`
+        : "View definition query failed; returned stub DDL is incomplete.",
     ddl: fenceUntrustedContent(
       stripUnsafeControlChars(
         redactInlineSecrets(
@@ -290,125 +298,6 @@ export function formatDefaultValue(defaultValue: unknown): string {
     return defaultValue.toString();
   }
   return "undefined";
-}
-
-function formatInsertValue(value: unknown): string {
-  if (value === null || value === undefined) return "NULL";
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) return "NULL";
-    const pgTimestamp = value.toISOString().replace("T", " ");
-    return `'${pgTimestamp}'`;
-  }
-  if (typeof value === "string") {
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)) {
-      const pgTimestamp = value.replace("T", " ");
-      return `'${pgTimestamp.replace(/'/g, "''")}'`;
-    }
-    return `'${value.replace(/'/g, "''")}'`;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? String(value) : "NULL";
-  }
-  if (typeof value === "boolean") {
-    return String(value);
-  }
-  if (typeof value === "bigint") {
-    return String(value);
-  }
-  if (Buffer.isBuffer(value)) {
-    return `'\\x${value.toString("hex")}'::bytea`;
-  }
-  if (ArrayBuffer.isView(value)) {
-    const view = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-    return `'\\x${view.toString("hex")}'::bytea`;
-  }
-  return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
-}
-
-function buildInsertStatements(
-  rows: Record<string, unknown>[],
-  tableName: string,
-  schemaName: string,
-  fenceNonce?: string,
-): { sql: string; truncated: boolean } | undefined {
-  const firstRow = rows[0];
-  if (firstRow === undefined) return undefined;
-  const cols = Object.keys(firstRow)
-    .map((c) => sanitizeIdentifier(c))
-    .join(", ");
-  const qualified = sanitizeTableName(tableName, schemaName);
-  const lines: string[] = [];
-  let totalBytes = 0;
-  let truncated = false;
-  for (const row of rows) {
-    const vals = Object.entries(row)
-      .map(([, value]) => formatInsertValue(value))
-      .join(", ");
-    const stmt = `INSERT INTO ${qualified} (${cols}) VALUES (${vals});`;
-    const stmtBytes = Buffer.byteLength(stmt, "utf8") + (lines.length > 0 ? 1 : 0);
-    if (totalBytes + stmtBytes > MAX_INSERT_STATEMENTS_BYTES) {
-      truncated = true;
-      break;
-    }
-    lines.push(stmt);
-    totalBytes += stmtBytes;
-  }
-  const suffix = truncated ? "\n-- Truncated: output exceeded 100 KB byte cap" : "";
-  return {
-    sql: fenceUntrustedContent(
-      stripUnsafeControlChars(
-        redactInlineSecrets(lines.join("\n") + suffix),
-        true,
-      ),
-      undefined,
-      fenceNonce,
-    ),
-    truncated,
-  };
-}
-
-export async function appendTableData(
-  adapter: PostgresAdapter,
-  context: RequestContext,
-  schemaName: string,
-  tableName: string,
-  limit: number | undefined,
-  fenceNonce?: string,
-): Promise<{ sql: string; truncated: boolean } | undefined> {
-  if (
-    limit !== undefined &&
-    (!Number.isSafeInteger(limit) || limit < 0 || limit > MAX_DUMP_DATA_LIMIT)
-  ) {
-    throw new Error(
-      `Validation error: limit must be a safe integer between 0 and ${String(MAX_DUMP_DATA_LIMIT)}`,
-    );
-  }
-  const effectiveLimit = limit === 0 ? MAX_DUMP_DATA_LIMIT : (limit ?? 500);
-  const limitClause = ` LIMIT ${String(effectiveLimit)}`;
-  const progress = buildProgressContext(context);
-  await sendProgress(progress, 1, 3, "Fetching table data...");
-
-  const dataResult = await adapter.executeQuery(
-    `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}${limitClause}`,
-  );
-  let inserts: { sql: string; truncated: boolean } | undefined;
-  if (dataResult.rows !== undefined && dataResult.rows.length > 0) {
-    await sendProgress(
-      progress,
-      2,
-      3,
-      `Processing ${String(dataResult.rows.length)} rows...`,
-    );
-    // [INVARIANT]: Intentionally omit redactPgSqlLiterals here (unlike view/column DDL) to preserve exported row literals; keep redactInlineSecrets, stripUnsafeControlChars, MAX_INSERT_STATEMENTS_BYTES, and shared fenceNonce.
-    inserts = buildInsertStatements(
-      dataResult.rows,
-      tableName,
-      schemaName,
-      fenceNonce,
-    );
-  }
-  await sendProgress(progress, 3, 3, "Dump complete");
-  return inserts;
 }
 
 export async function fetchOwnedSequencesDdl(

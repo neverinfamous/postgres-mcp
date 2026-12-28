@@ -479,7 +479,7 @@ export const CronCleanupHistorySchema = z.preprocess(
             ctx.addIssue({
               code: "custom",
               message: issue.message,
-              path: ["jobId", ...issue.path],
+              path: issue.path.length > 0 ? issue.path : ["jobId"],
             });
           }
           return z.NEVER;

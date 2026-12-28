@@ -563,4 +563,135 @@ describe("dual-schema registration vs. handler bounds", () => {
     const parsed = ListObjectsSchema.parse({ types: "table" });
     expect(parsed.types).toEqual(["table"]);
   });
+
+  it("preserves schema on HybridSearchSchemaBase and HybridSearchSchema", () => {
+    const baseParsed = HybridSearchSchemaBase.safeParse({
+      schema: "analytics",
+    });
+    expect(baseParsed.success).toBe(true);
+    if (baseParsed.success) {
+      expect(baseParsed.data.schema).toBe("analytics");
+    }
+    const parsed = HybridSearchSchema.parse({
+      table: "docs",
+      schema: "analytics",
+      vectorColumn: "emb",
+      textColumn: "body",
+      vector: [1, 0],
+      textQuery: "hello",
+    });
+    expect(parsed.schema).toBe("analytics");
+  });
+
+  it("rejects iterations for md5 and des in PgcryptoGenSaltSchema", async () => {
+    const { PgcryptoGenSaltSchema } = await import("../extensions/pgcrypto.js");
+    expect(
+      PgcryptoGenSaltSchema.safeParse({ type: "md5", iterations: 10 }).success,
+    ).toBe(false);
+    expect(
+      PgcryptoGenSaltSchema.safeParse({ type: "des", iterations: 10 }).success,
+    ).toBe(false);
+    expect(
+      PgcryptoGenSaltSchema.safeParse({ type: "bf", iterations: 10 }).success,
+    ).toBe(true);
+  });
+
+  it("accepts undefined input on all-optional backup and extension create schemas", async () => {
+    const { PgcryptoCreateExtensionSchema } = await import(
+      "../extensions/pgcrypto.js"
+    );
+    const { LtreeCreateExtensionSchema } = await import(
+      "../extensions/ltree.js"
+    );
+    const { DumpSchemaSchema } = await import("../backup.js");
+    expect(DumpSchemaSchema.safeParse(undefined).success).toBe(true);
+    expect(CreateBackupPlanSchema.safeParse(undefined).success).toBe(true);
+    expect(PhysicalBackupSchema.safeParse(undefined).success).toBe(true);
+    expect(AuditListBackupsSchema.safeParse(undefined).success).toBe(true);
+    expect(PgcryptoCreateExtensionSchema.safeParse(undefined).success).toBe(true);
+    expect(LtreeCreateExtensionSchema.safeParse(undefined).success).toBe(true);
+  });
+
+  it("does not duplicate jobId in CronCleanupHistorySchema error path", async () => {
+    const { CronCleanupHistorySchema } = await import("../cron.js");
+    const res = CronCleanupHistorySchema.safeParse({ jobId: "abc" });
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error.issues[0]?.path).toEqual(["jobId"]);
+    }
+  });
+
+  it("keeps all window *SchemaBase fields optional and enforces schema on table-targeting *SchemaBase", () => {
+    const schemasRoot = join(process.cwd(), "src/adapters/postgresql/schemas");
+    const windowRequiredViolations: string[] = [];
+    const missingSchemaViolations: string[] = [];
+    const exemptedNoSchema = new Set([
+      // partman schemas accept schema.table in parentTable/targetTable directly
+      "PartmanCreateParentSchemaBase",
+      "PartmanRunMaintenanceSchemaBase",
+      "PartmanShowConfigSchemaBase",
+      "PartmanShowPartitionsSchemaBase",
+      "PartmanPartitionDataSchemaBase",
+      "PartmanRetentionSchemaBase",
+      "PartmanUndoPartitionSchemaBase",
+      "PartmanAnalyzeHealthSchemaBase",
+      "PartmanCheckDefaultSchemaBase",
+      // Dump/backup, polymorphic reindex, or helper schemas with alternate qualification
+      "AuditListBackupsSchemaBase",
+      "ReindexSchemaBase",
+      "SchemaDiffSchemaBase",
+    ]);
+
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "__tests__") continue;
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+          continue;
+        }
+        if (!entry.name.endsWith(".ts")) continue;
+        const sf = ts.createSourceFile(
+          fullPath,
+          readFileSync(fullPath, "utf-8"),
+          ts.ScriptTarget.Latest,
+          true,
+        );
+        const rel = relative(process.cwd(), fullPath).replace(/\\/g, "/");
+        for (const stmt of sf.statements) {
+          if (!ts.isVariableStatement(stmt)) continue;
+          for (const decl of stmt.declarationList.declarations) {
+            if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
+            const name = decl.name.text;
+            const init = decl.initializer;
+            if (!init || !ts.isCallExpression(init)) continue;
+            if (init.expression.getText(sf) !== "z.object") continue;
+            const arg0 = init.arguments[0];
+            if (!arg0 || !ts.isObjectLiteralExpression(arg0)) continue;
+            let hasTableKey = false;
+            let hasSchemaKey = false;
+            for (const prop of arg0.properties) {
+              if (!ts.isPropertyAssignment(prop)) continue;
+              const propName = prop.name.getText(sf).replace(/['"]/g, "");
+              if (propName === "table" || propName === "tableName") hasTableKey = true;
+              if (propName === "schema") hasSchemaKey = true;
+              if (
+                rel.endsWith("stats/window.ts") &&
+                !prop.initializer.getText(sf).includes(".optional()")
+              ) {
+                windowRequiredViolations.push(`${rel} :: ${name}.${propName}`);
+              }
+            }
+            if (hasTableKey && !hasSchemaKey && !exemptedNoSchema.has(name)) {
+              missingSchemaViolations.push(`${rel} :: ${name}`);
+            }
+          }
+        }
+      }
+    };
+
+    walk(schemasRoot);
+    expect(windowRequiredViolations).toEqual([]);
+    expect(missingSchemaViolations).toEqual([]);
+  });
 });

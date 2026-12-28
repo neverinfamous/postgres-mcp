@@ -40,7 +40,7 @@ const strictPosInt = (name: string, max: number): z.ZodType<number | undefined> 
 export const StatsRowNumberSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  orderBy: z.string().describe("Column(s) to order by"),
+  orderBy: z.string().optional().describe("Column(s) to order by"),
   partitionBy: z.string().optional().describe("Column(s) to partition by"),
   selectColumns: z
     .array(z.string())
@@ -58,7 +58,7 @@ export const StatsRowNumberSchemaBase = z.object({
 export const StatsRankSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  orderBy: z.string().describe("Column(s) to order by (determines rank)"),
+  orderBy: z.string().optional().describe("Column(s) to order by (determines rank)"),
   partitionBy: z.string().optional().describe("Column(s) to partition by"),
   selectColumns: z
     .array(z.string())
@@ -82,9 +82,10 @@ export const StatsLagLeadSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Column to get lag/lead value from"),
   col: z.string().optional().describe("Alias for column"),
-  orderBy: z.string().describe("Column(s) to order by"),
+  orderBy: z.string().optional().describe("Column(s) to order by"),
   direction: z
     .string()
+    .optional()
     .describe("LAG (previous row) or LEAD (next row): 'lag' or 'lead'"),
   offset: z
     .unknown()
@@ -113,7 +114,7 @@ export const StatsRunningTotalSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Numeric column to sum"),
   col: z.string().optional().describe("Alias for column"),
-  orderBy: z.string().describe("Column(s) to order by"),
+  orderBy: z.string().optional().describe("Column(s) to order by"),
   partitionBy: z
     .string()
     .optional()
@@ -136,7 +137,7 @@ export const StatsMovingAvgSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Numeric column to average"),
   col: z.string().optional().describe("Alias for column"),
-  orderBy: z.string().describe("Column(s) to order by"),
+  orderBy: z.string().optional().describe("Column(s) to order by"),
   windowSize: z
     .unknown()
     .optional()
@@ -158,7 +159,7 @@ export const StatsMovingAvgSchemaBase = z.object({
 export const StatsNtileSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  orderBy: z.string().describe("Column(s) to order by"),
+  orderBy: z.string().optional().describe("Column(s) to order by"),
   buckets: z
     .unknown()
     .optional()
@@ -180,13 +181,18 @@ export const StatsNtileSchemaBase = z.object({
 
 export const StatsRowNumberSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsRowNumberSchemaBase.extend({ table: z.string().describe("Table name"), limit: StrictWindowLimitSchema }),
+  StatsRowNumberSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    orderBy: z.string().describe("Column(s) to order by"),
+    limit: StrictWindowLimitSchema,
+  }),
 );
 
 export const StatsRankSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsRankSchemaBase.extend({
     table: z.string().describe("Table name"),
+    orderBy: z.string().describe("Column(s) to order by (determines rank)"),
     method: z
       .enum(["rank", "dense_rank", "percent_rank"])
       .optional()
@@ -200,6 +206,7 @@ export const StatsLagLeadSchema = z.preprocess(
   StatsLagLeadSchemaBase.extend({
     table: z.string().describe("Table name"),
     column: z.string().describe("Column to get lag/lead value from"),
+    orderBy: z.string().describe("Column(s) to order by"),
     direction: z
       .enum(["lag", "lead"])
       .describe("LAG (previous row) or LEAD (next row)"),
@@ -213,6 +220,7 @@ export const StatsRunningTotalSchema = z.preprocess(
   StatsRunningTotalSchemaBase.extend({
     table: z.string().describe("Table name"),
     column: z.string().describe("Numeric column to sum"),
+    orderBy: z.string().describe("Column(s) to order by"),
     limit: StrictWindowLimitSchema,
   }),
 );
@@ -222,6 +230,7 @@ export const StatsMovingAvgSchema = z.preprocess(
   StatsMovingAvgSchemaBase.extend({
     table: z.string().describe("Table name"),
     column: z.string().describe("Numeric column to average"),
+    orderBy: z.string().describe("Column(s) to order by"),
     windowSize: strictPosInt("windowSize", 10000),
     limit: StrictWindowLimitSchema,
   }),
@@ -231,6 +240,7 @@ export const StatsNtileSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsNtileSchemaBase.extend({
     table: z.string().describe("Table name"),
+    orderBy: z.string().describe("Column(s) to order by"),
     buckets: strictPosInt("buckets", 10000),
     limit: StrictWindowLimitSchema,
   }),

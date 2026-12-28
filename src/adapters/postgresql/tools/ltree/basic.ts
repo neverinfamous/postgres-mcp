@@ -170,7 +170,7 @@ async function handleLtreeQuery(
     );
   }
 
-  const schemaName = schema ?? "public";
+  const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
   const queryMode = mode ?? "descendants";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);

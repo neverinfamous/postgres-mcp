@@ -142,8 +142,8 @@ async function handleListTriggers(
   try {
     const parsed = ListTriggersSchema.parse(params ?? {});
     const inputSchema =
-      parsed.schema !== undefined && parsed.schema !== ""
-        ? parsed.schema
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema.trim()
         : undefined;
     const { schema: schemaName, table: tableName } = splitSchemaTable(
       parsed.table,
@@ -152,8 +152,8 @@ async function handleListTriggers(
     const resolvedSchema = schemaName ?? "public";
 
     const effectiveSchema =
-      schemaName !== undefined && schemaName !== ""
-        ? schemaName
+      schemaName !== undefined && schemaName.trim() !== ""
+        ? schemaName.trim()
         : tableName !== undefined && tableName !== ""
           ? resolvedSchema
           : undefined;

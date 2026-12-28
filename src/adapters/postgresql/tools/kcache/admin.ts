@@ -292,7 +292,7 @@ function parseResourceAnalysisInput(params: unknown): {
     effectiveLimit: Math.min(parsed.limit ?? 5, 100),
     previewLen:
       parsed.queryPreviewLength === 0
-        ? 10000
+        ? 8192
         : Math.min(parsed.queryPreviewLength ?? 100, 500),
   };
 }

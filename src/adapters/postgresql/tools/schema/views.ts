@@ -49,14 +49,15 @@ async function handleListViews(
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
     const parsed = ListViewsSchema.parse(params ?? {});
+    const normalizedSchema = normalizeOptionalSchema(parsed.schema);
     const queryParams: unknown[] = [];
 
     const conditions: string[] = [
       `c.relkind ${parsed.includeMaterialized !== false ? "IN ('v', 'm')" : "= 'v'"}`,
       "n.nspname NOT IN ('pg_catalog', 'information_schema')",
     ];
-    if (typeof parsed.schema === "string" && parsed.schema !== "") {
-      queryParams.push(parsed.schema);
+    if (normalizedSchema !== undefined) {
+      queryParams.push(normalizedSchema);
       conditions.push(`n.nspname = $${String(queryParams.length)}`);
     }
     if (Array.isArray(parsed.exclude) && parsed.exclude.length > 0) {
@@ -77,12 +78,8 @@ async function handleListViews(
       FROM page ORDER BY schema, name`;
     const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
     const rawViews = result.rows ?? [];
-    if (
-      rawViews.length === 0 &&
-      typeof parsed.schema === "string" &&
-      parsed.schema !== ""
-    ) {
-      await assertSchemaExists(adapter, parsed.schema);
+    if (rawViews.length === 0 && normalizedSchema !== undefined) {
+      await assertSchemaExists(adapter, normalizedSchema);
     }
     const rawTotal = rawViews[0]?.["total_count"];
     const rawHasMatViews = rawViews[0]?.["has_mat_views"];

@@ -197,7 +197,7 @@ async function handleStatsHypothesis(
       table, column, testType, hypothesizedMean, populationStdDev,
       schema, where, params: queryParams, groupBy, limit,
     } = StatsHypothesisSchema.parse(params);
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 

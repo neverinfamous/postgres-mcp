@@ -201,7 +201,11 @@ async function handleCitextAnalyzeCandidates(
   const record = isRecord(parsed) ? parsed : {};
   const patternsRaw = record["patterns"];
   const patterns = Array.isArray(patternsRaw) ? asStringArray(patternsRaw) : undefined;
-  const schema = asOptionalString(record["schema"]);
+  const rawSchema = asOptionalString(record["schema"]);
+  const schema =
+    rawSchema !== undefined && rawSchema.trim() !== ""
+      ? rawSchema.trim()
+      : undefined;
   const table = asOptionalString(record["table"]);
   const excludeSystemSchemas = asOptionalBoolean(record["excludeSystemSchemas"]) ?? true;
   const effectiveLimit = validateCandidateLimit(record["limit"]);
@@ -354,7 +358,11 @@ async function handleCitextSchemaAdvisor(
   const parsed: unknown = CitextSchemaAdvisorSchema.parse(params);
   const record = isRecord(parsed) ? parsed : {};
   const table = asString(record["table"]);
-  const schemaName = asOptionalString(record["schema"]) ?? "public";
+  const rawSchema = asOptionalString(record["schema"]);
+  const schemaName =
+    rawSchema !== undefined && rawSchema.trim() !== ""
+      ? rawSchema.trim()
+      : "public";
   const compact = record["compact"] === true;
 
   await assertTargetExists(adapter, schemaName, table);

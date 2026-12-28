@@ -46,9 +46,9 @@ export const KcacheLimitSchema = z.preprocess(
     .optional(),
 );
 
-/** [INVARIANT]: Fetch +256 chars headroom (capped at 8193) so redaction markers fit before post-redaction slicing to previewLen. */
+/** [INVARIANT]: Fetch +256 chars headroom (capped at 8448 = 8192 + 256) so redaction markers fit before post-redaction slicing to previewLen. */
 export function resolveKcacheSqlPreviewLength(previewLen: number): number {
-  return Math.min(previewLen + 256, 8193);
+  return Math.min(previewLen + 256, 8448);
 }
 
 export async function getKcacheColumnNames(

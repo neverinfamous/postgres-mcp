@@ -329,9 +329,12 @@ async function handleHybridSearch(
 
     const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
       parsed.table,
-      undefined,
+      parsed.schema,
     );
-    const schemaName = resolvedSchema ?? "public";
+    const schemaName =
+      resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+        ? resolvedSchema.trim()
+        : "public";
     const tableName = sanitizeTableName(resolvedTable, schemaName);
 
     const allColsResult = await adapter.executeQuery(

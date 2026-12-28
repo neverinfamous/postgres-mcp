@@ -276,16 +276,21 @@ async function handleObjectDetails(
     );
   }
   const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
+  const detectChecks: readonly { type: string; sql: string }[] = [
+    { type: "table", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'r')" },
+    { type: "partitioned_table", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'p')" },
+    { type: "view", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'v')" },
+    { type: "materialized_view", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'm')" },
+    { type: "index", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'i')" },
+    { type: "sequence", sql: "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'S')" },
+    { type: "function", sql: "EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = $1 AND n.nspname = $2)" },
+  ];
+  // [INVARIANT]: When caller passes explicit `type`, check that catalog first so same-named table + function resolve accurately.
+  const orderedChecks = type
+    ? [...detectChecks.filter((c) => c.type === type), ...detectChecks.filter((c) => c.type !== type)]
+    : detectChecks;
   const detectResult = await adapter.executeQuery(
-    `SELECT CASE
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'r') THEN 'table'
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'p') THEN 'partitioned_table'
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'v') THEN 'view'
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'm') THEN 'materialized_view'
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'i') THEN 'index'
-        WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'S') THEN 'sequence'
-        WHEN EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = $1 AND n.nspname = $2) THEN 'function'
-     END as object_type`,
+    `SELECT CASE\n${orderedChecks.map((c) => `        WHEN ${c.sql} THEN '${c.type}'`).join("\n")}\n     END as object_type`,
     [name, schemaName],
   );
   const rawType = detectResult.rows?.[0]?.["object_type"];

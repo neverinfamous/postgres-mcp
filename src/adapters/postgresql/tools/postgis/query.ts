@@ -1,8 +1,8 @@
 /**
  * PostgreSQL PostGIS Extension Tools - Spatial Queries
  *
- * Read-only spatial query tools: point-in-polygon, distance, buffer, intersection, bounding-box.
- * 5 tools total.
+ * Read-only spatial query tools: point-in-polygon, distance, buffer (plus intersection and bounding-box re-exported from `./query-bounds.ts`).
+ * 3 local tools + 2 re-exports.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -50,7 +50,7 @@ async function handlePointInPolygon(
     const { table, column, point, limit, schema } = PointInPolygonSchema.parse(
       params ?? {},
     );
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     const tableName = sanitizeTableName(table, schemaName);
     const columnName = sanitizeIdentifier(column);
 
@@ -207,7 +207,7 @@ async function handleDistance(
   try {
     const { table, column, point, limit, maxDistance, schema } =
       GeometryDistanceSchema.parse(params);
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     const tableName = sanitizeTableName(table, schemaName);
     const limitVal = limit ?? 10;
     if (!Number.isSafeInteger(limitVal) || limitVal <= 0 || limitVal > 1_000) {
@@ -300,7 +300,7 @@ async function handleBuffer(
       parsed.where !== undefined
         ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
         : "";
-    const schemaName = parsed.schema ?? "public";
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema.trim() : "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
     const rawLimit = parsed.limit ?? 10;

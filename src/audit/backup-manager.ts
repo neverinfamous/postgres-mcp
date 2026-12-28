@@ -17,11 +17,14 @@ import { assertSafeIoPath } from "../utils/security-utils.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import {
   SNAPSHOT_TOOL_ARGS,
+  resolveSnapshotSchema,
+  resolveSnapshotTarget,
+} from "./backup-capture-helpers.js";
+import {
   buildSchemaDropDdl,
   buildTableDdl,
   captureTableData,
   captureVolumeMetadata,
-  resolveSnapshotTarget,
   splitBalancedSchemaTable,
 } from "./backup-capture.js";
 
@@ -96,12 +99,8 @@ export class BackupManager {
       const mapping = SNAPSHOT_TOOL_ARGS[toolName];
       if (!mapping) return undefined;
 
-      const target = resolveSnapshotTarget(toolName, args, mapping.targetKey);
-      const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
-      const schema =
-        typeof rawSchema === "string" && rawSchema.trim().length > 0
-          ? rawSchema.trim()
-          : "public";
+      const target = resolveSnapshotTarget(toolName, args, mapping.targetKeys);
+      const schema = resolveSnapshotSchema(args, mapping.schemaKeys);
       let filename: string | undefined;
       if (
         toolName === "pg_migration_apply" ||

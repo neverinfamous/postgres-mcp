@@ -2540,7 +2540,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.error).toContain("No vectors found");
     });
 
-    it("should skip vectors where target >= vector length", async () => {
+    it("should reject table mode when all vectors have target >= vector length", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
@@ -2551,7 +2551,9 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         { table: "t", column: "vec", targetDimensions: 5 },
         mockContext,
       )) as Record<string, unknown>;
-      expect(result.rowsProcessed).toBe(0);
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
+      expect(result.error).toContain("less than original");
     });
 
     it("should return error when neither vector nor table provided", async () => {

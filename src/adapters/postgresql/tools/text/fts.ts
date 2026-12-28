@@ -330,7 +330,8 @@ async function handleTextHeadline(
 
     const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), $2) as headline${windowCol}
                         FROM ${tableName}
-                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${plan.limitClause}`;
+                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)
+                        ORDER BY ctid${plan.limitClause}`;
 
     const result = await adapter.executeQuery(sql, [cleanQuery, opts]);
     const finalized = finalizeFtsRows(result.rows ?? [], plan);

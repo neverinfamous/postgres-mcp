@@ -183,6 +183,61 @@ export function createVectorIndexOptimizeTool(
   };
 }
 
+function buildTableDimensionReduceResponse(
+  table: string,
+  column: string,
+  targetDim: number,
+  seed: number,
+  rows: Record<string, unknown>[],
+  truncated: boolean,
+  limitVal: number,
+  shouldSummarize: boolean,
+): Record<string, unknown> {
+  const { reducedRows, originalDim } = buildReducedTableRows(
+    rows,
+    targetDim,
+    seed,
+    shouldSummarize,
+  );
+  if (reducedRows.length === 0 && originalDim > 0 && targetDim >= originalDim) {
+    return {
+      success: false,
+      error: "Target dimensions must be less than original",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      originalDimensions: originalDim,
+      targetDimensions: targetDim,
+      suggestion: `Specify targetDimensions less than ${String(originalDim)}`,
+    };
+  }
+  const fencedRows = fenceReducedRowIds(reducedRows);
+  return {
+    success: true,
+    mode: "table",
+    table,
+    column,
+    originalDimensions: originalDim,
+    targetDimensions: targetDim,
+    rowsProcessed: fencedRows.length,
+    rows: fencedRows,
+    ...(truncated
+      ? {
+          truncated: true,
+          truncationNotice: `Results truncated at limit=${String(limitVal)}; additional rows exist.`,
+        }
+      : {}),
+    method: "random_projection",
+    note: "For PCA or UMAP, use external libraries",
+    ...(shouldSummarize
+      ? {
+          summarized: true,
+          hint: "Vectors summarized to preview format. Use summarize: false for full vectors.",
+        }
+      : {}),
+  };
+}
+
 async function handleTableDimensionReduce(
   adapter: PostgresAdapter,
   table: string,
@@ -242,28 +297,16 @@ async function handleTableDimensionReduce(
     };
   }
 
-  const shouldSummarize = summarize ?? true;
-  const { reducedRows, originalDim } = buildReducedTableRows(rows, targetDim, seed, shouldSummarize);
-  const fencedRows = fenceReducedRowIds(reducedRows);
-  return {
-    success: true,
-    mode: "table",
+  return buildTableDimensionReduceResponse(
     table,
     column,
-    originalDimensions: originalDim,
-    targetDimensions: targetDim,
-    rowsProcessed: fencedRows.length,
-    rows: fencedRows,
-    ...(truncated ? { truncated: true, truncationNotice: `Results truncated at limit=${String(limitVal)}; additional rows exist.` } : {}),
-    method: "random_projection",
-    note: "For PCA or UMAP, use external libraries",
-    ...(shouldSummarize
-      ? {
-          summarized: true,
-          hint: "Vectors summarized to preview format. Use summarize: false for full vectors.",
-        }
-      : {}),
-  };
+    targetDim,
+    seed,
+    rows,
+    truncated,
+    limitVal,
+    summarize ?? true,
+  );
 }
 
 async function handleVectorDimensionReduce(

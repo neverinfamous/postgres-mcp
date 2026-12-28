@@ -381,7 +381,7 @@ async function handleCreatePartition(
     const partitionSchemaName = resolvedName.includes(".")
       ? parsedPartition.schema
       : schema !== undefined && schema.trim() !== ""
-        ? schema
+        ? schema.trim()
         : parsedParent.schema;
     const partitionName = sanitizeTableName(
       partitionTableName,

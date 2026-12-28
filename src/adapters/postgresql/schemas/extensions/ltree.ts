@@ -55,9 +55,12 @@ export const LtreeCreateExtensionSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-export const LtreeCreateExtensionSchema = z.object({
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
+export const LtreeCreateExtensionSchema = z.preprocess(
+  normalizeOptionalParams,
+  z.object({
+    schema: z.string().optional().describe("Schema name (default: public)"),
+  }),
+);
 
 /**
  * Base schema for MCP visibility.

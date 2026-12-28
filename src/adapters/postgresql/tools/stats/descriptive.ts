@@ -130,12 +130,12 @@ async function handleStatsDescriptive(
       groupBy,
       limit,
     } = StatsDescriptiveSchema.parse(params);
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     // [INVARIANT]: validateNumericColumn is the sole validateIdentifier guard for schema/table/column before quoted SQL interpolation in descriptive/percentiles.
-    await validateNumericColumn(adapter, table, column, schema ?? "public");
+    await validateNumericColumn(adapter, table, column, schemaName);
 
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);
@@ -291,7 +291,7 @@ async function handleStatsPercentiles(
       limit,
       _percentileScaleWarning,
     } = StatsPercentilesSchema.parse(params);
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
     await validateNumericColumn(adapter, table, column, schemaName);
 
     const pctiles = percentiles ?? [0.25, 0.5, 0.75];

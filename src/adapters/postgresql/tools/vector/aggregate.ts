@@ -102,11 +102,13 @@ async function runGroupedVectorAggregate(
       recoverable: false,
     };
   }
+  const havingClause =
+    excludeNullGroups === true ? ` HAVING avg(${columnName}) IS NOT NULL` : "";
   const limitClause =
     limit !== undefined ? ` LIMIT ${String(limit)}` : " LIMIT 100";
   const sql = `SELECT ${groupByCol} as group_key, avg(${columnName})::text as average_vector, count(*):: integer as count
     FROM ${tableName}${whereClause}
-    GROUP BY ${groupByCol}
+    GROUP BY ${groupByCol}${havingClause}
     ORDER BY ${groupByCol}${limitClause}`;
 
   const result = await executeReadOnlyQuery(adapter, sql);

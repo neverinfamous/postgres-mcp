@@ -31,6 +31,7 @@ const TABLE_ARG_KEYS = [
   "partition",
   "partitionTable",
   "partitionName",
+  "targetTable",
   "collection",
 ] as const;
 
@@ -360,6 +361,12 @@ function collectNamedRelationTargets(
   }
   for (const key of TABLE_ARG_KEYS) {
     const val = args[key];
+    if (typeof val === "string" && val.trim() !== "" && !collectRelationArg(val)) {
+      return false;
+    }
+  }
+  if (toolName === "pg_partman_undo_partition") {
+    const val = args["target"];
     if (typeof val === "string" && val.trim() !== "" && !collectRelationArg(val)) {
       return false;
     }
