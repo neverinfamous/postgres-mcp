@@ -90,6 +90,7 @@ describe("code-quality audit remediation (Dec 26)", () => {
 
     const conflict = (await tool.handler(
       {
+        schema: "public",
         parent: "public.events",
         name: "other.events_2026",
         forValues: "FROM ('2026-01-01') TO ('2026-02-01')",
@@ -97,7 +98,29 @@ describe("code-quality audit remediation (Dec 26)", () => {
       mockCtx,
     )) as Record<string, unknown>;
     expect(conflict["success"]).toBe(false);
-    expect(String(conflict["error"])).toMatch(/schema/i);
+    expect(String(conflict["error"])).toMatch(/Conflicting schema/i);
+
+    const multiDot = (await tool.handler(
+      {
+        parent: "public.events",
+        name: "a.b.events_2026",
+        forValues: "FROM ('2026-01-01') TO ('2026-02-01')",
+      },
+      mockCtx,
+    )) as Record<string, unknown>;
+    expect(multiDot["success"]).toBe(false);
+    expect(String(multiDot["error"])).toMatch(/Invalid table identifier/i);
+
+    const crossSchema = (await tool.handler(
+      {
+        parent: "public.events",
+        name: "other.events_2026",
+        forValues: "FROM ('2026-01-01') TO ('2026-02-01')",
+      },
+      mockCtx,
+    )) as Record<string, unknown>;
+    expect(crossSchema["success"]).toBe(true);
+    expect(crossSchema["partition"]).toBe("other.events_2026");
   });
 
   it("falls back to default timeout when CodeModeSandbox.execute receives NaN", async () => {
