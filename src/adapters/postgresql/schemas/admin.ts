@@ -85,16 +85,14 @@ export const VacuumSchema = z
   );
 
 // Output schema for MCP 2025-11-25 structuredContent
-export const VacuumOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the vacuum operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    error: z.string().optional().describe("Error message if operation failed"),
-    table: z.string().optional().describe("Table that was vacuumed"),
-    schema: z.string().optional().describe("Schema of the table"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const VacuumOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the vacuum operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  error: z.string().optional().describe("Error message if operation failed"),
+  table: z.string().optional().describe("Table that was vacuumed"),
+  schema: z.string().optional().describe("Schema of the table"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
 export const AnalyzeSchemaBase = z.object({
   table: z.string().optional().describe("Table name (all tables if omitted)"),
@@ -401,72 +399,62 @@ export const ClusterSchema = z
   );
 
 
-export const AnalyzeOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the analyze operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    error: z.string().optional().describe("Error message if operation failed"),
-    table: z.string().optional().describe("Table that was analyzed"),
-    schema: z.string().optional().describe("Schema of the table"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const AnalyzeOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the analyze operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  error: z.string().optional().describe("Error message if operation failed"),
+  table: z.string().optional().describe("Table that was analyzed"),
+  schema: z.string().optional().describe("Schema of the table"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
-export const ReindexOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the reindex operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    error: z.string().optional().describe("Error message if operation failed"),
-    target: z
-      .string()
-      .optional()
-      .describe("What was reindexed (table/index/schema/database/system)"),
-    name: z.string().optional().describe("Name of the reindexed object"),
-    concurrently: z
-      .boolean()
-      .optional()
-      .describe("Whether concurrent reindex was used"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ReindexOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the reindex operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  error: z.string().optional().describe("Error message if operation failed"),
+  target: z
+    .string()
+    .optional()
+    .describe("What was reindexed (table/index/schema/database/system)"),
+  name: z.string().optional().describe("Name of the reindexed object"),
+  concurrently: z
+    .boolean()
+    .optional()
+    .describe("Whether concurrent reindex was used"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
-export const ClusterOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the cluster operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    error: z.string().optional().describe("Error message if operation failed"),
-    table: z.string().optional().describe("Table that was clustered"),
-    index: z.string().optional().describe("Index used for clustering"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ClusterOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the cluster operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  error: z.string().optional().describe("Error message if operation failed"),
+  table: z.string().optional().describe("Table that was clustered"),
+  index: z.string().optional().describe("Index used for clustering"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
-export const BackendOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    pid: z.number().optional().describe("Process ID that was affected"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const BackendOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  pid: z.number().optional().describe("Process ID that was affected"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
 // Output schema for configuration operations (reload_conf, set_config, reset_stats)
-export const ConfigOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    message: z.string().optional().describe("Human-readable result message"),
-    error: z.string().optional().describe("Error message if operation failed"),
-    parameter: z
-      .string()
-      .optional()
-      .describe("Configuration parameter name (set_config)"),
-    value: z
-      .string()
-      .optional()
-      .describe("Configuration parameter value (set_config)"),
-    hint: z.string().optional().describe("Additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ConfigOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  message: z.string().optional().describe("Human-readable result message"),
+  error: z.string().optional().describe("Error message if operation failed"),
+  parameter: z
+    .string()
+    .optional()
+    .describe("Configuration parameter name (set_config)"),
+  value: z
+    .string()
+    .optional()
+    .describe("Configuration parameter value (set_config)"),
+  hint: z.string().optional().describe("Additional information"),
+});
 
 export {
   AppendInsightSchemaBase,

@@ -146,34 +146,32 @@ export const ExecuteCodeSchema = z
     error: "code is required",
   });
 
-export const ExecuteCodeOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the code executed successfully"),
-    result: z
-      .unknown()
-      .optional()
-      .describe("Return value from the executed code"),
-    error: z.string().optional().describe("Error message if execution failed"),
-    metrics: z
-      .object({
-        wallTimeMs: z
-          .number()
-          .describe("Wall clock execution time in milliseconds"),
-        cpuTimeMs: z.number().describe("CPU time used in milliseconds"),
-        memoryUsedMb: z.number().describe("Memory used in megabytes"),
-        tokenEstimate: z
-          .number()
-          .optional()
-          .describe("Estimated token count of the result (~3 bytes per token)"),
-      })
-      .optional()
-      .describe("Execution performance metrics"),
-    hint: z
-      .string()
-      .optional()
-      .describe("Helpful tip or additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ExecuteCodeOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the code executed successfully"),
+  result: z
+    .unknown()
+    .optional()
+    .describe("Return value from the executed code"),
+  error: z.string().optional().describe("Error message if execution failed"),
+  metrics: z
+    .object({
+      wallTimeMs: z
+        .number()
+        .describe("Wall clock execution time in milliseconds"),
+      cpuTimeMs: z.number().describe("CPU time used in milliseconds"),
+      memoryUsedMb: z.number().describe("Memory used in megabytes"),
+      tokenEstimate: z
+        .number()
+        .optional()
+        .describe("Estimated token count of the result (~3 bytes per token)"),
+    })
+    .optional()
+    .describe("Execution performance metrics"),
+  hint: z
+    .string()
+    .optional()
+    .describe("Helpful tip or additional information"),
+});
 
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;

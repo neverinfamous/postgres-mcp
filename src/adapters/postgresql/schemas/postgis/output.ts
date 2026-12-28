@@ -28,20 +28,17 @@ export const PostgisCreateExtensionOutputSchema = z
 /**
  * Output schema for pg_geometry_column
  */
-export const GeometryColumnOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether operation succeeded"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    srid: z.number().optional().describe("Spatial Reference ID"),
-    type: z.string().optional().describe("Geometry type"),
-    schema: z.string().optional().describe("Schema name"),
-    alreadyExists: z.boolean().optional().describe("Column already existed"),
-    error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Geometry column addition result");
+export const GeometryColumnOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether operation succeeded"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  srid: z.number().optional().describe("Spatial Reference ID"),
+  type: z.string().optional().describe("Geometry type"),
+  schema: z.string().optional().describe("Schema name"),
+  alreadyExists: z.boolean().optional().describe("Column already existed"),
+  error: z.string().optional().describe("Error message"),
+  suggestion: z.string().optional().describe("Helpful suggestion"),
+}).describe("Geometry column addition result");
 
 /**
  * Output schema for pg_point_in_polygon
@@ -148,20 +145,17 @@ export const BoundingBoxOutputSchema = z
 /**
  * Output schema for pg_spatial_index
  */
-export const SpatialIndexOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether index creation succeeded"),
-    index: z.string().optional().describe("Index name"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    schema: z.string().optional().describe("Schema name"),
-    alreadyExists: z.boolean().optional().describe("Index already existed"),
-    note: z.string().optional().describe("Additional note"),
-    error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Spatial index creation result");
+export const SpatialIndexOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether index creation succeeded"),
+  index: z.string().optional().describe("Index name"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  schema: z.string().optional().describe("Schema name"),
+  alreadyExists: z.boolean().optional().describe("Index already existed"),
+  note: z.string().optional().describe("Additional note"),
+  error: z.string().optional().describe("Error message"),
+  suggestion: z.string().optional().describe("Helpful suggestion"),
+}).describe("Spatial index creation result");
 
 /**
  * Output schema for pg_geocode

@@ -46,22 +46,20 @@ export const ServerConfigSchema = z
   })
   .strict();
 
-export const ServerConfigOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the configuration operation succeeded"),
-    config: z
-      .object({
-        logLevel: z.string().describe("Active runtime server log level"),
-      })
-      .optional()
-      .describe('Current runtime configuration when action is "get"'),
-    message: z
-      .string()
-      .optional()
-      .describe('Status message when action is "set"'),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ServerConfigOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the configuration operation succeeded"),
+  config: z
+    .object({
+      logLevel: z.string().describe("Active runtime server log level"),
+    })
+    .optional()
+    .describe('Current runtime configuration when action is "get"'),
+  message: z
+    .string()
+    .optional()
+    .describe('Status message when action is "set"'),
+  error: z.string().optional().describe("Error message if operation failed"),
+});
 
 // ============== pg_audit_search ==============
 
@@ -125,27 +123,25 @@ export const AuditSearchSchema = z
   })
   .strict();
 
-export const AuditSearchOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the audit search succeeded"),
-    entries: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Matching structured audit trail entries (newest first)"),
-    count: z
-      .number()
-      .int()
-      .optional()
-      .describe("Number of entries returned in this page"),
-    totalCount: z
-      .number()
-      .int()
-      .optional()
-      .describe("Total matching entries across the audit store"),
-    source: z
-      .enum(["sqlite", "jsonl"])
-      .optional()
-      .describe("Backing store queried (SystemDb SQLite sidecar or JSONL log)"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const AuditSearchOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the audit search succeeded"),
+  entries: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe("Matching structured audit trail entries (newest first)"),
+  count: z
+    .number()
+    .int()
+    .optional()
+    .describe("Number of entries returned in this page"),
+  totalCount: z
+    .number()
+    .int()
+    .optional()
+    .describe("Total matching entries across the audit store"),
+  source: z
+    .enum(["sqlite", "jsonl"])
+    .optional()
+    .describe("Backing store queried (SystemDb SQLite sidecar or JSONL log)"),
+  error: z.string().optional().describe("Error message if operation failed"),
+});

@@ -37,18 +37,16 @@ export const TextRowsOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // Output schema for pg_create_fts_index
-export const FtsIndexOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether index creation succeeded"),
-    index: z.string().optional().describe("Index name"),
-    config: z.string().optional().describe("Text search configuration used"),
-    skipped: z
-      .boolean()
-      .optional()
-      .describe("Whether index already existed (IF NOT EXISTS)"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const FtsIndexOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether index creation succeeded"),
+  index: z.string().optional().describe("Index name"),
+  config: z.string().optional().describe("Text search configuration used"),
+  skipped: z
+    .boolean()
+    .optional()
+    .describe("Whether index already existed (IF NOT EXISTS)"),
+  error: z.string().optional().describe("Error message if operation failed"),
+});
 
 // Output schema for pg_text_normalize
 export const TextNormalizeOutputSchema = z

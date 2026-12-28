@@ -62,7 +62,7 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (44 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (45 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (385 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (15 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (30 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement

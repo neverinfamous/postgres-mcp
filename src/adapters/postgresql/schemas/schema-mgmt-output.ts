@@ -20,35 +20,29 @@ export const ListSchemasOutputSchema = z
 /**
  * pg_create_schema output
  */
-export const CreateSchemaOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    schema: z.string().optional().describe("Schema name"),
-    alreadyExists: z
-      .boolean()
-      .optional()
-      .describe("True if schema already existed"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const CreateSchemaOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  schema: z.string().optional().describe("Schema name"),
+  alreadyExists: z
+    .boolean()
+    .optional()
+    .describe("True if schema already existed"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_drop_schema output
  */
-export const DropSchemaOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    schema: z.string().optional().describe("Schema name"),
-    existed: z
-      .boolean()
-      .optional()
-      .describe("Whether the schema existed before drop"),
-    note: z.string().optional().describe("Note when schema did not exist"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const DropSchemaOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  schema: z.string().optional().describe("Schema name"),
+  existed: z
+    .boolean()
+    .optional()
+    .describe("Whether the schema existed before drop"),
+  note: z.string().optional().describe("Note when schema did not exist"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_list_sequences output
@@ -78,38 +72,32 @@ export const ListSequencesOutputSchema = z
 /**
  * pg_create_sequence output
  */
-export const CreateSequenceOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    sequence: z.string().optional().describe("Sequence name (schema.name)"),
-    ifNotExists: z
-      .boolean()
-      .optional()
-      .describe("Whether IF NOT EXISTS was used"),
-    alreadyExists: z
-      .boolean()
-      .optional()
-      .describe("True if sequence already existed"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const CreateSequenceOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  sequence: z.string().optional().describe("Sequence name (schema.name)"),
+  ifNotExists: z
+    .boolean()
+    .optional()
+    .describe("Whether IF NOT EXISTS was used"),
+  alreadyExists: z
+    .boolean()
+    .optional()
+    .describe("True if sequence already existed"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_drop_sequence output
  */
-export const DropSequenceOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    sequence: z.string().optional().describe("Sequence name"),
-    existed: z
-      .boolean()
-      .optional()
-      .describe("Whether the sequence existed before drop"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const DropSequenceOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  sequence: z.string().optional().describe("Sequence name"),
+  existed: z
+    .boolean()
+    .optional()
+    .describe("Whether the sequence existed before drop"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_list_views output
@@ -147,42 +135,36 @@ export const ListViewsOutputSchema = z
 /**
  * pg_create_view output
  */
-export const CreateViewOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    view: z.string().optional().describe("View name (schema.name)"),
-    materialized: z
-      .boolean()
-      .optional()
-      .describe("Whether view is materialized"),
-    alreadyExists: z
-      .boolean()
-      .optional()
-      .describe("True if view already existed"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const CreateViewOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  view: z.string().optional().describe("View name (schema.name)"),
+  materialized: z
+    .boolean()
+    .optional()
+    .describe("Whether view is materialized"),
+  alreadyExists: z
+    .boolean()
+    .optional()
+    .describe("True if view already existed"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_drop_view output
  */
-export const DropViewOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    view: z.string().optional().describe("View name"),
-    materialized: z
-      .boolean()
-      .optional()
-      .describe("Whether view was materialized"),
-    existed: z
-      .boolean()
-      .optional()
-      .describe("Whether the view existed before drop"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .loose();
+export const DropViewOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  view: z.string().optional().describe("View name"),
+  materialized: z
+    .boolean()
+    .optional()
+    .describe("Whether view was materialized"),
+  existed: z
+    .boolean()
+    .optional()
+    .describe("Whether the view existed before drop"),
+  error: z.string().optional().describe("Error message if operation failed"),
+}).loose();
 
 /**
  * pg_list_functions output

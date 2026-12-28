@@ -106,6 +106,12 @@ export default tseslint.config(
           message:
             "Avoid synchronous fs/subprocess calls inside async functions; use fs.promises or async execFile.",
         },
+        {
+          selector:
+            "CallExpression[callee.property.name='extend'][arguments.0.object.name='ErrorResponseFields'][arguments.0.property.name='shape'] > MemberExpression.callee > CallExpression.object[callee.object.name='z'][callee.property.name='object'] > ObjectExpression.arguments > Property[key.name='success']:not(:has(Identifier[name='optional']))",
+          message:
+            "Do not chain .extend(ErrorResponseFields.shape) after z.object({ success: z.boolean() }); it overwrites required `success` to optional. Use ErrorResponseFields.extend({ ... }) instead.",
+        },
       ],
       "no-restricted-imports": [
         "error",

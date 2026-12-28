@@ -54,20 +54,18 @@ export const EnableVersioningSchema = z
     error: "table (or tableName/name alias) is required",
   });
 
-export const EnableVersioningOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether versioning setup succeeded"),
-    table: z.string().optional().describe("Schema-qualified table name"),
-    column: z.string().optional().describe("Version column name"),
-    triggerName: z.string().optional().describe("Created BEFORE UPDATE trigger"),
-    functionName: z.string().optional().describe("Created trigger function"),
-    alreadyEnabled: z
-      .boolean()
-      .optional()
-      .describe("Whether column already existed prior to enabling"),
-    error: z.string().optional(),
-  })
-  .extend(ErrorResponseFields.shape);
+export const EnableVersioningOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether versioning setup succeeded"),
+  table: z.string().optional().describe("Schema-qualified table name"),
+  column: z.string().optional().describe("Version column name"),
+  triggerName: z.string().optional().describe("Created BEFORE UPDATE trigger"),
+  functionName: z.string().optional().describe("Created trigger function"),
+  alreadyEnabled: z
+    .boolean()
+    .optional()
+    .describe("Whether column already existed prior to enabling"),
+  error: z.string().optional(),
+});
 
 
 export const DisableVersioningSchemaBase = z.object({
@@ -105,19 +103,17 @@ export const DisableVersioningSchema = z
     error: "table (or tableName/name alias) is required",
   });
 
-export const DisableVersioningOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether versioning teardown succeeded"),
-    table: z.string().optional().describe("Schema-qualified table name"),
-    triggerDropped: z.string().optional().describe("Dropped trigger name"),
-    functionDropped: z.string().optional().describe("Dropped function name"),
-    columnDropped: z
-      .boolean()
-      .optional()
-      .describe("Whether the version column was dropped"),
-    error: z.string().optional(),
-  })
-  .extend(ErrorResponseFields.shape);
+export const DisableVersioningOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether versioning teardown succeeded"),
+  table: z.string().optional().describe("Schema-qualified table name"),
+  triggerDropped: z.string().optional().describe("Dropped trigger name"),
+  functionDropped: z.string().optional().describe("Dropped function name"),
+  columnDropped: z
+    .boolean()
+    .optional()
+    .describe("Whether the version column was dropped"),
+  error: z.string().optional(),
+});
 
 
 export const CheckVersionSchemaBase = z.object({
@@ -163,16 +159,14 @@ export const CheckVersionSchema = z
     error: "filter must contain at least one column equality predicate",
   });
 
-export const CheckVersionOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether row version lookup succeeded"),
-    table: z.string().optional(),
-    column: z.string().optional(),
-    version: z.number().optional().describe("Current integer row version"),
-    row: z.record(z.string(), z.unknown()).optional(),
-    error: z.string().optional(),
-  })
-  .extend(ErrorResponseFields.shape);
+export const CheckVersionOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether row version lookup succeeded"),
+  table: z.string().optional(),
+  column: z.string().optional(),
+  version: z.number().optional().describe("Current integer row version"),
+  row: z.record(z.string(), z.unknown()).optional(),
+  error: z.string().optional(),
+});
 
 
 export const ConditionalUpdateSchemaBase = z.object({
@@ -246,23 +240,21 @@ export const ConditionalUpdateSchema = z
     },
   );
 
-export const ConditionalUpdateOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether conditional update succeeded"),
-    updated: z.boolean().optional().describe("Whether the row was updated"),
-    newVersion: z
-      .number()
-      .optional()
-      .describe("Incremented version after successful update"),
-    expectedVersion: z
-      .number()
-      .optional()
-      .describe("Expected version supplied by caller (populated on conflict)"),
-    currentVersion: z
-      .number()
-      .optional()
-      .describe("Actual version stored in row (populated on conflict)"),
-    row: z.record(z.string(), z.unknown()).optional(),
-    error: z.string().optional(),
-  })
-  .extend(ErrorResponseFields.shape);
+export const ConditionalUpdateOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether conditional update succeeded"),
+  updated: z.boolean().optional().describe("Whether the row was updated"),
+  newVersion: z
+    .number()
+    .optional()
+    .describe("Incremented version after successful update"),
+  expectedVersion: z
+    .number()
+    .optional()
+    .describe("Expected version supplied by caller (populated on conflict)"),
+  currentVersion: z
+    .number()
+    .optional()
+    .describe("Actual version stored in row (populated on conflict)"),
+  row: z.record(z.string(), z.unknown()).optional(),
+  error: z.string().optional(),
+});

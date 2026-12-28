@@ -34,50 +34,44 @@ export const VectorCreateExtensionOutputSchema = z
 /**
  * Output schema for pg_vector_add_column
  */
-export const VectorAddColumnOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether operation succeeded"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    dimensions: z.number().optional().describe("Vector dimensions"),
-    ifNotExists: z.boolean().optional().describe("If NOT EXISTS was used"),
-    alreadyExists: z.boolean().optional().describe("Column already existed"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message"),
-    requiredParams: z
-      .array(z.string())
-      .optional()
-      .describe("Required parameters"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Vector column addition result");
+export const VectorAddColumnOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether operation succeeded"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  dimensions: z.number().optional().describe("Vector dimensions"),
+  ifNotExists: z.boolean().optional().describe("If NOT EXISTS was used"),
+  alreadyExists: z.boolean().optional().describe("Column already existed"),
+  message: z.string().optional().describe("Status message"),
+  error: z.string().optional().describe("Error message"),
+  requiredParams: z
+    .array(z.string())
+    .optional()
+    .describe("Required parameters"),
+}).describe("Vector column addition result");
 
 /**
  * Output schema for pg_vector_insert
  */
-export const VectorInsertOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether insert succeeded"),
-    rowsAffected: z.number().optional().describe("Number of rows affected"),
-    mode: z
-      .enum(["insert", "update"])
-      .optional()
-      .describe("Operation mode used"),
-    columnsUpdated: z
-      .number()
-      .optional()
-      .describe("Number of columns updated (update mode)"),
-    error: z.string().optional().describe("Error message"),
-    expectedDimensions: z.number().optional().describe("Expected dimensions"),
-    providedDimensions: z.number().optional().describe("Provided dimensions"),
-    requiredParams: z
-      .array(z.string())
-      .optional()
-      .describe("Required parameters"),
-    example: z.string().optional().describe("Example usage"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Vector insert/update result");
+export const VectorInsertOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether insert succeeded"),
+  rowsAffected: z.number().optional().describe("Number of rows affected"),
+  mode: z
+    .enum(["insert", "update"])
+    .optional()
+    .describe("Operation mode used"),
+  columnsUpdated: z
+    .number()
+    .optional()
+    .describe("Number of columns updated (update mode)"),
+  error: z.string().optional().describe("Error message"),
+  expectedDimensions: z.number().optional().describe("Expected dimensions"),
+  providedDimensions: z.number().optional().describe("Provided dimensions"),
+  requiredParams: z
+    .array(z.string())
+    .optional()
+    .describe("Required parameters"),
+  example: z.string().optional().describe("Example usage"),
+}).describe("Vector insert/update result");
 
 /**
  * Output schema for pg_vector_search
@@ -111,29 +105,26 @@ export const VectorSearchOutputSchema = z
 /**
  * Output schema for pg_vector_create_index
  */
-export const VectorCreateIndexOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether index creation succeeded"),
-    index: z.string().optional().describe("Index name"),
-    type: z.string().optional().describe("Index type (ivfflat/hnsw)"),
-    metric: z.string().optional().describe("Distance metric"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    appliedParams: z
-      .record(z.string(), z.number())
-      .optional()
-      .describe("Applied index parameters"),
-    ifNotExists: z.boolean().optional().describe("If NOT EXISTS was used"),
-    alreadyExists: z.boolean().optional().describe("Index already existed"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message"),
-    requiredParams: z
-      .array(z.string())
-      .optional()
-      .describe("Required parameters"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Vector index creation result");
+export const VectorCreateIndexOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether index creation succeeded"),
+  index: z.string().optional().describe("Index name"),
+  type: z.string().optional().describe("Index type (ivfflat/hnsw)"),
+  metric: z.string().optional().describe("Distance metric"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  appliedParams: z
+    .record(z.string(), z.number())
+    .optional()
+    .describe("Applied index parameters"),
+  ifNotExists: z.boolean().optional().describe("If NOT EXISTS was used"),
+  alreadyExists: z.boolean().optional().describe("Index already existed"),
+  message: z.string().optional().describe("Status message"),
+  error: z.string().optional().describe("Error message"),
+  requiredParams: z
+    .array(z.string())
+    .optional()
+    .describe("Required parameters"),
+}).describe("Vector index creation result");
 
 /**
  * Output schema for pg_vector_distance

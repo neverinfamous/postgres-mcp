@@ -169,19 +169,17 @@ export const TableOperationOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // Output schema for pg_truncate
-export const TruncateOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    table: z.string().optional().describe("Truncated table"),
-    cascade: z.boolean().optional().describe("Whether CASCADE was used"),
-    restartIdentity: z
-      .boolean()
-      .optional()
-      .describe("Whether identity was restarted"),
-    rowCount: z.number().optional().describe("Number of rows truncated"),
-    error: z.string().optional().describe("Error message if operation failed"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TruncateOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  table: z.string().optional().describe("Truncated table"),
+  cascade: z.boolean().optional().describe("Whether CASCADE was used"),
+  restartIdentity: z
+    .boolean()
+    .optional()
+    .describe("Whether identity was restarted"),
+  rowCount: z.number().optional().describe("Number of rows truncated"),
+  error: z.string().optional().describe("Error message if operation failed"),
+});
 
 const IndexInfoSchema = z.object({
   name: z.string().describe("Index name"),
