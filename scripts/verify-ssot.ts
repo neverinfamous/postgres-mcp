@@ -9,10 +9,13 @@
  * Excludes suite `README.md` files from checklist token scanning (stale-count checked only);
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
- * Rejects `pg.<group>.<method>()` Code Mode syntax in `test-tool-groups/`, enforces equal
- * non-zero file counts across all suite directories, and resolves `pg.<group>.<canonical|alias>()`
- * (plus intentional `PgApi` cross-group delegation wrappers) in both `test-tool-groups-codemode/`
- * and `test-advanced/` so shorthand Code Mode calls never trigger false-positive missing-tool counts.
+ * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
+ * `test-tool-groups/`, enforces equal non-zero file counts across all suite directories, validates
+ * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
+ * `pg.<group>.<canonical|alias>()` (plus `pg.<group>.help()`, `HAND_WIRED_GROUP_METHODS` via
+ * `wrappersByGroup`, and intentional `PgApi` cross-group delegation wrappers) in both
+ * `test-tool-groups-codemode/` and `test-advanced/` so shorthand Code Mode calls never trigger
+ * false-positive missing-tool counts.
  */
 
 import * as fs from "node:fs";
@@ -43,6 +46,7 @@ const HYPHEN_RE = /-/g;
 const SNAKE_CAMEL_RE = /_([a-z])/g;
 const PG_TOOL_TOKEN_RE = /\bpg_[a-z0-9_]+\b/g;
 const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
+const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
 
 const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireChecklistBody: boolean }[] = [
@@ -99,17 +103,29 @@ export interface VerifySsotReport {
   docs: Record<string, DocParityReport>;
 }
 
-function collectTokens(text: string): { tools: Set<string>; calls: Set<string> } {
+function collectToolTokens(text: string): Set<string> {
   const tools = new Set<string>();
   PG_TOOL_TOKEN_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = PG_TOOL_TOKEN_RE.exec(text)) !== null) tools.add(m[0]);
+  return tools;
+}
+
+function collectTokens(text: string): { tools: Set<string>; calls: Set<string>; topLevelCalls: Set<string> } {
+  const tools = collectToolTokens(text);
   const calls = new Set<string>();
   PG_CODEMODE_CALL_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
   while ((m = PG_CODEMODE_CALL_RE.exec(text)) !== null) {
     calls.add(`${m[1]}.${m[2]}`);
   }
-  return { tools, calls };
+  const topLevelCalls = new Set<string>();
+  PG_TOP_LEVEL_CALL_RE.lastIndex = 0;
+  while ((m = PG_TOP_LEVEL_CALL_RE.exec(text)) !== null) {
+    const fn = m[1];
+    if (fn !== undefined) topLevelCalls.add(fn);
+  }
+  return { tools, calls, topLevelCalls };
 }
 
 /**
@@ -194,6 +210,7 @@ function checkSuitesParity(
   aliasesByGroupAndTarget: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>,
   aliasNamesByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  topLevelBindingNames: ReadonlySet<string>,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
   for (const { relDir, allowCodeModeSyntax, requireChecklistBody } of SUITE_DIRS) {
@@ -202,7 +219,7 @@ function checkSuitesParity(
       .filter((f) => f.name.toLowerCase() !== "readme.md")
       .map((f) => (requireChecklistBody ? sliceChecklistBody(f.text) : f.text))
       .join("\n");
-    const { tools: foundTools, calls: foundCalls } = collectTokens(checklistText);
+    const { tools: foundTools, calls: foundCalls, topLevelCalls: foundTopLevelCalls } = collectTokens(checklistText);
     const missingTools: string[] = [];
     const unresolvedCalls: string[] = [];
 
@@ -234,9 +251,16 @@ function checkSuitesParity(
           wrappersByGroup.get(group)?.has(method) === true;
         if (!okCall) unresolvedCalls.push(`pg.${call}()`);
       }
-    } else if (foundCalls.size > 0) {
+      for (const fn of foundTopLevelCalls) {
+        if (fn === "help") continue;
+        if (!topLevelBindingNames.has(fn)) unresolvedCalls.push(`pg.${fn}()`);
+      }
+    } else {
       for (const call of foundCalls) {
         unresolvedCalls.push(`pg.${call}()`);
+      }
+      for (const fn of foundTopLevelCalls) {
+        unresolvedCalls.push(`pg.${fn}()`);
       }
     }
 
@@ -264,7 +288,7 @@ function checkDocsParity(
     const text = fs.readFileSync(fullPath, "utf8");
     const missingTools = requireAllTools
       ? (() => {
-          const { tools: foundTools } = collectTokens(text);
+          const foundTools = collectToolTokens(text);
           return [...allTools].filter((tool) => !foundTools.has(tool));
         })()
       : [];
@@ -304,7 +328,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
     if (group !== "codemode") canonicalByGroup.set(group, methods);
   }
 
-  const { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup } = validateAliases(canonicalByGroup, groupNames);
+  const { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup, topLevelBindingNames } = validateAliases(canonicalByGroup, groupNames);
   const wrappersByGroup = collectWrapperMethodsByGroup();
   const brokenExamples = validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup);
   const suites = checkSuitesParity(
@@ -314,6 +338,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
     aliasesByGroupAndTarget,
     aliasNamesByGroup,
     wrappersByGroup,
+    topLevelBindingNames,
   );
   const docs = checkDocsParity(rootDir, allTools);
 

@@ -30,7 +30,7 @@ const SERVER_RESOURCE_FILES: readonly string[] = [
   "src/server/table-resource.ts",
 ];
 const STALE_COUNT_RE =
-  /\b(?:(?:278|284|290|300|305|310|311|312|315|318)\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
 
 // [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
 export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
@@ -83,6 +83,8 @@ export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
  * `collectWrapperMethodsByGroup()` / `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS`,
  * valid same-group target) and `TOP_LEVEL_ALIASES` (no duplicate `bindingName`,
  * no group-name collision, target resolves to a canonical method or same-group alias).
+ * Also returns `topLevelBindingNames` (the deduplicated `TOP_LEVEL_ALIASES` binding-name set
+ * used for `PG_TOP_LEVEL_CALL_RE` validation).
  */
 export function validateAliases(
   canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
@@ -91,7 +93,7 @@ export function validateAliases(
     methodAliases?: Readonly<Record<string, Readonly<Record<string, string>>>>;
     topLevelAliases?: readonly { group: string; bindingName: string; methodName: string }[];
   },
-): { brokenAliases: string[]; aliasesByGroupAndTarget: Map<string, Map<string, string[]>>; aliasNamesByGroup: Map<string, Set<string>> } {
+): { brokenAliases: string[]; aliasesByGroupAndTarget: Map<string, Map<string, string[]>>; aliasNamesByGroup: Map<string, Set<string>>; topLevelBindingNames: Set<string> } {
   const methodAliases = overrides?.methodAliases ?? METHOD_ALIASES;
   const topLevelAliases = overrides?.topLevelAliases ?? TOP_LEVEL_ALIASES;
   const brokenAliases: string[] = [];
@@ -145,13 +147,13 @@ export function validateAliases(
     }
   }
 
-  return { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup };
+  return { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup, topLevelBindingNames: seenTopLevelBindings };
 }
 
 /**
  * Validate `GROUP_EXAMPLES` so every non-codemode group has at least one example
- * and every `pg.<group>.<method>()` call resolves to a canonical method, alias,
- * or hand-wired/cross-group wrapper.
+ * and every `pg.<group>.<method>()` call resolves to `help`, a canonical method,
+ * alias, or hand-wired/cross-group wrapper.
  */
 export function validateGroupExamples(
   canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,

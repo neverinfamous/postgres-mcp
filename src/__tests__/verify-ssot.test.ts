@@ -207,12 +207,12 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\n`,
+          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\npg.readQuery("SELECT 1")\npg.nonexistentTopLevel()\n`,
           "utf8",
         );
         fs.writeFileSync(
           path.join(advDir, "all.md"),
-          `${allNonCodemode.join("\n")}\n15 baseline test_* tables\n`,
+          `${allNonCodemode.join("\n")}\n15 baseline test_* tables\n317 tools\n319 tools\n320 tools\npg.readQuery("SELECT 1")\n`,
           "utf8",
         );
 
@@ -226,9 +226,12 @@ describe("scripts/verify-ssot.ts", () => {
         ]);
         expect(report.suites["test-server/test-tool-groups-codemode"]?.unresolvedCalls).toEqual([
           "pg.core.nonexistentHelper()",
+          "pg.nonexistentTopLevel()",
         ]);
+        expect(report.suites["test-server/test-advanced"]?.unresolvedCalls).toEqual([]);
         expect(report.suites["test-server/test-advanced"]?.staleCounts).toEqual([
           { file: "all.md", line: 320, match: "15 baseline test_* tables" },
+          { file: "all.md", line: 321, match: "317 tools" },
         ]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -381,7 +384,7 @@ describe("scripts/verify-ssot.ts", () => {
 
         fs.writeFileSync(
           path.join(tgDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.readQuery()\n28 underlying tool groups\n28 tool groups\n`,
+          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.readQuery()\npg.readQuery("SELECT 1")\n28 underlying tool groups\n28 tool groups\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -405,10 +408,10 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suiteFileCountMismatch).toBe(true);
         expect(
           report.suites["test-server/test-tool-groups"]?.unresolvedCalls,
-        ).toEqual(["pg.core.readQuery()"]);
+        ).toEqual(["pg.core.readQuery()", "pg.readQuery()"]);
         expect(
           report.suites["test-server/test-tool-groups"]?.staleCounts,
-        ).toEqual([{ file: "all.md", line: 323, match: "28 tool groups" }]);
+        ).toEqual([{ file: "all.md", line: 324, match: "28 tool groups" }]);
         expect(
           report.suites["test-server/test-tool-groups-codemode"]?.staleCounts,
         ).toEqual([{ file: "all.md", line: 321, match: "33 checklists" }]);
