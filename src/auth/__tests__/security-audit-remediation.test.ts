@@ -27,7 +27,8 @@ import { CopyExportSchema } from "../../adapters/postgresql/schemas/backup.js";
 import { parseJsonObjectFilter } from "../../adapters/postgresql/tools/docstore/helpers.js";
 import { formatRecord } from "../../adapters/postgresql/tools/migration/helpers.js";
 import { formatHandlerErrorResponse } from "../../adapters/postgresql/tools/core/error-helpers.js";
-import { ErrorCategory, PostgresMcpError } from "../../types/index.js";
+import { classifySqlForRead, classifySqlForWrite } from "../../utils/pg-sql-classifier.js";
+import { ErrorCategory, PostgresMcpError, ValidationError } from "../../types/index.js";
 
 function authWithScopes(scopes: string[]): AuthenticatedContext {
   return {
@@ -742,5 +743,81 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
         query: "^foo",
       }),
     ).toEqual([{ schema: "public", table: "docs" }]);
+  });
+});
+
+describe("Security Audit Remediation — PG 17-19 OID/Visibility/Stat Probes & Stats-Reset", () => {
+  it("H1: enforces schema/table granular scopes on to_regtypemod", () => {
+    const tableScoped = authWithScopes(["read", "table:public:allowed"]);
+    const schemaScoped = authWithScopes(["read", "schema:public"]);
+    const unscopedRead = authWithScopes(["read"]);
+    const unauthorizedSql =
+      "SELECT to_regtypemod('secret_schema.secret_enum') FROM public.allowed LIMIT 1";
+    const nonLiteralSql =
+      "SELECT to_regtypemod(col) FROM public.allowed LIMIT 1";
+    const authorizedSql =
+      "SELECT to_regtypemod('public.my_enum') FROM public.allowed LIMIT 1";
+
+    expect(() =>
+      authorizeToolCall(tableScoped, "pg_read_query", { sql: unauthorizedSql }),
+    ).toThrow(InsufficientScopeError);
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", { sql: unauthorizedSql }),
+    ).toThrow(InsufficientScopeError);
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", { sql: nonLiteralSql }),
+    ).toThrow(InsufficientScopeError);
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", { sql: authorizedSql }),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(unscopedRead, "pg_read_query", { sql: unauthorizedSql }),
+    ).not.toThrow();
+  });
+
+  it("H1: fails closed on PG 16-19 ACL, catalog, visibility, lock, and OID-keyed stat probes under granular scopes", () => {
+    const tableScoped = authWithScopes(["read", "table:public:allowed"]);
+    const unscopedRead = authWithScopes(["read"]);
+    const probes = [
+      "pg_get_acl(1259, 16384, 0)",
+      "pg_catalog.pg_get_acl(1259, 16384, 0)",
+      "pg_table_is_visible(16384)",
+      "pg_type_is_visible(16384)",
+      "pg_blocking_pids(1)",
+      "pg_available_extensions()",
+      "pg_stat_get_blocks_fetched(16384)",
+      "pg_stat_get_function_calls(16384)",
+      "pg_stat_get_db_deadlocks(16384)",
+    ];
+
+    for (const expr of probes) {
+      const sql = `SELECT ${expr} FROM public.allowed LIMIT 1`;
+      expect(
+        () => authorizeToolCall(tableScoped, "pg_read_query", { sql }),
+        expr,
+      ).toThrow(InsufficientScopeError);
+      expect(
+        () => authorizeToolCall(unscopedRead, "pg_read_query", { sql }),
+        expr,
+      ).not.toThrow();
+    }
+  });
+
+  it("M1: blocks stats-reset and logical replication slot-advancing functions in read and restricted-DML SQL", () => {
+    const statements = [
+      "SELECT pg_stat_reset()",
+      "SELECT pg_stat_statements_reset()",
+      "SELECT pg_stat_kcache_reset()",
+      "SELECT pg_logical_slot_get_changes('s', NULL, NULL)",
+      "SELECT pg_replication_slot_advance('s', '0/1')",
+    ];
+
+    for (const sql of statements) {
+      expect(() => classifySqlForRead(sql), `read: ${sql}`).toThrow(ValidationError);
+      expect(
+        () => classifySqlForWrite(sql, { restrictToDml: true }),
+        `write(dml): ${sql}`,
+      ).toThrow(ValidationError);
+    }
   });
 });

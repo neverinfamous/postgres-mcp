@@ -3,7 +3,7 @@
  *
  * [INTENT]: Closes cross-schema metadata/column-schema disclosure under granular
  * `schema:{name}` / `table:{schema}:{table}` OAuth tokens by extracting targets from
- * `to_regtype`, `to_regnamespace`, `regtype`/`regnamespace` coercions, `pg_input_*`
+ * `to_regtype`, `to_regtypemod`, `to_regnamespace`, `regtype`/`regnamespace` coercions, `pg_input_*`
  * type probes, and schema-qualified composite type casts (`::schema.type`, `CAST(... AS schema.type)`).
  * [INVARIANT]: Excludes `pg_catalog` built-in types and fails closed on non-literal
  * `regtype`/`regnamespace` arguments or adjacent newline-separated string continuations.
@@ -28,7 +28,7 @@ export { consumeTrailingTypeArrayTokens, stripTrailingTypeArrayBefore };
 export type MetadataProbeKind = "regclass" | "regtype" | "regnamespace" | "regfail";
 
 export const REGTYPE_TARGET_FUNCTIONS = new Set([
-  "to_regtype", "to_regnamespace", "to_regproc", "to_regprocedure", "to_regoper",
+  "to_regtype", "to_regtypemod", "to_regnamespace", "to_regproc", "to_regprocedure", "to_regoper",
   "to_regoperator", "to_regcollation", "to_regconfig", "to_regdictionary", "to_regrole",
 ]);
 
@@ -309,7 +309,7 @@ export function tryConsumeRegtypeFunction(
   const pushed =
     fnLower === "to_regnamespace"
       ? pushLiteralRegnamespaceTarget(arg.raw, targets)
-      : fnLower === "to_regtype"
+      : fnLower === "to_regtype" || fnLower === "to_regtypemod"
         ? pushLiteralRegtypeTarget(arg.raw, targets)
         : pushMetadataProbeTarget(arg.raw, "regclass", targets);
   return pushed ? { ok: true, endIdx: nextIdx - 1 } : { ok: false, endIdx: fnIdx };
