@@ -116,6 +116,44 @@ function enforceSubscriptionScope(
   }
 }
 
+function hasUnsafeUriChars(uri: string): boolean {
+  for (let i = 0; i < uri.length; i++) {
+    const code = uri.charCodeAt(i);
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return /\s/.test(uri);
+}
+
+/**
+ * Validate raw resource subscription URIs before authz or handler logic so
+ * empty, overlong, whitespace/control-char, fragment, or malformed URIs
+ * consistently return `InvalidParams` instead of `Forbidden` or silent no-ops.
+ */
+// [BOUNDARY]: Run ahead of `enforceSubscriptionScope` on both subscribe and unsubscribe.
+export function rejectInvalidResourceUri(uri: string): void {
+  if (
+    uri.length === 0 ||
+    uri.length > MAX_SUBSCRIBE_REQUEST_URI_LENGTH ||
+    hasUnsafeUriChars(uri) ||
+    uri.includes("#")
+  ) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      "Invalid resource URI",
+    );
+  }
+  try {
+    new URL(uri);
+  } catch {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      "Invalid resource URI",
+    );
+  }
+}
+
 export function setupSubscriptions(
   server: McpServer,
   subscriptionManager: SubscriptionManager,
@@ -126,12 +164,7 @@ export function setupSubscriptions(
 
   server.server.setRequestHandler("resources/subscribe", (request, ctx) => {
     const uri = request.params.uri;
-    if (uri.length === 0 || uri.length > MAX_SUBSCRIBE_REQUEST_URI_LENGTH) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Invalid resource URI",
-      );
-    }
+    rejectInvalidResourceUri(uri);
 
     enforceSubscriptionScope(uri, getConnectedDatabase);
 
@@ -150,12 +183,7 @@ export function setupSubscriptions(
 
   server.server.setRequestHandler("resources/unsubscribe", (request, ctx) => {
     const uri = request.params.uri;
-    if (uri.length === 0 || uri.length > MAX_SUBSCRIBE_REQUEST_URI_LENGTH) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        "Invalid resource URI",
-      );
-    }
+    rejectInvalidResourceUri(uri);
 
     enforceSubscriptionScope(uri, getConnectedDatabase);
 

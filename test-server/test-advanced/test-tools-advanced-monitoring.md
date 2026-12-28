@@ -245,7 +245,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 2: State Pollution & Idempotency
 
-**2.1 Alert Idempotency** 5. Setup the same `pg_alert_threshold_set` three times sequentially. Output must process cleanly without duplicates or primary key state violations in dynamic tracker tables (if any apply). 6. Request `pg_system_health` immediately following alert configurations and ensure thresholds reflect instantly and completely idempotently.
+**2.1 Alert Idempotency** 5. Call the same `pg_alert_threshold_set` three times sequentially. Because `pg_alert_threshold_set` is stateless/informational-only (returns suggested thresholds without persisting to PostgreSQL), verify each call returns identical, well-formed threshold recommendations without errors or state mutation. 6. Request `pg_system_health` immediately following those calls and verify it returns consistent health output without expecting mutated alert thresholds to persist.
 
 ### Category 3: Alias & Parameter Combinations
 

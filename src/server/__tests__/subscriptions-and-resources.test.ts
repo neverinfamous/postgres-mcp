@@ -169,6 +169,41 @@ describe("ResourceTemplates (postgres://help/{group} & postgres://table/{name}) 
 
       await client.unsubscribeResource({ uri: "postgres://health" });
       expect(subMgr.hasSubscribers("postgres://health")).toBe(false);
+
+      // Malformed / whitespace / control-char / fragment URIs fail with InvalidParams before Forbidden
+      const badUris = [
+        "",
+        " postgres://health",
+        "postgres://health ",
+        "postgres://health\n",
+        "postgres://health\u007f",
+        "postgres://health#frag",
+        "not-a-uri",
+        `postgres://table/${"a".repeat(520)}`,
+      ];
+      await runWithAuthContext(
+        {
+          authenticated: true,
+          scopes: ["read"],
+          claims: { sub: "reader-1" },
+        },
+        async () => {
+          for (const badUri of badUris) {
+            await expect(
+              client.subscribeResource({ uri: badUri }),
+              `subscribe ${JSON.stringify(badUri)}`,
+            ).rejects.toMatchObject({
+              code: ProtocolErrorCode.InvalidParams,
+            });
+            await expect(
+              client.unsubscribeResource({ uri: badUri }),
+              `unsubscribe ${JSON.stringify(badUri)}`,
+            ).rejects.toMatchObject({
+              code: ProtocolErrorCode.InvalidParams,
+            });
+          }
+        },
+      );
     } finally {
       await client.close();
       await server.close();
@@ -624,11 +659,11 @@ describe("SubscriptionManager Optimization & Hardening", () => {
 
       await expect(
         client.subscribeResource({ uri: " postgres://health " }),
-      ).rejects.toThrow(/not subscribable/);
+      ).rejects.toThrow(/Invalid resource URI/);
 
       await expect(
         client.subscribeResource({ uri: "postgres://table/ users" }),
-      ).rejects.toThrow(/not subscribable/);
+      ).rejects.toThrow(/Invalid resource URI/);
 
       await expect(
         client.subscribeResource({ uri: "postgres://health" }),

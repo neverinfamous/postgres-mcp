@@ -35,6 +35,7 @@ import {
   sliceChecklistBody,
   validateAliases,
   validateGroupExamples,
+  verifyWrapperDefinitionsInSource,
   writeReportSafely,
 } from "./verify-ssot-io.ts";
 
@@ -334,6 +335,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   }
 
   const { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup, topLevelBindingNames } = validateAliases(canonicalByGroup, groupNames);
+  brokenAliases.push(...verifyWrapperDefinitionsInSource(rootDir));
   const wrappersByGroup = collectWrapperMethodsByGroup();
   const brokenExamples = validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup);
   const suites = checkSuitesParity(

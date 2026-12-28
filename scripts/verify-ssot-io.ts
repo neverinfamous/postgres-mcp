@@ -31,7 +31,13 @@ const SERVER_RESOURCE_FILES: readonly string[] = [
   "src/server/table-resource.ts",
 ];
 const STALE_COUNT_RE =
-  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+const GROUP_COUNT_RE =
+  /^#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool Group|Group Tools)\s+)?\((\d+)\s*(?:tools\b|\+\s*1\b)/i;
+const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools\)/gi;
+const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
+  Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
+);
 const DIRECT_UNKNOWN_KEY_PROBE_RE =
   /\bpg_[a-z0-9_]+\(\s*\{[^}]*\b(?:unexpected|unknown)[a-zA-Z0-9_]*\s*:/;
 const STRICT_EXPECTATION_RE =
@@ -278,9 +284,81 @@ export function collectStaleCounts(
       while ((match = STALE_COUNT_RE.exec(line)) !== null) {
         hits.push({ file: file.name, line: idx + 1, match: match[0] });
       }
+      const hdr = GROUP_COUNT_RE.exec(line);
+      const hdrExpected =
+        hdr?.[1] !== undefined ? TOOL_GROUP_COUNTS.get(hdr[1].toLowerCase()) : undefined;
+      if (hdrExpected !== undefined && hdr?.[1] !== undefined && hdr[2] !== undefined) {
+        const actual = Number.parseInt(hdr[2], 10);
+        if (actual !== hdrExpected) {
+          hits.push({
+            file: file.name,
+            line: idx + 1,
+            match: `${hdr[1]} (${String(actual)} != ${String(hdrExpected)} tools)`,
+          });
+        }
+      } else {
+        TABLE_GROUP_COUNT_RE.lastIndex = 0;
+        let tm: RegExpExecArray | null;
+        while ((tm = TABLE_GROUP_COUNT_RE.exec(line)) !== null) {
+          const gName = tm[1];
+          const countStr = tm[2];
+          if (gName === undefined || countStr === undefined) continue;
+          const expected = TOOL_GROUP_COUNTS.get(gName.toLowerCase());
+          const actual = Number.parseInt(countStr, 10);
+          if (expected !== undefined && actual !== expected) {
+            hits.push({
+              file: file.name,
+              line: idx + 1,
+              match: `${gName} (${String(actual)} != ${String(expected)} tools)`,
+            });
+          }
+        }
+      }
     }
   }
   return hits;
+}
+
+/**
+ * Verify hardcoded `CROSS_GROUP_WRAPPERS` and `HAND_WIRED_GROUP_METHODS`
+ * remain assigned in `src/codemode/api/{index,group-api,performance-wrappers}.ts`.
+ * [BOUNDARY]: Reports missing source files explicitly when `src/codemode/api` exists;
+ * skips cleanly for minimal synthetic `rootDir` fixtures that omit `src/codemode/api`.
+ */
+export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
+  const issues: string[] = [];
+  const apiDir = path.join(rootDir, "src/codemode/api");
+  if (!fs.existsSync(apiDir)) return issues;
+  const readReq = (rel: string): string | null => {
+    const p = path.join(rootDir, rel);
+    if (!fs.existsSync(p)) {
+      issues.push(`wrapper source file missing: ${rel}`);
+      return null;
+    }
+    return fs.readFileSync(p, "utf8");
+  };
+  const apiIndex = readReq("src/codemode/api/index.ts");
+  if (apiIndex !== null) {
+    for (const wrappers of Object.values(CROSS_GROUP_WRAPPERS)) {
+      for (const w of wrappers) {
+        if (!apiIndex.includes(`this.${w.group}["${w.method}"] =`)) {
+          issues.push(`cross-group wrapper missing in api/index.ts: ${w.group}.${w.method}`);
+        }
+      }
+    }
+  }
+  const groupApi = readReq("src/codemode/api/group-api.ts");
+  const perfWrappers = readReq("src/codemode/api/performance-wrappers.ts");
+  for (const [group, methods] of Object.entries(HAND_WIRED_GROUP_METHODS)) {
+    const src = group === "performance" ? perfWrappers : groupApi;
+    if (src === null) continue;
+    for (const method of methods) {
+      if (!src.includes(`api["${method}"] =`)) {
+        issues.push(`hand-wired method missing in api/${group === "performance" ? "performance-wrappers" : "group-api"}.ts: ${group}.${method}`);
+      }
+    }
+  }
+  return issues;
 }
 
 /**

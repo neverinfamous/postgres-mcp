@@ -10,11 +10,13 @@ import {
   verifySsot,
 } from "../../scripts/verify-ssot.ts";
 import {
+  collectStaleCounts,
   collectStrictDirectProbeDrift,
   collectWrapperMethodsByGroup,
   sliceChecklistBody,
   validateAliases,
   validateGroupExamples,
+  verifyWrapperDefinitionsInSource,
 } from "../../scripts/verify-ssot-io.ts";
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 
@@ -451,6 +453,49 @@ describe("scripts/verify-ssot.ts", () => {
         expect(formatSsotMarkdown(report)).toContain(
           "- **Suite File Count Mismatch:** true",
         );
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("detects per-group tool count drift and missing wrapper definitions in source", () => {
+      const staleHits = collectStaleCounts([
+        {
+          name: "sample.md",
+          text: [
+            "## core (24 tools + Code Mode)",
+            "### monitoring Group Tools (8 + 1 code mode)",
+            "| `test_jsonb_docs` | JSONB (19 tools) |",
+            "21 prompts",
+            "23 resources",
+          ].join("\n"),
+        },
+      ]);
+      expect(staleHits).toEqual([
+        { file: "sample.md", line: 2, match: "monitoring (8 != 9 tools)" },
+        { file: "sample.md", line: 3, match: "JSONB (19 != 20 tools)" },
+        { file: "sample.md", line: 4, match: "21 prompts" },
+        { file: "sample.md", line: 5, match: "23 resources" },
+      ]);
+
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-wrappers-${crypto.randomUUID()}`,
+      );
+      try {
+        const apiDir = path.join(tmpRoot, "src/codemode/api");
+        fs.mkdirSync(apiDir, { recursive: true });
+        fs.writeFileSync(path.join(apiDir, "index.ts"), "// empty\n", "utf8");
+        fs.writeFileSync(path.join(apiDir, "group-api.ts"), "// empty\n", "utf8");
+        fs.writeFileSync(path.join(apiDir, "performance-wrappers.ts"), "// empty\n", "utf8");
+        const issues = verifyWrapperDefinitionsInSource(tmpRoot);
+        expect(issues).toContain(
+          "cross-group wrapper missing in api/index.ts: monitoring.replicationStatus",
+        );
+        expect(issues).toContain(
+          "hand-wired method missing in api/group-api.ts: text.soundex",
+        );
+        expect(verifyWrapperDefinitionsInSource(process.cwd())).toEqual([]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
