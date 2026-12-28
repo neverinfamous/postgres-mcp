@@ -51,10 +51,12 @@ import {
   StatsSamplingSchemaBase,
 } from "../stats/base-schemas.js";
 import { StatsHypothesisSchema, StatsPercentilesSchema } from "../stats/input.js";
+import { ListViewsSchema, ListViewsSchemaBase } from "../schema-mgmt-list.js";
+import { RegexpMatchSchema, RegexpMatchSchemaBase } from "../text-search.js";
 import {
-  ListViewsSchema,
-  ListViewsSchemaBase,
-} from "../schema-mgmt-list.js";
+  ListObjectsSchema,
+  ListObjectsSchemaBase,
+} from "../../tools/core/schemas/input.js";
 import {
   KcacheQueryStatsSchema,
   KcacheResourceAnalysisSchema,
@@ -532,5 +534,22 @@ describe("dual-schema registration vs. handler bounds", () => {
 
     walk(schemasRoot);
     expect(violations).toEqual([]);
+  });
+
+  it("keeps RegexpMatchSchemaBase alias fields aligned with preprocessTextParams", () => {
+    for (const alias of ["value", "text", "query"] as const) {
+      const baseInput = { table: "docs", column: "body", [alias]: "^foo" };
+      expect(RegexpMatchSchemaBase.safeParse(baseInput).success).toBe(true);
+      const parsed = RegexpMatchSchema.parse(baseInput);
+      expect(parsed.pattern).toBe("^foo");
+    }
+  });
+
+  it("allows singular string types in ListObjectsSchemaBase for preprocessListObjectsParams", () => {
+    expect(ListObjectsSchemaBase.safeParse({ types: "table" }).success).toBe(
+      true,
+    );
+    const parsed = ListObjectsSchema.parse({ types: "table" });
+    expect(parsed.types).toEqual(["table"]);
   });
 });

@@ -53,6 +53,7 @@ const NON_SQL_QUERY_TOOLS = new Set([
   "pg_fuzzy_match",
   "pg_trigram_similarity",
   "pg_like_search",
+  "pg_regexp_match",
   "pg_hybrid_search",
   "pg_ltree_match",
 ]);

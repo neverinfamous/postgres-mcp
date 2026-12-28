@@ -88,6 +88,9 @@ function sanitizeErrorDetails(
   if (value === null || typeof value !== "object") {
     return value;
   }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
   if (depth >= MAX_DETAILS_SANITIZE_DEPTH || seen.has(value)) {
     return "[TRUNCATED]";
   }

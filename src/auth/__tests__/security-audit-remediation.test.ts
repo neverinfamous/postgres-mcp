@@ -733,4 +733,14 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       nested: { apiKey: "[REDACTED]", safe: "ok" },
     });
   });
+
+  it("treats pg_regexp_match query alias as non-SQL text for granular scope extraction", () => {
+    expect(
+      extractTargetsFromArgs("pg_regexp_match", {
+        table: "public.docs",
+        column: "body",
+        query: "^foo",
+      }),
+    ).toEqual([{ schema: "public", table: "docs" }]);
+  });
 });

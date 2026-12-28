@@ -130,6 +130,9 @@ export const RegexpMatchSchemaBase = z.object({
   column: z.string().optional().describe("Column to match"),
   col: z.string().optional().describe("Column name (alias for column)"),
   pattern: z.string().optional().describe("POSIX regex pattern"),
+  value: z.string().optional().describe("Pattern (alias for pattern)"),
+  text: z.string().optional().describe("Pattern (alias for pattern)"),
+  query: z.string().optional().describe("Pattern (alias for pattern)"),
   flags: z
     .string()
     .optional()

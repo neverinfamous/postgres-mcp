@@ -13,7 +13,13 @@ import {
   createMockQueryResult,
   createMockRequestContext,
 } from "../../../../../__tests__/mocks/index.js";
-import { parsePostgresError, formatPostgresError } from "../error-helpers.js";
+import {
+  parsePostgresError,
+  formatPostgresError,
+  formatHandlerErrorResponse,
+} from "../error-helpers.js";
+import { PostgresMcpError } from "../../../../../types/errors.js";
+import { ErrorCategory } from "../../../../../types/error-types.js";
 
 describe("getCoreTools", () => {
   let adapter: PostgresAdapter;
@@ -3997,5 +4003,24 @@ describe("pg_object_details", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("permission denied");
+  });
+
+  it("preserves Date instances in error details as ISO strings or null when invalid", () => {
+    const err = new PostgresMcpError(
+      "Date detail test",
+      "TEST_ERROR",
+      ErrorCategory.INTERNAL,
+      {
+        details: {
+          validAt: new Date("2026-01-02T03:04:05.000Z"),
+          invalidAt: new Date(Number.NaN),
+        },
+      },
+    );
+    const res = formatHandlerErrorResponse(err, { tool: "test_tool" });
+    expect(res.details).toEqual({
+      validAt: "2026-01-02T03:04:05.000Z",
+      invalidAt: null,
+    });
   });
 });

@@ -294,6 +294,7 @@ export function formatDefaultValue(defaultValue: unknown): string {
 function formatInsertValue(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
   if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return "NULL";
     const pgTimestamp = value.toISOString().replace("T", " ");
     return `'${pgTimestamp}'`;
   }

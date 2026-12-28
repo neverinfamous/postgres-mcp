@@ -395,6 +395,42 @@ describe("pg_dump_table", () => {
     expect(result).toBeDefined();
   });
 
+  it("should emit NULL for Invalid Date values when includeData is true", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "r" }],
+    });
+    mockAdapter.describeTable.mockResolvedValueOnce({
+      name: "events",
+      schema: "public",
+      type: "table",
+      columns: [
+        { name: "id", type: "integer", nullable: false },
+        { name: "created_at", type: "timestamptz", nullable: true },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // ownedSeqsResult
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { id: 1, created_at: new Date("2026-01-02T03:04:05.000Z") },
+        { id: 2, created_at: new Date(Number.NaN) },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      {
+        table: "events",
+        includeData: true,
+      },
+      mockContext,
+    )) as {
+      insertStatements?: string;
+    };
+
+    expect(result.insertStatements).toContain("2026-01-02 03:04:05.000Z");
+    expect(result.insertStatements).toContain("VALUES (2, NULL);");
+  });
+
   it("should generate sequence DDL for relkind=S", async () => {
     // First call: relkind check → 'S' (sequence)
     mockAdapter.executeQuery.mockResolvedValueOnce({
