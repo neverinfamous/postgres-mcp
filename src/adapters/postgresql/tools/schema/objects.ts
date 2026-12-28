@@ -147,7 +147,6 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
         } = DropSchemaSchema.parse(params);
         const name = rawName ?? "";
 
-        // Check if schema exists before dropping (for accurate response)
         const existsResult = await adapter.executeQuery(
           `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
           [name],
@@ -441,7 +440,6 @@ export function createDropSequenceTool(
 
         const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
 
-        // Check if sequence exists before dropping (for accurate response)
         const existsResult = await adapter.executeQuery(
           `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = $1 AND c.relname = $2`,
           [schemaName, name],

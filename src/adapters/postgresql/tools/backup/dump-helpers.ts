@@ -2,6 +2,7 @@
  * PostgreSQL Backup Tools - Dump Helpers
  *
  * Handles sequence/view/partition DDL generation, row INSERT formatting, and target validation.
+ * [INVARIANT]: Preserves exported row literals in INSERT dumps while redacting SQL literals in view/column DDL.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

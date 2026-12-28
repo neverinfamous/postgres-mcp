@@ -40,7 +40,6 @@ import {
   StatsSummaryOutputSchema,
 } from "../../schemas/stats/advanced.js";
 
-/** Column types that typically contain long content (auto-excluded from top_n) */
 const LONG_CONTENT_TYPES = new Set([
   "text",
   "character varying",

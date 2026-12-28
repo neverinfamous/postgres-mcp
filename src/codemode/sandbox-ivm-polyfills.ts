@@ -232,6 +232,7 @@ export const SANDBOX_POLYFILLS_JS = `
 `;
 
 export const SANDBOX_FORMAT_LOG_JS = `
+  // [INVARIANT]: Uses cached native intrinsics/prototypes to avoid guest prototype-spoofing during log formatting.
   const formatBoundedLog = (value, maxLen) => {
     const ancestors = new NativeSet();
     let out = "";

@@ -2,6 +2,7 @@
  * PostgreSQL Core Tools - Object Operations
  *
  * List and describe database objects (tables, views, functions, etc.).
+ * [INVARIANT]: Fences catalog identifiers, owners, versions, and descriptions with one nonce per response.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

@@ -445,8 +445,6 @@ async function handleTransactionExecute(
       success: true,
       statementsExecuted: statements.length,
       results,
-      // Include transactionId in response when joining existing transaction
-      // so caller knows transaction is still open
       ...(isJoiningExisting && { transactionId: txId }),
     };
   } catch (error: unknown) {

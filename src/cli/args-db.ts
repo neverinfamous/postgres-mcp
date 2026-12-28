@@ -3,6 +3,7 @@
  *
  * Mirrors `buildDatabaseConfig` and `POSTGRES_URL` precedence from
  * `src/cli/config.ts` for the standalone test-only parser in `src/cli/args.ts`.
+ * [BOUNDARY]: Test-only parser mirroring production `src/cli/config.ts`.
  */
 
 import type { DatabaseConfig } from "../types/index.js";
