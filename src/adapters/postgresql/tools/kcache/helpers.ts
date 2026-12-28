@@ -4,6 +4,8 @@
  * Version-aware column name detection for pg_stat_kcache.
  */
 
+import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import {
   createResponseFenceNonce,
@@ -29,6 +31,20 @@ export interface KcacheColumns {
   minflts: string;
   majflts: string;
 }
+
+/** [INVARIANT]: Shared hoisted strict bound matching `pg_kcache_*` documented `1..100` limit contract. */
+export const KcacheLimitSchema = z.preprocess(
+  coerceStrictNumber,
+  z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .refine(Number.isSafeInteger, {
+      error: "limit must be a safe integer between 1 and 100",
+    })
+    .optional(),
+);
 
 /** [INVARIANT]: Fetch +256 chars headroom (capped at 8193) so redaction markers fit before post-redaction slicing to previewLen. */
 export function resolveKcacheSqlPreviewLength(previewLen: number): number {

@@ -24,7 +24,7 @@ import {
   validateInputProbeTypeLiteral,
 } from "./scope-regtype-targets.js";
 
-const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
+export const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
   // Privilege and object-address probes
   "has_function_privilege",
   "has_database_privilege",

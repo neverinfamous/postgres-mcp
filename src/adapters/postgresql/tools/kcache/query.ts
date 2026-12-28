@@ -28,6 +28,7 @@ import {
   compactZeroRows,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
+  KcacheLimitSchema,
   resolveKcacheSqlPreviewLength,
 } from "./helpers.js";
 
@@ -108,7 +109,7 @@ function validateKcacheQueryBounds(parsed: {
 }
 
 const KcacheQueryStatsInputSchema = z.object({
-  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  limit: KcacheLimitSchema,
   dbname: z.string().optional(),
   username: z.string().optional(),
   orderBy: z.string().optional(),
@@ -214,14 +215,14 @@ orderBy options: 'total_time' (default), 'cpu_time', 'reads', 'writes'. Use minC
 }
 
 const KcacheTopCpuInputSchema = z.object({
-  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  limit: KcacheLimitSchema,
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
 });
 
 const KcacheTopIoInputSchema = z.object({
   type: z.string().optional(),
-  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  limit: KcacheLimitSchema,
   queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
   compact: z.boolean().optional(),
 });

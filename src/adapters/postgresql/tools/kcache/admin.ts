@@ -33,6 +33,7 @@ import {
   compactZeroRows as compactZeroFields,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
+  KcacheLimitSchema,
   resolveKcacheSqlPreviewLength,
 } from "./helpers.js";
 
@@ -234,7 +235,7 @@ function buildResourceAnalysisSummary(
 const ResourceAnalysisInputSchema = z.object({
   queryId: z.string().optional(),
   threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
-  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  limit: KcacheLimitSchema,
   minCalls: z.preprocess(
     coerceStrictNumber,
     z

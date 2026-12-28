@@ -814,5 +814,33 @@ describe("Kcache Tools", () => {
         expect(res.success).toBe(false);
       }
     });
+
+    it("should reject limit outside 1..100 and accept limit 100 across all 4 kcache tools", async () => {
+      const toolNames = [
+        "pg_kcache_query_stats",
+        "pg_kcache_top_cpu",
+        "pg_kcache_top_io",
+        "pg_kcache_resource_analysis",
+      ];
+      for (const name of toolNames) {
+        const tool = findTool(name)!;
+        for (const invalidLimit of [0, 101, 1.5]) {
+          const res = (await tool.handler(
+            { limit: invalidLimit },
+            mockContext,
+          )) as { success: boolean };
+          expect(res.success, `${name} limit=${String(invalidLimit)}`).toBe(
+            false,
+          );
+        }
+        mockAdapter.executeQuery
+          .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] })
+          .mockResolvedValueOnce({ rows: [] });
+        const okRes = (await tool.handler({ limit: 100 }, mockContext)) as {
+          success: boolean;
+        };
+        expect(okRes.success, `${name} limit=100`).toBe(true);
+      }
+    });
   });
 });

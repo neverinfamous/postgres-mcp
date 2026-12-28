@@ -21,6 +21,7 @@ import {
 export { isLoopbackHost, isPrivateOrReservedIp };
 
 export const MAX_OAUTH_RESPONSE_BYTES = 65_536;
+export const DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS = 10_000;
 
 export const ALLOWED_JWT_TYPS: ReadonlySet<string> = new Set([
   "jwt",
@@ -291,11 +292,18 @@ function executePinnedRequest(
     | { method?: string; headers?: PinnedHeadersInput; signal?: AbortSignal }
     | undefined,
   maxBytes: number,
+  explicitTimeoutMs?: number,
 ): Promise<Response> {
   const { url, address, family } = target;
   if (init?.signal?.aborted) {
     return Promise.reject(new Error("Outbound auth request aborted"));
   }
+  const effectiveTimeoutMs =
+    explicitTimeoutMs !== undefined
+      ? resolveRequestTimeoutMs(explicitTimeoutMs)
+      : init?.signal === undefined
+        ? DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS
+        : undefined;
 
   return new Promise((resolve, reject) => {
     const host = stripIpv6Brackets(url.hostname);
@@ -313,15 +321,24 @@ function executePinnedRequest(
     };
 
     let settled = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearTimer = (): void => {
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
+    };
     const finishErr = (err: Error): void => {
       if (settled) return;
       settled = true;
+      clearTimer();
       init?.signal?.removeEventListener("abort", onAbort);
       reject(err);
     };
     const finishOk = (resp: Response): void => {
       if (settled) return;
       settled = true;
+      clearTimer();
       init?.signal?.removeEventListener("abort", onAbort);
       resolve(resp);
     };
@@ -334,6 +351,17 @@ function executePinnedRequest(
     };
     init?.signal?.addEventListener("abort", onAbort, { once: true });
 
+    if (effectiveTimeoutMs !== undefined) {
+      timeoutTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Outbound auth request timed out after ${String(effectiveTimeoutMs)}ms`,
+        );
+        req.destroy(timeoutErr);
+        finishErr(timeoutErr);
+      }, effectiveTimeoutMs);
+      timeoutTimer.unref();
+    }
+
     req.on("error", (err) => {
       finishErr(err);
     });
@@ -342,6 +370,12 @@ function executePinnedRequest(
     });
     req.end();
   });
+}
+
+function resolveRequestTimeoutMs(raw: number | undefined): number {
+  return raw !== undefined && Number.isSafeInteger(raw) && raw > 0
+    ? raw
+    : DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS;
 }
 
 function resolveMaxResponseBytes(raw: number | undefined): number {
@@ -353,16 +387,17 @@ function resolveMaxResponseBytes(raw: number | undefined): number {
 export async function pinnedFetch(
   rawUrl: string,
   init?: { method?: string; headers?: PinnedHeadersInput; signal?: AbortSignal },
-  options?: OutboundUrlOptions & { maxBytes?: number },
+  options?: OutboundUrlOptions & { maxBytes?: number; timeoutMs?: number },
 ): Promise<Response> {
   const target = await resolveAndValidateOutboundUrl(rawUrl, options);
   const maxBytes = resolveMaxResponseBytes(options?.maxBytes);
-  return executePinnedRequest(target, init, maxBytes);
+  return executePinnedRequest(target, init, maxBytes, options?.timeoutMs);
 }
 
 export function createGuardedFetch(options?: {
   allowLoopback?: boolean;
   maxBytes?: number;
+  timeoutMs?: number;
   lookupFn?: OutboundUrlOptions["lookupFn"];
 }): jose.FetchImplementation {
   const allowLoopback = options?.allowLoopback === true;
@@ -372,6 +407,7 @@ export function createGuardedFetch(options?: {
     return pinnedFetch(url, init, {
       allowLoopback,
       maxBytes,
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options?.lookupFn !== undefined ? { lookupFn: options.lookupFn } : {}),
     });
   };
