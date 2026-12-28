@@ -43,10 +43,11 @@ postgres-mcp/
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.4 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
 ├── scripts/                                      # Build and documentation generation scripts
+│   ├── check-comment-hygiene.ts                    # AST comment-hygiene checker for inline audit IDs and path leaks
 │   ├── code-map-ts-hook.ts                       # Confined Node TS-resolution hook and bounded file I/O for code-map codegen
 │   ├── generate-server-instructions.ts           # Compiles markdown help into server-instructions.ts
 │   ├── record-bench.mjs                          # Runs Vitest benchmarks and appends JSONL history to docs/benchmarks.jsonl
-│   ├── run-checks.ts                             # Static lint, typecheck, and 500-line ceiling verifier
+│   ├── run-checks.ts                             # Static lint, typecheck, comment-hygiene, and 500-line ceiling verifier
 │   ├── run-ecosystem-e2e.ts                      # Automated live ecosystem E2E runner (`pnpm run test:e2e:ecosystem`).
 │   ├── update-badges-commit.ts                   # Release-branch check and commit runner for badge updates
 │   ├── update-badges-metrics.ts                  # Zod-validated coverage and Playwright metrics loader
@@ -61,7 +62,7 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (43 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (44 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (385 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (15 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (30 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement

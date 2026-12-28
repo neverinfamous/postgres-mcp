@@ -6,8 +6,12 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  scanCommentHygieneInText,
+  type CommentHygieneViolation,
+} from "./check-comment-hygiene.ts";
 
 export type CheckTarget = "lint" | "typecheck" | undefined;
 
@@ -26,6 +30,7 @@ export interface FileLengthResult {
   scanned: number;
   warnings: { path: string; lines: number }[];
   violations: { path: string; lines: number }[];
+  commentViolations: CommentHygieneViolation[];
 }
 
 const SKIP_DIRS = new Set([
@@ -162,6 +167,7 @@ function isAuditedFile(name: string, includeMarkdown: boolean): boolean {
 export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
   const warnings: { path: string; lines: number }[] = [];
   const violations: { path: string; lines: number }[] = [];
+  const commentViolations: CommentHygieneViolation[] = [];
   let scanned = 0;
 
   const walk = (
@@ -196,15 +202,22 @@ export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
       } else if (lines >= 451) {
         warnings.push({ path: fullPath, lines });
       }
-      if (
+      const checkPathStartsWith =
         isSrcDir &&
         buf.includes(BUF_STARTS_WITH) &&
-        (buf.includes(BUF_REALPATH) || buf.includes(BUF_PATH_RESOLVE)) &&
-        PATH_STARTS_WITH_RE.test(buf.toString("utf-8"))
-      ) {
-        console.warn(
-          `⚠️  Path boundary warning: prefer path.relative() over .startsWith() after path.resolve/realpathSync in ${fullPath}`,
-        );
+        (buf.includes(BUF_REALPATH) || buf.includes(BUF_PATH_RESOLVE));
+      const isCodeFile = CODE_EXT_RE.test(entry.name);
+      if (checkPathStartsWith || isCodeFile) {
+        const text = buf.toString("utf-8");
+        if (checkPathStartsWith && PATH_STARTS_WITH_RE.test(text)) {
+          console.warn(
+            `⚠️  Path boundary warning: prefer path.relative() over .startsWith() after path.resolve/realpathSync in ${fullPath}`,
+          );
+        }
+        if (isCodeFile) {
+          const relPath = relative(rootDir, fullPath).replace(/\\/g, "/");
+          commentViolations.push(...scanCommentHygieneInText(relPath, text));
+        }
       }
     }
   };
@@ -225,15 +238,22 @@ export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
     );
   }
 
-  return { ok: violations.length === 0, scanned, warnings, violations };
+  for (const v of commentViolations) {
+    console.error(
+      `❌ Comment hygiene (${v.kind}) at ${v.file}:${String(v.line)}: ${v.detail}`,
+    );
+  }
+
+  return {
+    ok: violations.length === 0 && commentViolations.length === 0,
+    scanned,
+    warnings,
+    violations,
+    commentViolations,
+  };
 }
 
 export function loadHealthStatus(filePath: string): HealthStatus {
-  const defaults: HealthStatus = {
-    lintOk: true,
-    typecheckOk: true,
-    codeMapOk: true,
-  };
   const failClosedDefaults: HealthStatus = {
     lintOk: false,
     typecheckOk: false,
@@ -243,7 +263,7 @@ export function loadHealthStatus(filePath: string): HealthStatus {
   try {
     rawText = readFileSync(filePath, "utf-8");
   } catch (error: unknown) {
-    if (isEnoent(error)) return defaults;
+    if (isEnoent(error)) return failClosedDefaults;
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`⚠️  Failed to read ${filePath}: ${msg}`);
     return failClosedDefaults;
