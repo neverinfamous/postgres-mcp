@@ -5,7 +5,7 @@ Turnkey observability stack combining PostgreSQL 18.7 (`jsonlog` + least-privile
 ## Quick Start
 ```bash
 cp .env.example .env
-# Set DD_API_KEY in .env (if using Datadog) and override MCP_EXPORTER_AUTH_TOKEN for non-local use.
+# Replace every CHANGE_ME_* placeholder in .env (including DD_API_KEY if using Datadog, POSTGRES_PASSWORD, METRICS_EXPORTER_PASSWORD, GF_ADMIN_PASSWORD, and MCP_EXPORTER_AUTH_TOKEN for non-local use).
 # Compose mounts secrets/mcp_exporter_auth_token as uid/gid 65534 (nobody) mode 0400 for Prometheus.
 mkdir -p secrets && (set -a && . ./.env && set +a && printf '%s' "${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}" > secrets/mcp_exporter_auth_token) && chmod 0400 secrets/mcp_exporter_auth_token
 docker compose up -d
