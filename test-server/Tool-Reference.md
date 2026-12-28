@@ -537,12 +537,12 @@ Security auditing, SSL/TLS monitoring, HBA firewall management, data masking, pr
 | Tool                            | Description                                                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pg_security_audit`             | Comprehensive security audit analyzing authentication, SSL, password policies, superuser exposure, and pg_hba.conf rules. Returns risk-scored findings. |
-| `pg_security_firewall_status`   | Summarize pg_hba.conf rules by type and authentication method. Requires superuser for `pg_hba_file_rules` access.                                       |
+| `pg_security_firewall_status`   | Summarize pg_hba.conf rules by type and authentication method. Requires OAuth `admin` scope and superuser for `pg_hba_file_rules` access.               |
 | `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by user or rule type. Requires OAuth `admin` scope and superuser.                              |
-| `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details.                                        |
+| `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details. Requires OAuth `admin` scope.          |
 | `pg_security_encryption_status` | Analyze encryption-related PostgreSQL settings (ssl, password_encryption) and installed security extensions.                                            |
 | `pg_security_password_validate` | Validate password strength against built-in policy (length, complexity, common patterns). Pure JS — no database query.                                |
-| `pg_security_mask_data`         | Mask sensitive data values (email, credit card, phone, SSN, custom patterns). Pure JS — no database query.                                              |
+| `pg_security_mask_data`         | Mask sensitive data values (email, credit card, phone, SSN, `partial`). Pure JS — no database query.                                                    |
 | `pg_security_user_privileges`   | Analyze role privileges including superuser status, login capability, role memberships, and table-level grants.                                         |
 | `pg_security_sensitive_tables`  | Detect tables with potentially sensitive columns by matching column names against PII/credential patterns.                                              |
 
