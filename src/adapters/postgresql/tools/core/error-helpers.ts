@@ -8,7 +8,10 @@
 import { ErrorCategory } from "../../../../types/error-types.js";
 import type { ErrorResponse } from "../../../../types/error-types.js";
 import { PostgresMcpError, QueryError } from "../../../../types/errors.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  isSensitiveKey,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { parsePostgresError } from "./error-parser.js";
 import type { ErrorContext } from "./error-parser.js";
@@ -58,6 +61,22 @@ export function sanitizePgErrorCause(error: Error): Error {
 
 const MAX_DETAILS_SANITIZE_DEPTH = 8;
 
+function sanitizeDetailsObject(
+  obj: object,
+  depth: number,
+  seen: WeakSet<object>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] =
+      isSensitiveKey(k) && v !== undefined && v !== null
+        ? "[REDACTED]"
+        : sanitizeErrorDetails(v, depth + 1, seen);
+  }
+  return out;
+}
+
 function sanitizeErrorDetails(
   value: unknown,
   depth = 0,
@@ -76,24 +95,13 @@ function sanitizeErrorDetails(
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeErrorDetails(item, depth + 1, seen));
   }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-    out[k] = sanitizeErrorDetails(v, depth + 1, seen);
-  }
-  return out;
+  return sanitizeDetailsObject(value, depth, seen);
 }
 
 function sanitizeErrorDetailsRecord(
   details: Record<string, unknown>,
 ): Record<string, unknown> {
-  const seen = new WeakSet([details]);
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(details)) {
-    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-    out[k] = sanitizeErrorDetails(v, 1, seen);
-  }
-  return out;
+  return sanitizeDetailsObject(details, 0, new WeakSet([details]));
 }
 
 function sanitizeErrorResponse(resp: ErrorResponse): ErrorResponse {

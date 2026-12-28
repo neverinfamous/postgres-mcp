@@ -26,6 +26,8 @@ import {
 import { CopyExportSchema } from "../../adapters/postgresql/schemas/backup.js";
 import { parseJsonObjectFilter } from "../../adapters/postgresql/tools/docstore/helpers.js";
 import { formatRecord } from "../../adapters/postgresql/tools/migration/helpers.js";
+import { formatHandlerErrorResponse } from "../../adapters/postgresql/tools/core/error-helpers.js";
+import { ErrorCategory, PostgresMcpError } from "../../types/index.js";
 
 function authWithScopes(scopes: string[]): AuthenticatedContext {
   return {
@@ -63,6 +65,7 @@ describe("Security Audit Remediation — H1/H3/H4/H5 Scope Isolation", () => {
       "pg_role_list",
       "pg_role_grants",
       "pg_role_attributes",
+      "pg_role_rls_policies",
       "pg_user_roles",
       "pg_show_settings",
       "pg_system_health",
@@ -708,5 +711,26 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       const sql = `SELECT pg_input_is_valid('123', '${allowedType}') FROM public.allowed`;
       expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).not.toThrow();
     }
+  });
+
+  it("redacts sensitive keys inside structured error details via isSensitiveKey", () => {
+    const err = new PostgresMcpError(
+      "boom",
+      "TEST_ERR",
+      ErrorCategory.QUERY,
+      {
+        details: {
+          password: "secret-password",
+          token: "secret-token",
+          nested: { apiKey: "secret-api-key", safe: "ok" },
+        },
+      },
+    );
+    const resp = formatHandlerErrorResponse(err);
+    expect(resp.details).toEqual({
+      password: "[REDACTED]",
+      token: "[REDACTED]",
+      nested: { apiKey: "[REDACTED]", safe: "ok" },
+    });
   });
 });

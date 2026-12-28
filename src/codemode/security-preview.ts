@@ -8,6 +8,7 @@
 import {
   isSensitiveKey,
   redactInlineSecrets,
+  stripUnsafeControlChars,
 } from "../utils/log-sanitizer.js";
 
 const JSON_KV_STR_RE = /"([^"\\]{1,128})"\s*:\s*"/g;
@@ -111,10 +112,10 @@ export function sanitizeStringResult(
       originalSize: exactBytes,
       maxSize: maxResSize,
       preview:
-        redactPreviewSecrets(result.slice(0, previewLen + 256)).slice(
-          0,
-          previewLen,
-        ) + "...",
+        stripUnsafeControlChars(
+          redactPreviewSecrets(result.slice(0, previewLen + 256)),
+          false,
+        ).slice(0, previewLen) + "...",
     };
   }
   return result;

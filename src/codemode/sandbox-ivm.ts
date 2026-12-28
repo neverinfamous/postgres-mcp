@@ -10,7 +10,12 @@ import * as crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type ivm from "isolated-vm";
 import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  MAX_ERROR_SCAN_CHARS,
+  sanitizeLogText,
+  stripUnsafeControlChars,
+} from "../utils/log-sanitizer.js";
+import { redactPreviewSecrets } from "./security-preview.js";
 import { isRecord } from "../utils/type-guards.js";
 import {
   SANDBOX_ATTACH_AND_BIND_CLOSURE,
@@ -463,7 +468,11 @@ export async function executePgIsolate(
     return formatIsolateExecutionResult(true, parsed.value, parsed.resultBytes, undefined, logs, startTime, metricsSnapshot);
   } catch (error: unknown) {
     abortController.abort();
-    const errorMsg = sanitizeLogText(error instanceof Error ? error.message : String(error));
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const errorMsg = stripUnsafeControlChars(
+      redactPreviewSecrets(rawMsg.slice(0, MAX_ERROR_SCAN_CHARS)),
+      false,
+    );
     if (
       isolate !== undefined &&
       !isolate.isDisposed &&

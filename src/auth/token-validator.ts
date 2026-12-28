@@ -169,7 +169,7 @@ export class TokenValidator {
       const safeUri = sanitizeJwksUri(this.config.jwksUri);
       logger.error("Failed to fetch JWKS", {
         uri: safeUri,
-        error: String(error),
+        error: sanitizeLogText(String(error)),
       });
       throw new JwksFetchError(`Failed to fetch JWKS from ${safeUri}`);
     }

@@ -85,7 +85,9 @@ export function prependSequenceIfNeeded(
     const qName = `"${parsed.seqName.replace(/"/g, '""')}"`;
     return `CREATE SEQUENCE IF NOT EXISTS ${qSchema}.${qName};\n${currentDdl}`;
   }
-  return `CREATE SEQUENCE IF NOT EXISTS "${schema}"."${target}_id_seq";\n${currentDdl}`;
+  const qFallbackSchema = `"${schema.replace(/"/g, '""')}"`;
+  const qFallbackName = `"${`${target}_id_seq`.replace(/"/g, '""')}"`;
+  return `CREATE SEQUENCE IF NOT EXISTS ${qFallbackSchema}.${qFallbackName};\n${currentDdl}`;
 }
 
 export function computeLineDiff(

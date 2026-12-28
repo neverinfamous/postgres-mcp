@@ -616,7 +616,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ exists: false }] })
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_ltree_create_index");
@@ -641,7 +641,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: true }],
+        rows: [{ relkind: "i" }],
       });
 
       const tool = findTool("pg_ltree_create_index");
@@ -657,13 +657,34 @@ describe("Ltree Tools", () => {
       expect(result.alreadyExists).toBe(true);
     });
 
+    it("should fail closed with RELATION_CONFLICT when non-index relation collides", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ udt_name: "ltree" }],
+      });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r" }],
+      });
+
+      const tool = findTool("pg_ltree_create_index");
+      const result = (await tool!.handler(
+        {
+          table: "categories",
+          column: "path",
+        },
+        mockContext,
+      )) as { success: boolean; code: string };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("RELATION_CONFLICT");
+    });
+
     it("should use custom index name when provided", async () => {
       // Mock column type check
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ exists: false }] })
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_ltree_create_index");
@@ -1204,7 +1225,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: false }],
+        rows: [],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ indexname: "existing_gist_idx" }],
@@ -1230,7 +1251,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: false }],
+        rows: [],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
       mockAdapter.executeQuery.mockRejectedValueOnce(

@@ -639,4 +639,15 @@ describe("CodeModeSandbox bootstrap serialization regressions (Pass 1)", () => {
     expect(output[0]).toBe('"2026-01-01T00:00:00.000Z"');
     expect(output[1]).toBe('{"ts":"2026-01-01T00:00:00.000Z","bad":null}');
   });
+
+  it("redacts JSON and sensitive-key secrets in isolate error egress", async () => {
+    const res = await sandbox.execute(
+      `throw new Error(JSON.stringify({ dsn: "supersecret-dsn", token: "tok-12345" }));`,
+      {},
+    );
+    expect(res.success).toBe(false);
+    expect(res.error).not.toContain("supersecret-dsn");
+    expect(res.error).not.toContain("tok-12345");
+    expect(res.error).toContain("[REDACTED]");
+  });
 });

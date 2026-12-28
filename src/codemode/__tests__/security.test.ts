@@ -394,5 +394,36 @@ describe("CodeModeSecurityManager", () => {
       expect(sanitized.truncated).toBe(true);
       expect(sanitized.preview).toContain('"ts":"2026-01-01T00:00:00.000Z"');
     });
+
+    it("should strip unsafe C1/BiDi control characters from all truncation preview branches", () => {
+      const payload = `ok\u202e\u0085${"x".repeat(120_000)}`;
+      const strTrunc = security.sanitizeResult(payload) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(strTrunc.truncated).toBe(true);
+      expect(strTrunc.preview).not.toContain("\u202e");
+      expect(strTrunc.preview).not.toContain("\u0085");
+
+      const arrRows = Array.from({ length: 501 }, () => ({
+        note: "a\u202e\u0085b",
+      }));
+      const arrTrunc = security.sanitizeResult(arrRows) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(arrTrunc.truncated).toBe(true);
+      expect(arrTrunc.preview).not.toContain("\u202e");
+      expect(arrTrunc.preview).not.toContain("\u0085");
+
+      const bigObj = { data: `v\u202e\u0085${"y".repeat(120_000)}` };
+      const objTrunc = security.sanitizeResult(bigObj) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(objTrunc.truncated).toBe(true);
+      expect(objTrunc.preview).not.toContain("\u202e");
+      expect(objTrunc.preview).not.toContain("\u0085");
+    });
   });
 });

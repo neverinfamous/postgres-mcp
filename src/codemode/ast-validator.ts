@@ -4,6 +4,9 @@
  * [INTENT]: Pre-execution linear-time AST walker that rejects prototype/reflective escapes,
  * dynamic `import()`, `with` statements, `import.meta`, dynamic computed destructuring,
  * and forbidden Node/V8 runtime globals before compiling inside `isolated-vm`.
+ * [BOUNDARY]: Dynamic computed `MemberExpression` (`obj[expr]`) intentionally bypasses the
+ * static deny-list (e.g., `({})["CONSTRUCTOR".toLowerCase()]`); `isolated-vm` isolation
+ * and bootstrap intrinsic pinning remain the primary enforcement boundary.
  */
 
 import { createHash } from "node:crypto";

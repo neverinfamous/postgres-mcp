@@ -66,13 +66,13 @@ describe("code-quality audit 2026-12-27 regressions", () => {
     expect(params[1]).toEqual(["%user\\_email\\%\\\\test%"]);
   });
 
-  it("checks pg_catalog.pg_class.relkind IN ('i', 'I') for ltree index pre-check", async () => {
+  it("checks pg_catalog.pg_class.relkind for ltree index pre-check", async () => {
     const executeQuery = vi
       .fn()
       .mockResolvedValueOnce({
         rows: [{ data_type: "USER-DEFINED", udt_name: "ltree" }],
       })
-      .mockResolvedValueOnce({ rows: [{ exists: true }] })
+      .mockResolvedValueOnce({ rows: [{ relkind: "i" }] })
       .mockResolvedValueOnce({ rows: [] });
     const adapter = { executeQuery } as unknown as PostgresAdapter;
     const tool = getOperationsTools(adapter).find(
@@ -85,7 +85,7 @@ describe("code-quality audit 2026-12-27 regressions", () => {
     );
     const idxQuery = executeQuery.mock.calls
       .map((c) => String(c[0]))
-      .find((s) => s.includes("relkind IN ('i', 'I')"));
+      .find((s) => s.includes("SELECT c.relkind") && s.includes("pg_catalog.pg_class"));
     expect(idxQuery).toBeDefined();
   });
 

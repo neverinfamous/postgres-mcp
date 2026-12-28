@@ -15,6 +15,7 @@ import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   asBoolean,
+  asOptionalString,
   asString,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -290,6 +291,52 @@ function createLtreeConvertColumnTool(
   };
 }
 
+function resolveExistingLtreeIndex(
+  existingRel: Record<string, unknown> | undefined,
+  semanticRows: Record<string, unknown>[] | undefined,
+  schemaName: string,
+  idxName: string,
+  qualifiedTable: string,
+  column: string,
+): Record<string, unknown> | null {
+  if (existingRel !== undefined) {
+    const relkind = asOptionalString(existingRel["relkind"]) ?? "unknown";
+    if (relkind !== "i" && relkind !== "I") {
+      return {
+        success: false,
+        error: `Relation "${idxName}" in schema "${schemaName}" already exists with incompatible type (relkind='${relkind}').`,
+        code: "RELATION_CONFLICT",
+        category: "validation",
+        recoverable: false,
+        suggestion:
+          "Choose a different index name or drop the conflicting relation.",
+      };
+    }
+    return {
+      success: true,
+      message: `Index ${idxName} already exists`,
+      indexName: idxName,
+      table: qualifiedTable,
+      column,
+      indexType: "gist",
+      alreadyExists: true,
+    };
+  }
+  if (semanticRows && semanticRows.length > 0) {
+    const existingName = asString(semanticRows[0]?.["indexname"]);
+    return {
+      success: true,
+      message: `GiST index already exists on column "${column}" as "${existingName}"`,
+      indexName: existingName,
+      table: qualifiedTable,
+      column,
+      indexType: "gist",
+      alreadyExists: true,
+    };
+  }
+  return null;
+}
+
 async function handleLtreeCreateIndex(
   adapter: PostgresAdapter,
   params: unknown,
@@ -306,13 +353,13 @@ async function handleLtreeCreateIndex(
   await assertColumnIsLtree(adapter, schemaName, table, column, qualifiedTable);
 
   const [idxCheck, semanticCheck] = await Promise.all([
+    // [INVARIANT]: Inspect pg_class.relkind (not relkind IN ('i','I')) so non-index collisions fail closed.
     adapter.executeQuery(
-      `SELECT EXISTS(
-         SELECT 1
-         FROM pg_catalog.pg_class c
-         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('i', 'I')
-       ) as exists`,
+      `SELECT c.relkind
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2
+       LIMIT 1`,
       [schemaName, idxName],
     ),
     adapter.executeQuery(
@@ -333,30 +380,15 @@ async function handleLtreeCreateIndex(
       [schemaName, table, column],
     ),
   ]);
-  if (asBoolean(idxCheck.rows?.[0]?.["exists"])) {
-    return {
-      success: true,
-      message: `Index ${idxName} already exists`,
-      indexName: idxName,
-      table: qualifiedTable,
-      column,
-      indexType: "gist",
-      alreadyExists: true,
-    };
-  }
-
-  if (semanticCheck.rows && semanticCheck.rows.length > 0) {
-    const existingName = asString(semanticCheck.rows[0]?.["indexname"]);
-    return {
-      success: true,
-      message: `GiST index already exists on column "${column}" as "${existingName}"`,
-      indexName: existingName,
-      table: qualifiedTable,
-      column,
-      indexType: "gist",
-      alreadyExists: true,
-    };
-  }
+  const existing = resolveExistingLtreeIndex(
+    idxCheck.rows?.[0],
+    semanticCheck.rows,
+    schemaName,
+    idxName,
+    qualifiedTable,
+    column,
+  );
+  if (existing !== null) return existing;
 
   await adapter.executeQuery(
     `CREATE INDEX ${quotedIdxName} ON ${qualifiedTable} USING GIST (${quotedCol})`,

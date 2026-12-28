@@ -56,6 +56,7 @@ const UNFILTERED_CLUSTER_DB_TOOLS = new Set([
   "pg_role_list",
   "pg_role_grants",
   "pg_role_attributes",
+  "pg_role_rls_policies",
   "pg_user_roles",
   "pg_security_firewall_status",
   "pg_security_ssl_status",

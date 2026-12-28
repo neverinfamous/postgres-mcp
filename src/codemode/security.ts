@@ -175,10 +175,11 @@ export class CodeModeSecurityManager {
           originalSize: result.length,
           maxSize: 500,
           preview:
-            redactPreviewSecrets(previewText).slice(
-              0,
-              this.config.resultPreviewLength,
-            ) + `... (and ${String(result.length - 500)} more rows)`,
+            stripUnsafeControlChars(
+              redactPreviewSecrets(previewText),
+              false,
+            ).slice(0, this.config.resultPreviewLength) +
+            `... (and ${String(result.length - 500)} more rows)`,
         };
       }
 
@@ -218,8 +219,11 @@ export class CodeModeSecurityManager {
           originalSize: byteSize,
           maxSize: this.config.maxResultSize,
           preview:
-            redactPreviewSecrets(
-              serialized.substring(0, this.config.resultPreviewLength + 256),
+            stripUnsafeControlChars(
+              redactPreviewSecrets(
+                serialized.substring(0, this.config.resultPreviewLength + 256),
+              ),
+              false,
             ).substring(0, this.config.resultPreviewLength) + "...",
         };
       }
