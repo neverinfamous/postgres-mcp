@@ -185,6 +185,42 @@ describe("sendProgress", () => {
     ).rejects.toThrow("stream broken");
   });
 
+  it("should strip unsafe control chars from message and omit if blank after stripping", async () => {
+    const sendNotification = vi.fn().mockResolvedValue(undefined);
+    const ctx: ProgressContext = { sendNotification, progressToken: "tok-sec" };
+
+    await sendProgress(ctx, 1, 2, "ok\x00\x1b\u202e\nmsg");
+    await sendProgress(ctx, 2, 2, "\x00\x1f\x7f");
+
+    expect(sendNotification).toHaveBeenCalledTimes(2);
+    expect(
+      (sendNotification.mock.calls[0]![0] as { params: { message?: string } })
+        .params.message,
+    ).toBe("ok    msg");
+    expect(
+      (sendNotification.mock.calls[1]![0] as { params: { message?: string } })
+        .params.message,
+    ).toBeUndefined();
+  });
+
+  it("should skip or throw on non-finite progress or total values", async () => {
+    const sendNotification = vi.fn().mockResolvedValue(undefined);
+    const ctx: ProgressContext = { sendNotification, progressToken: "tok-nan" };
+
+    await sendProgress(ctx, Number.NaN, 5, "bad");
+    await sendProgress(ctx, 1, Number.POSITIVE_INFINITY, "bad");
+    expect(sendNotification).not.toHaveBeenCalled();
+
+    await expect(
+      sendProgress(ctx, Number.NaN, 5, undefined, { throwOnError: true }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      sendProgress(ctx, 1, Number.POSITIVE_INFINITY, undefined, {
+        throwOnError: true,
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
   it("should skip or throw when signal is aborted", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -220,6 +256,28 @@ describe("createBatchProgressReporter", () => {
     expect(sendNotification.mock.calls.map((c) => (c[0] as { params: { progress: number } }).params.progress)).toEqual([2, 4, 5]);
   });
 
+  it("should ignore duplicate completion, regressive, and non-finite current values", async () => {
+    const sendNotification = vi.fn().mockResolvedValue(undefined);
+    const ctx: ProgressContext = { sendNotification, progressToken: "tok-mono" };
+    const report = createBatchProgressReporter(ctx, 5, 2);
+
+    await report(Number.NaN, "bad");
+    await report(Number.POSITIVE_INFINITY, "inf");
+    await report(2, "step 2");
+    await report(2, "dup 2");
+    await report(1, "regressive");
+    await report(5, "done");
+    await report(5, "dup done");
+    await report(6, "past total");
+
+    expect(sendNotification).toHaveBeenCalledTimes(3);
+    expect(
+      sendNotification.mock.calls.map(
+        (c) => (c[0] as { params: { progress: number } }).params.progress,
+      ),
+    ).toEqual([2, 5, 6]);
+  });
+
   it("should no-op when ctx is undefined or total <= 0", async () => {
     const sendNotification = vi.fn().mockResolvedValue(undefined);
     const reportNoCtx = createBatchProgressReporter(undefined, 5, 1);
@@ -228,9 +286,21 @@ describe("createBatchProgressReporter", () => {
       0,
       1,
     );
+    const reportNaN = createBatchProgressReporter(
+      { sendNotification, progressToken: "tok-nan" },
+      Number.NaN,
+      1,
+    );
+    const reportInf = createBatchProgressReporter(
+      { sendNotification, progressToken: "tok-inf" },
+      Number.POSITIVE_INFINITY,
+      1,
+    );
 
     await expect(reportNoCtx(1)).resolves.toBeUndefined();
     await expect(reportZero(1)).resolves.toBeUndefined();
+    await expect(reportNaN(1)).resolves.toBeUndefined();
+    await expect(reportInf(1)).resolves.toBeUndefined();
     expect(sendNotification).not.toHaveBeenCalled();
   });
 });

@@ -25,32 +25,36 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOL_GROUPS, META_GROUPS } from "../src/filtering/tool-constants.ts";
 import {
-  CROSS_GROUP_WRAPPERS,
-  collectStaleCounts,
-  collectStrictDirectProbeDrift,
   collectWrapperMethodsByGroup,
   formatSsotMarkdown,
   scanRegexMatchesInDir,
   scanResources,
-  sliceChecklistBody,
   validateAliases,
   validateGroupExamples,
-  verifyWrapperDefinitionsInSource,
   writeReportSafely,
 } from "./verify-ssot-io.ts";
+import {
+  CROSS_GROUP_WRAPPERS,
+  collectStaleCounts,
+  collectStrictDirectProbeDrift,
+  collectTokens,
+  collectToolTokens,
+  collectUnknownDocTools,
+  collectUnknownToolInvocations,
+  extractChecklistGroup,
+  parseCliArgs,
+  sliceChecklistBody,
+  toolNameToMethodName,
+  verifyWrapperDefinitionsInSource,
+} from "./verify-ssot-checks.ts";
 
 export { formatSsotMarkdown } from "./verify-ssot-io.ts";
+export { parseCliArgs, toolNameToMethodName } from "./verify-ssot-checks.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_ROOT = path.resolve(__dirname, "..");
 
-const PG_PREFIX_RE = /^pg_/;
-const HYPHEN_RE = /-/g;
-const SNAKE_CAMEL_RE = /_([a-z])/g;
-const PG_TOOL_TOKEN_RE = /\bpg_[a-z0-9_]+\b/g;
-const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
-const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
 
 const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireChecklistBody: boolean }[] = [
@@ -87,6 +91,7 @@ export interface SuiteParityReport {
 export interface DocParityReport {
   missingFile: boolean;
   missingTools: string[];
+  unknownTools: string[];
   staleCounts: StaleCountHit[];
 }
 
@@ -106,76 +111,6 @@ export interface VerifySsotReport {
   missingSourcePaths: string[];
   suites: Record<string, SuiteParityReport>;
   docs: Record<string, DocParityReport>;
-}
-
-function collectToolTokens(text: string): Set<string> {
-  const tools = new Set<string>();
-  PG_TOOL_TOKEN_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = PG_TOOL_TOKEN_RE.exec(text)) !== null) tools.add(m[0]);
-  return tools;
-}
-
-function collectTokens(text: string): { tools: Set<string>; calls: Set<string>; topLevelCalls: Set<string> } {
-  const tools = collectToolTokens(text);
-  const calls = new Set<string>();
-  PG_CODEMODE_CALL_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = PG_CODEMODE_CALL_RE.exec(text)) !== null) {
-    calls.add(`${m[1]}.${m[2]}`);
-  }
-  const topLevelCalls = new Set<string>();
-  PG_TOP_LEVEL_CALL_RE.lastIndex = 0;
-  while ((m = PG_TOP_LEVEL_CALL_RE.exec(text)) !== null) {
-    const fn = m[1];
-    if (fn !== undefined) topLevelCalls.add(fn);
-  }
-  return { tools, calls, topLevelCalls };
-}
-
-/**
- * Convert canonical `pg_*` tool name to its camelCase Code Mode method name.
- * Mirrors `toolNameToMethodName` in `src/codemode/api/group-api.ts`.
- */
-export function toolNameToMethodName(toolName: string, groupName: string): string {
-  let name = toolName.replace(PG_PREFIX_RE, "");
-  const groupPrefix = groupName.replace(HYPHEN_RE, "_") + "_";
-  if (name.startsWith(groupPrefix)) name = name.substring(groupPrefix.length);
-  return name.replace(SNAKE_CAMEL_RE, (_, letter: string) => letter.toUpperCase());
-}
-
-/**
- * Parse CLI arguments strictly; rejects blank paths, NUL bytes, missing flag
- * values, unknown flags, and unexpected positional arguments.
- */
-export function parseCliArgs(argv: readonly string[]): ParsedVerifyArgs {
-  let json = false;
-  let outputPath: string | undefined;
-  let endOfOptions = false;
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    if (arg.trim() === "" || arg.includes("\0")) {
-      return { ok: false, error: 'Blank or NUL-containing argument is not allowed. Supported flags: "--json", "--output <path>".' };
-    }
-    if (!endOfOptions && arg === "--") { endOfOptions = true; continue; }
-    if (endOfOptions) {
-      return { ok: false, error: `Unexpected positional argument "${arg}". Supported flags: "--json", "--output <path>".` };
-    }
-    if (arg === "--json") { json = true; continue; }
-    if (arg === "--output") {
-      const next = argv[i + 1];
-      if (next === undefined || next.trim() === "" || next.includes("\0")) {
-        return { ok: false, error: 'Missing or invalid path after "--output".' };
-      }
-      outputPath = next;
-      i++;
-      continue;
-    }
-    return { ok: false, error: `Unknown argument "${arg}". Supported flags: "--json", "--output <path>".` };
-  }
-
-  return { ok: true, json, outputPath };
 }
 
 function readMarkdownDir(dirPath: string): { name: string; text: string }[] {
@@ -202,7 +137,10 @@ function hasCodeModeCall(
   for (const alias of aliasesByTarget.get(canonicalMethod) ?? []) {
     if (calls.has(`${group}.${alias}`)) return true;
   }
-  for (const wrapper of CROSS_GROUP_WRAPPERS[tool] ?? []) {
+  const wrappers = Object.hasOwn(CROSS_GROUP_WRAPPERS, tool)
+    ? (CROSS_GROUP_WRAPPERS[tool] ?? [])
+    : [];
+  for (const wrapper of wrappers) {
     if (calls.has(`${wrapper.group}.${wrapper.method}`)) return true;
   }
   return false;
@@ -210,6 +148,7 @@ function hasCodeModeCall(
 
 function checkSuitesParity(
   rootDir: string,
+  allTools: ReadonlySet<string>,
   groupEntries: readonly [string, readonly string[]][],
   canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   aliasesByGroupAndTarget: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>,
@@ -220,23 +159,55 @@ function checkSuitesParity(
   const suites: Record<string, SuiteParityReport> = {};
   for (const { relDir, allowCodeModeSyntax, requireChecklistBody } of SUITE_DIRS) {
     const files = readMarkdownDir(path.join(rootDir, relDir));
-    const checklistText = files
-      .filter((f) => f.name.toLowerCase() !== "readme.md")
-      .map((f) => (requireChecklistBody ? sliceChecklistBody(f.text) : f.text))
-      .join("\n");
-    const { tools: foundTools, calls: foundCalls, topLevelCalls: foundTopLevelCalls } = collectTokens(checklistText);
+    const checklistFiles = files.filter((f) => f.name.toLowerCase() !== "readme.md");
+    const bodyByFile = checklistFiles.map((f) => ({
+      name: f.name,
+      body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text,
+    }));
+    // [INVARIANT]: Tokenize each checklist body once and merge into both suite-wide
+    // and per-group sets so cross-group setup/cleanup mentions cannot mask deletions.
+    const foundTools = new Set<string>();
+    const foundCalls = new Set<string>();
+    const foundTopLevelCalls = new Set<string>();
+    const tokensByGroup = new Map<string, { tools: Set<string>; calls: Set<string> }>();
+    const unknownToolCalls = new Set<string>();
+    for (const f of bodyByFile) {
+      const parsed = collectTokens(f.body);
+      for (const t of parsed.tools) foundTools.add(t);
+      for (const c of parsed.calls) foundCalls.add(c);
+      for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
+      for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
+      if (!requireChecklistBody) continue;
+      const fileGroup = extractChecklistGroup(f.name);
+      if (fileGroup === undefined) continue;
+      const existing = tokensByGroup.get(fileGroup);
+      if (existing === undefined) {
+        tokensByGroup.set(fileGroup, { tools: new Set(parsed.tools), calls: new Set(parsed.calls) });
+      } else {
+        for (const t of parsed.tools) existing.tools.add(t);
+        for (const c of parsed.calls) existing.calls.add(c);
+      }
+    }
+
     const missingTools: string[] = [];
     const unresolvedCalls: string[] = [];
 
     for (const [group, tools] of groupEntries) {
       const byTarget = aliasesByGroupAndTarget.get(group) ?? new Map<string, string[]>();
+      const scoped = tokensByGroup.get(group.toLowerCase());
+      const checkTools = scoped?.tools ?? foundTools;
+      const checkCalls = scoped?.calls ?? foundCalls;
       for (const tool of tools) {
-        if (tool === "pg_execute_code" || foundTools.has(tool)) continue;
-        if (allowCodeModeSyntax && hasCodeModeCall(tool, group, toolNameToMethodName(tool, group), byTarget, foundCalls)) {
+        if (tool === "pg_execute_code" || checkTools.has(tool)) continue;
+        if (allowCodeModeSyntax && hasCodeModeCall(tool, group, toolNameToMethodName(tool, group), byTarget, checkCalls)) {
           continue;
         }
         missingTools.push(`${tool} (${group})`);
       }
+    }
+
+    for (const unknownTool of unknownToolCalls) {
+      unresolvedCalls.push(`unknown tool ${unknownTool}()`);
     }
 
     if (allowCodeModeSyntax) {
@@ -288,7 +259,7 @@ function checkDocsParity(
   for (const { relPath, requireAllTools } of DOC_FILES) {
     const fullPath = path.join(rootDir, relPath);
     if (!fs.existsSync(fullPath)) {
-      docs[relPath] = { missingFile: true, missingTools: [], staleCounts: [] };
+      docs[relPath] = { missingFile: true, missingTools: [], unknownTools: [], staleCounts: [] };
       continue;
     }
     const text = fs.readFileSync(fullPath, "utf8");
@@ -298,9 +269,14 @@ function checkDocsParity(
           return [...allTools].filter((tool) => !foundTools.has(tool));
         })()
       : [];
+    const unknownTools =
+      relPath === "test-server/Tool-Reference.md"
+        ? collectUnknownDocTools(text, allTools)
+        : [];
     docs[relPath] = {
       missingFile: false,
       missingTools,
+      unknownTools,
       staleCounts: collectStaleCounts([{ name: relPath, text }]),
     };
   }
@@ -312,7 +288,8 @@ function checkDocsParity(
  * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
  * suite file-count mismatch, unresolved Code Mode call (or Code Mode syntax leaked
  * into `test-tool-groups/`), strict direct-probe drift (`strictDirectProbes`), missing source path,
- * missing doc file, missing tool reference, or stale count across suites/docs.
+ * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`),
+ * or stale count across suites/docs.
  */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const groupEntries = Object.entries(TOOL_GROUPS);
@@ -340,6 +317,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const brokenExamples = validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup);
   const suites = checkSuitesParity(
     rootDir,
+    allTools,
     groupEntries,
     canonicalByGroup,
     aliasesByGroupAndTarget,
@@ -364,7 +342,9 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const hasSuiteDrift = Object.values(suites).some(
     (s) => s.missingTools.length > 0 || s.unresolvedCalls.length > 0 || s.staleCounts.length > 0 || s.strictDirectProbes.length > 0,
   );
-  const hasDocDrift = Object.values(docs).some((d) => d.missingFile || d.missingTools.length > 0 || d.staleCounts.length > 0);
+  const hasDocDrift = Object.values(docs).some(
+    (d) => d.missingFile || d.missingTools.length > 0 || d.unknownTools.length > 0 || d.staleCounts.length > 0,
+  );
   const ok =
     duplicateTools.length === 0 &&
     brokenAliases.length === 0 &&
@@ -437,10 +417,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
       }
     }
     for (const [doc, info] of Object.entries(report.docs)) {
-      if (info.missingFile || info.missingTools.length > 0 || info.staleCounts.length > 0) {
+      if (info.missingFile || info.missingTools.length > 0 || info.unknownTools.length > 0 || info.staleCounts.length > 0) {
         const missingTag = info.missingFile ? "missingFile=true " : "";
+        const unknownTag = info.unknownTools.length > 0 ? ` unknownTools=${String(info.unknownTools.length)}` : "";
         console.error(
-          `  Doc ${doc}: ${missingTag}missing=${String(info.missingTools.length)} staleCounts=${String(info.staleCounts.length)}`,
+          `  Doc ${doc}: ${missingTag}missing=${String(info.missingTools.length)}${unknownTag} staleCounts=${String(info.staleCounts.length)}`,
         );
       }
     }

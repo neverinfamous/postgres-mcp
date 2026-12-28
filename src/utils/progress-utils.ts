@@ -6,6 +6,7 @@
  */
 
 import type { RequestContext } from "../types/index.js";
+import { stripUnsafeControlChars } from "./log-sanitizer.js";
 import { isRecord } from "./type-guards.js";
 
 /** Minimal structural interface for servers capable of sending progress notifications */
@@ -89,6 +90,16 @@ export async function sendProgress(
     return;
   }
 
+  if (!Number.isFinite(progress) || (total !== undefined && !Number.isFinite(total))) {
+    if (options?.throwOnError === true) {
+      throw new RangeError("Progress and total values must be finite numbers");
+    }
+    return;
+  }
+
+  const sanitizedMessage =
+    message !== undefined ? stripUnsafeControlChars(message).trim() : undefined;
+
   try {
     const notification = {
       method: "notifications/progress" as const,
@@ -96,7 +107,8 @@ export async function sendProgress(
         progressToken: ctx.progressToken,
         progress,
         ...(total !== undefined && { total }),
-        ...(message !== undefined && message !== "" && { message }),
+        ...(sanitizedMessage !== undefined &&
+          sanitizedMessage !== "" && { message: sanitizedMessage }),
       },
     };
 
@@ -121,16 +133,19 @@ export function createBatchProgressReporter(
   total: number,
   throttle = 10,
 ): (current: number, message?: string) => Promise<void> {
-  if (ctx === undefined || total <= 0) {
+  if (ctx === undefined || !Number.isFinite(total) || total <= 0) {
     return () => Promise.resolve();
   }
   const step = Number.isFinite(throttle) ? Math.max(1, Math.trunc(throttle)) : 10;
   let lastReported = 0;
 
   return async (current: number, message?: string) => {
+    if (!Number.isFinite(current) || current <= lastReported) {
+      return;
+    }
     if (current - lastReported >= step || current >= total) {
-      await sendProgress(ctx, current, total, message);
       lastReported = current;
+      await sendProgress(ctx, current, total, message);
     }
   };
 }

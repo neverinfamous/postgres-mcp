@@ -10,14 +10,16 @@ import {
   verifySsot,
 } from "../../scripts/verify-ssot.ts";
 import {
-  collectStaleCounts,
-  collectStrictDirectProbeDrift,
   collectWrapperMethodsByGroup,
-  sliceChecklistBody,
   validateAliases,
   validateGroupExamples,
-  verifyWrapperDefinitionsInSource,
 } from "../../scripts/verify-ssot-io.ts";
+import {
+  collectStaleCounts,
+  collectStrictDirectProbeDrift,
+  sliceChecklistBody,
+  verifyWrapperDefinitionsInSource,
+} from "../../scripts/verify-ssot-checks.ts";
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 
 describe("scripts/verify-ssot.ts", () => {
@@ -496,6 +498,88 @@ describe("scripts/verify-ssot.ts", () => {
           "hand-wired method missing in api/group-api.ts: text.soundex",
         );
         expect(verifyWrapperDefinitionsInSource(process.cwd())).toEqual([]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("detects unheaded Tool Group counts, singular (1 tool) headers, unknown tools, and own-group checklist omissions", () => {
+      const staleHits = collectStaleCounts([
+        {
+          name: "sample.md",
+          text: [
+            "admin Tool Group (12 tools +1 code mode):",
+            "## codemode (2 tool)",
+            "### monitoring Group Tools (9 tools)",
+            "admin Tool Group (13 tools +1 code mode):",
+          ].join("\n"),
+        },
+      ]);
+      expect(staleHits).toEqual([
+        { file: "sample.md", line: 1, match: "admin (12 != 13 tools)" },
+        { file: "sample.md", line: 2, match: "codemode (2 != 1 tools)" },
+      ]);
+
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-own-group-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(
+          tmpRoot,
+          "test-server/test-tool-groups-codemode",
+        );
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allTools = Object.values(TOOL_GROUPS).flat();
+        const adminTools = TOOL_GROUPS.admin ?? [];
+        const coreTools = TOOL_GROUPS.core ?? [];
+        const otherNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode" && g !== "admin" && g !== "core")
+          .flatMap(([, tools]) => tools);
+
+        // Put `pg_truncate` inside admin's checklist instead of core's own checklist.
+        fs.writeFileSync(
+          path.join(tgDir, "test-tool-group-admin.md"),
+          `**Checklist:**\n${adminTools.join("\n")}\npg_truncate\npg_fake_tool({ foo: 1 })\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tgDir, "test-tool-group-core-part1.md"),
+          `**Checklist:**\n${coreTools.filter((t) => t !== "pg_truncate").join("\n")}\n${otherNonCodemode.join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "test-tool-group-codemode-all.md"),
+          `**Checklist:**\n${allTools.filter((t) => t !== "pg_execute_code").join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "test-tools-advanced-all.md"),
+          allTools.filter((t) => t !== "pg_execute_code").join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/Tool-Reference.md"),
+          `${allTools.join("\n")}\n| \`pg_removed_tool\` | Removed |\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suites["test-server/test-tool-groups"]?.missingTools).toContain(
+          "pg_truncate (core)",
+        );
+        expect(report.suites["test-server/test-tool-groups"]?.unresolvedCalls).toContain(
+          "unknown tool pg_fake_tool()",
+        );
+        expect(report.docs["test-server/Tool-Reference.md"]?.unknownTools).toEqual([
+          "pg_removed_tool",
+        ]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }

@@ -54,6 +54,7 @@ postgres-mcp/
 │   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
 │   ├── update-code-map.ts                        # Regenerates tool-group, prompt, and resource tables in test-server/code-map.md
 │   ├── verify-pg18-exporter-queries.ts           # Verifies PG 18 postgres_exporter queries.yaml against live PostgreSQL
+│   ├── verify-ssot-checks.ts                     # Checklist slicing, stale-count, unknown-tool, and own-group SSoT checks
 │   ├── verify-ssot-io.ts                         # Cohesive formatting and bounded symlink-safe output helpers split
 │   └── verify-ssot.ts                            # Verifies tool, alias, prompt, resource, and test-suite SSoT parity
 ├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
@@ -62,7 +63,7 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (50 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (51 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (388 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (16 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (34 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement

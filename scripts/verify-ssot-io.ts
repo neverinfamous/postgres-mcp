@@ -4,9 +4,6 @@
  * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
  * `GROUP_EXAMPLES` callable-method validation (`validateGroupExamples`),
  * prompt/resource source scanning (`scanRegexMatchesInDir` / `scanResources`),
- * checklist slicing (`sliceChecklistBody`), broadened stale-count scanning (`collectStaleCounts`),
- * strict unknown-key direct-MCP probe scanning (`collectStrictDirectProbeDrift`),
- * `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS` (`collectWrapperMethodsByGroup`),
  * and symlink/TOCTOU-safe output helpers for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
  */
@@ -18,10 +15,13 @@ import { METHOD_ALIASES } from "../src/codemode/api/maps-aliases.ts";
 import { GROUP_EXAMPLES } from "../src/codemode/api/maps-examples.ts";
 import { TOP_LEVEL_ALIASES_PART_1 } from "../src/codemode/api/aliases-part1.ts";
 import { TOP_LEVEL_ALIASES_PART_2 } from "../src/codemode/api/aliases-part2.ts";
-import type { StaleCountHit, VerifySsotReport } from "./verify-ssot.ts";
+import {
+  CROSS_GROUP_WRAPPERS,
+  HAND_WIRED_GROUP_METHODS,
+} from "./verify-ssot-checks.ts";
+import type { VerifySsotReport } from "./verify-ssot.ts";
 
 const TOP_LEVEL_ALIASES = [...TOP_LEVEL_ALIASES_PART_1, ...TOP_LEVEL_ALIASES_PART_2];
-const LINE_SPLIT_RE = /\r?\n/;
 const EXAMPLE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const RESOURCE_URI_RE = /uri:\s*"(postgres:\/\/[^"]+)"/g;
 const SERVER_RESOURCE_URI_RE = /"(postgres:\/\/[^"]+)"/g;
@@ -30,49 +30,6 @@ const SERVER_RESOURCE_FILES: readonly string[] = [
   "src/server/observability.ts",
   "src/server/table-resource.ts",
 ];
-const STALE_COUNT_RE =
-  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
-const GROUP_COUNT_RE =
-  /^#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool Group|Group Tools)\s+)?\((\d+)\s*(?:tools\b|\+\s*1\b)/i;
-const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools\)/gi;
-const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
-  Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
-);
-const DIRECT_UNKNOWN_KEY_PROBE_RE =
-  /\bpg_[a-z0-9_]+\(\s*\{[^}]*\b(?:unexpected|unknown)[a-zA-Z0-9_]*\s*:/;
-const STRICT_EXPECTATION_RE =
-  /\.strict\(\)|code:\s*"VALIDATION_ERROR"|structured\s+`?VALIDATION_ERROR`?/;
-const ALLOWS_STRIPPED_SUCCESS_RE =
-  /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
-
-// [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
-export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
-  pg_replication_status: [{ group: "monitoring", method: "replicationStatus" }],
-  pg_recovery_status: [{ group: "monitoring", method: "recoveryStatus" }],
-};
-
-// [INVARIANT]: Intentional hand-wired helper methods exposed on `PgApi` groups in `src/codemode/api/group-api.ts`.
-const HAND_WIRED_GROUP_METHODS: Readonly<Record<string, readonly string[]>> = {
-  text: ["soundex", "metaphone"],
-  performance: ["blockingQueries", "longRunningQueries", "runningQueries", "analyzeTable"],
-};
-
-// [INVARIANT]: Fails closed (returns `""`) when no checklist marker is found so header-only files cannot mask missing tools.
-export function sliceChecklistBody(text: string): string {
-  const markers = [
-    "**Checklist:**",
-    "**Checklist**",
-    "### Category",
-    "#### Deterministic Checklist",
-    "> **Instructions**:",
-  ];
-  let earliest = -1;
-  for (const marker of markers) {
-    const idx = text.indexOf(marker);
-    if (idx !== -1 && (earliest === -1 || idx < earliest)) earliest = idx;
-  }
-  return earliest === -1 ? "" : text.slice(earliest);
-}
 
 export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>();
@@ -271,119 +228,6 @@ export function scanResources(rootDir: string, missingSourcePaths: string[]): st
   return [...uris].sort();
 }
 
-export function collectStaleCounts(
-  files: readonly { name: string; text: string }[],
-): StaleCountHit[] {
-  const hits: StaleCountHit[] = [];
-  for (const file of files) {
-    const lines = file.text.split(LINE_SPLIT_RE);
-    for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      STALE_COUNT_RE.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = STALE_COUNT_RE.exec(line)) !== null) {
-        hits.push({ file: file.name, line: idx + 1, match: match[0] });
-      }
-      const hdr = GROUP_COUNT_RE.exec(line);
-      const hdrExpected =
-        hdr?.[1] !== undefined ? TOOL_GROUP_COUNTS.get(hdr[1].toLowerCase()) : undefined;
-      if (hdrExpected !== undefined && hdr?.[1] !== undefined && hdr[2] !== undefined) {
-        const actual = Number.parseInt(hdr[2], 10);
-        if (actual !== hdrExpected) {
-          hits.push({
-            file: file.name,
-            line: idx + 1,
-            match: `${hdr[1]} (${String(actual)} != ${String(hdrExpected)} tools)`,
-          });
-        }
-      } else {
-        TABLE_GROUP_COUNT_RE.lastIndex = 0;
-        let tm: RegExpExecArray | null;
-        while ((tm = TABLE_GROUP_COUNT_RE.exec(line)) !== null) {
-          const gName = tm[1];
-          const countStr = tm[2];
-          if (gName === undefined || countStr === undefined) continue;
-          const expected = TOOL_GROUP_COUNTS.get(gName.toLowerCase());
-          const actual = Number.parseInt(countStr, 10);
-          if (expected !== undefined && actual !== expected) {
-            hits.push({
-              file: file.name,
-              line: idx + 1,
-              match: `${gName} (${String(actual)} != ${String(expected)} tools)`,
-            });
-          }
-        }
-      }
-    }
-  }
-  return hits;
-}
-
-/**
- * Verify hardcoded `CROSS_GROUP_WRAPPERS` and `HAND_WIRED_GROUP_METHODS`
- * remain assigned in `src/codemode/api/{index,group-api,performance-wrappers}.ts`.
- * [BOUNDARY]: Reports missing source files explicitly when `src/codemode/api` exists;
- * skips cleanly for minimal synthetic `rootDir` fixtures that omit `src/codemode/api`.
- */
-export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
-  const issues: string[] = [];
-  const apiDir = path.join(rootDir, "src/codemode/api");
-  if (!fs.existsSync(apiDir)) return issues;
-  const readReq = (rel: string): string | null => {
-    const p = path.join(rootDir, rel);
-    if (!fs.existsSync(p)) {
-      issues.push(`wrapper source file missing: ${rel}`);
-      return null;
-    }
-    return fs.readFileSync(p, "utf8");
-  };
-  const apiIndex = readReq("src/codemode/api/index.ts");
-  if (apiIndex !== null) {
-    for (const wrappers of Object.values(CROSS_GROUP_WRAPPERS)) {
-      for (const w of wrappers) {
-        if (!apiIndex.includes(`this.${w.group}["${w.method}"] =`)) {
-          issues.push(`cross-group wrapper missing in api/index.ts: ${w.group}.${w.method}`);
-        }
-      }
-    }
-  }
-  const groupApi = readReq("src/codemode/api/group-api.ts");
-  const perfWrappers = readReq("src/codemode/api/performance-wrappers.ts");
-  for (const [group, methods] of Object.entries(HAND_WIRED_GROUP_METHODS)) {
-    const src = group === "performance" ? perfWrappers : groupApi;
-    if (src === null) continue;
-    for (const method of methods) {
-      if (!src.includes(`api["${method}"] =`)) {
-        issues.push(`hand-wired method missing in api/${group === "performance" ? "performance-wrappers" : "group-api"}.ts: ${group}.${method}`);
-      }
-    }
-  }
-  return issues;
-}
-
-/**
- * Flag direct-MCP checklist lines that probe `{unexpected*: ...}` / `{unknown*: ...}`
- * and assert `.strict()` or `VALIDATION_ERROR` without allowing stripped-key success.
- */
-export function collectStrictDirectProbeDrift(
-  files: readonly { name: string; text: string }[],
-): StaleCountHit[] {
-  const hits: StaleCountHit[] = [];
-  for (const file of files) {
-    if (file.name.toLowerCase() === "readme.md") continue;
-    const lines = file.text.split(LINE_SPLIT_RE);
-    for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      const probeMatch = DIRECT_UNKNOWN_KEY_PROBE_RE.exec(line);
-      if (probeMatch === null) continue;
-      if (STRICT_EXPECTATION_RE.test(line) && !ALLOWS_STRIPPED_SUCCESS_RE.test(line)) {
-        hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
-      }
-    }
-  }
-  return hits;
-}
-
 export function formatSsotMarkdown(report: VerifySsotReport): string {
   const lines: string[] = [
     "# postgres-mcp SSoT Inventory", "",
@@ -422,7 +266,8 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
   lines.push("", "## Doc Parity");
   for (const [doc, info] of Object.entries(report.docs)) {
     const missingTag = info.missingFile ? "missingFile=true, " : "";
-    lines.push(`- \`${doc}\`: ${missingTag}missing=${String(info.missingTools.length)}, staleCounts=${String(info.staleCounts.length)}`);
+    const unknownTag = info.unknownTools.length > 0 ? `, unknownTools=${String(info.unknownTools.length)} (${info.unknownTools.join(", ")})` : "";
+    lines.push(`- \`${doc}\`: ${missingTag}missing=${String(info.missingTools.length)}, staleCounts=${String(info.staleCounts.length)}${unknownTag}`);
   }
 
   return lines.join("\n") + "\n";
@@ -431,12 +276,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
 const isEnoent = (err: unknown): boolean =>
   typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
 
-/**
- * [SIDE-EFFECT]: Creates parent directories and writes the Markdown report.
- * [BOUNDARY]: Rejects ancestor symlinks, target symlinks/non-regular files, and TOCTOU identity swaps (`O_NOFOLLOW` + `dev`/`ino` before `ftruncateSync`).
- */
-export function writeReportSafely(resolvedOut: string, content: string): void {
-  const dir = path.dirname(resolvedOut);
+function assertNoSymlinkAncestors(dir: string): void {
   const parsed = path.parse(dir);
   let cur = parsed.root;
   const rel = dir.slice(parsed.root.length);
@@ -451,6 +291,15 @@ export function writeReportSafely(resolvedOut: string, content: string): void {
       throw err;
     }
   }
+}
+
+/**
+ * [SIDE-EFFECT]: Creates parent directories and writes the Markdown report.
+ * [BOUNDARY]: Rejects ancestor symlinks, target symlinks/non-regular files, and TOCTOU identity swaps (`O_NOFOLLOW` + `dev`/`ino` before `ftruncateSync`).
+ */
+export function writeReportSafely(resolvedOut: string, content: string): void {
+  const dir = path.dirname(resolvedOut);
+  assertNoSymlinkAncestors(dir);
   let pre: fs.BigIntStats | undefined;
   try {
     pre = fs.lstatSync(resolvedOut, { bigint: true });
@@ -461,6 +310,7 @@ export function writeReportSafely(resolvedOut: string, content: string): void {
     if (!isEnoent(err)) throw err;
   }
   fs.mkdirSync(dir, { recursive: true });
+  assertNoSymlinkAncestors(dir);
   const flags =
     pre === undefined
       ? fs.constants.O_WRONLY |
@@ -470,6 +320,7 @@ export function writeReportSafely(resolvedOut: string, content: string): void {
       : fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0);
   const fd = fs.openSync(resolvedOut, flags, 0o644);
   try {
+    assertNoSymlinkAncestors(dir);
     const st = fs.fstatSync(fd, { bigint: true });
     if (!st.isFile() || (pre !== undefined && (st.dev !== pre.dev || st.ino !== pre.ino))) {
       throw new Error(`Refusing to write --output after target identity changed: ${resolvedOut}`);
