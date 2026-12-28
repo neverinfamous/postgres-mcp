@@ -112,7 +112,11 @@ function normalizeSingleArg(
     return wrapKey !== undefined ? { [wrapKey]: arg } : arg;
   }
 
-  if (typeof arg === "string") {
+  if (
+    typeof arg === "string" ||
+    typeof arg === "number" ||
+    typeof arg === "boolean"
+  ) {
     const paramMapping = resolveGroupMap(
       POSITIONAL_PARAM_MAP,
       methodName,
@@ -124,7 +128,9 @@ function normalizeSingleArg(
     if (Array.isArray(paramMapping) && paramMapping[0] !== undefined) {
       return { [paramMapping[0]]: arg };
     }
-    return { sql: arg, query: arg, table: arg, name: arg };
+    if (typeof arg === "string") {
+      return { sql: arg, query: arg, table: arg, name: arg };
+    }
   }
 
   return arg;

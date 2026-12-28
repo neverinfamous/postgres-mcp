@@ -251,19 +251,29 @@ async function executeMigrationApplyTx(
 
     await adapter.commitTransaction(transactionId);
   } catch (err: unknown) {
+    let rolledBack = false;
     try {
       await adapter.rollbackTransaction(transactionId);
-    } catch {
-      // Best-effort rollback — transaction may already be committed or broken
+      rolledBack = true;
+    } catch (rbErr: unknown) {
+      logger.warn("Failed to rollback failed migration transaction", {
+        version: sanitizeLogText(parsed.version),
+        error: sanitizeLogText(
+          rbErr instanceof Error ? rbErr.message : String(rbErr),
+        ),
+      });
     }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
     // [INVARIANT]: Must run after rollbackTransaction so the 'failed' audit row persists outside the aborted tx.
     const recorded = await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
+    const rollbackNote = rolledBack
+      ? " Transaction was rolled back."
+      : " Rollback outcome could not be confirmed.";
     const recordNote = recorded
       ? ""
       : " Failed to persist the 'failed' migration tracking record.";
     throw new QueryError(
-      `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.${recordNote}`,
+      `Migration "${parsed.version}" failed: ${message}.${rollbackNote}${recordNote}`,
     );
   }
 

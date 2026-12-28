@@ -107,6 +107,7 @@ export function startBackgroundSystemDb(
   const initPromise = systemDb
     .init()
     .then(() => {
+      if (!systemDb.isReady()) return;
       auditLogger.setSystemDb(systemDb);
       metrics.setSystemDb(systemDb);
     })

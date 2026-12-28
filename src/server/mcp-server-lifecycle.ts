@@ -10,7 +10,7 @@ import {
   createAuditInterceptor,
   type AuditConfig,
 } from "../audit/index.js";
-import type { SystemDb } from "../observability/system-db.js";
+import { metrics, type SystemDb } from "../observability/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
@@ -155,17 +155,30 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
     if (hasSetBackupManager(refs.adapter)) {
       refs.adapter.setBackupManager(null);
     }
-    if (refs.systemDb !== null) {
-      const db = refs.systemDb;
-      const closeDb = (): void => {
+    const db = refs.systemDb;
+    const closeMetricsAndDb = (): void => {
+      try {
+        metrics.close();
+      } catch (closeErr: unknown) {
+        logger.error("Failed to close metrics during init rollback", {
+          error: sanitizeLogText(
+            closeErr instanceof Error ? closeErr.message : String(closeErr),
+          ),
+        });
+      }
+      if (db !== null) {
         try {
           db.close();
-        } catch {
-          // Best-effort SQLite close during init rollback
+        } catch (closeErr: unknown) {
+          logger.error("Failed to close SystemDb during init rollback", {
+            error: sanitizeLogText(
+              closeErr instanceof Error ? closeErr.message : String(closeErr),
+            ),
+          });
         }
-      };
-      void auditCloseDone.finally(closeDb);
-    }
+      }
+    };
+    void auditCloseDone.finally(closeMetricsAndDb);
   }
 }
 
@@ -361,15 +374,28 @@ function rollbackPartialAuditInit(
   if (hasSetBackupManager(adapter)) {
     adapter.setBackupManager(null);
   }
-  if (sidecar !== null) {
-    const db = sidecar.systemDb;
-    const closeDb = (): void => {
+  const db = sidecar?.systemDb ?? null;
+  const closeMetricsAndDb = (): void => {
+    try {
+      metrics.close();
+    } catch (closeErr: unknown) {
+      logger.error("Failed to close metrics during init rollback", {
+        error: sanitizeLogText(
+          closeErr instanceof Error ? closeErr.message : String(closeErr),
+        ),
+      });
+    }
+    if (db !== null) {
       try {
         db.close();
-      } catch {
-        // Best-effort SQLite close during init rollback
+      } catch (closeErr: unknown) {
+        logger.error("Failed to close SystemDb during init rollback", {
+          error: sanitizeLogText(
+            closeErr instanceof Error ? closeErr.message : String(closeErr),
+          ),
+        });
       }
-    };
-    void auditCloseDone.finally(closeDb);
-  }
+    }
+  };
+  void auditCloseDone.finally(closeMetricsAndDb);
 }

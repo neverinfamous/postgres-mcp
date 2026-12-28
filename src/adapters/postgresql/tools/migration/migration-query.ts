@@ -167,13 +167,15 @@ async function findMigrationForRollback(
   const rollbackSql = asNullableString(row["rollback_sql"]);
 
   if (rowStatus === "rolled_back") {
+    const safeVersion = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
     throw new ValidationError(
-      `Migration "${rowVersion}" (id: ${String(rowId)}) has already been rolled back.`,
+      `Migration "${safeVersion}" (id: ${String(rowId)}) has already been rolled back.`,
     );
   }
   if (rollbackSql === null) {
+    const safeVersion = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
     throw new ValidationError(
-      `Migration "${rowVersion}" (id: ${String(rowId)}) has no rollback SQL stored. Manual rollback required.`,
+      `Migration "${safeVersion}" (id: ${String(rowId)}) has no rollback SQL stored. Manual rollback required.`,
     );
   }
 
