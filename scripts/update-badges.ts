@@ -242,7 +242,7 @@ function updateBadgeTargetFileWithStatus(
   let fd: number | undefined;
   try {
     if (!fs.constants.O_NOFOLLOW) {
-      const preStat = fs.lstatSync(filePath);
+      const preStat = fs.lstatSync(filePath, { bigint: true });
       if (preStat.isSymbolicLink() || !preStat.isFile()) {
         console.error(
           `Failed updating ${file}: target is a symlink or non-regular file.`,
@@ -251,10 +251,10 @@ function updateBadgeTargetFileWithStatus(
         return { updated: false, failed: true };
       }
       fd = fs.openSync(filePath, openFlags);
-      const fileStat = fs.fstatSync(fd);
+      const fileStat = fs.fstatSync(fd, { bigint: true });
       if (
         !fileStat.isFile() ||
-        (preStat.ino !== 0 &&
+        (preStat.ino !== 0n &&
           (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino))
       ) {
         console.error(
@@ -265,7 +265,7 @@ function updateBadgeTargetFileWithStatus(
       }
     } else {
       fd = fs.openSync(filePath, openFlags);
-      const fileStat = fs.fstatSync(fd);
+      const fileStat = fs.fstatSync(fd, { bigint: true });
       if (!fileStat.isFile()) {
         console.error(
           `Failed updating ${file}: target is a symlink or non-regular file.`,
@@ -376,6 +376,7 @@ export function updateBadges(options: UpdateBadgesOptions = {}): number {
       coverageOnly: parsed.coverageOnly,
       e2eOnly: parsed.e2eOnly,
       allowPartial: parsed.allowPartial,
+      strict: parsed.strict,
     });
   } catch (err: unknown) {
     console.error(err instanceof Error ? err.message : String(err));

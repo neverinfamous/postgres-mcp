@@ -123,17 +123,17 @@ export const UserPrivilegesSchemaBase = z.object({
   user: z.string().optional().describe("Filter by role name"),
   includeRoles: z
     .boolean()
-    .default(true)
+    .optional()
     .describe("Include role membership information"),
   summary: z
     .boolean()
-    .default(false)
+    .optional()
     .describe(
       "Return condensed summary (privilege counts) instead of full details",
     ),
   includeGrants: z
     .boolean()
-    .default(false)
+    .optional()
     .describe("Include up to 100 object-level table grants per role"),
   limit: z
     .number()
@@ -144,6 +144,9 @@ export const UserPrivilegesSchemaBase = z.object({
 export const UserPrivilegesSchema = z.preprocess(
   defaultToEmpty,
   UserPrivilegesSchemaBase.extend({
+    includeRoles: z.boolean().default(true).describe("Include role membership"),
+    summary: z.boolean().default(false).describe("Return condensed summary"),
+    includeGrants: z.boolean().default(false).describe("Include table grants"),
     limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
   }),
 );

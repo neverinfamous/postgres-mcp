@@ -275,14 +275,14 @@ async function handleListConstraints(
     }
 
     const inputSchema =
-      parsed.schema !== undefined && parsed.schema !== ""
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
         ? parsed.schema
         : undefined;
     const { schema, table } = splitSchemaTable(parsed.table, inputSchema);
     const schemaName = schema ?? "public";
 
     const effectiveSchema =
-      schema !== undefined && schema !== ""
+      schema !== undefined && schema.trim() !== ""
         ? schema
         : table !== undefined && table !== ""
           ? schemaName

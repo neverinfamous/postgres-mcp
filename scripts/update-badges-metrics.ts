@@ -31,6 +31,15 @@ export interface LoadBadgeMetricsOptions {
   coverageOnly?: boolean | undefined;
   e2eOnly?: boolean | undefined;
   allowPartial?: boolean | undefined;
+  strict?: boolean | undefined;
+}
+
+function hasCliFlag(argv: readonly string[], flag: string): boolean {
+  for (const arg of argv) {
+    if (arg === "--") return false;
+    if (arg === flag) return true;
+  }
+  return false;
 }
 
 export interface BadgeMetrics {
@@ -204,7 +213,7 @@ export function isPartialPlaywrightRun(
   argv: readonly string[] = process.argv,
   totalSpecsOverride?: number,
 ): boolean {
-  if (argv.includes("--allow-partial")) return false;
+  if (hasCliFlag(argv, "--allow-partial")) return false;
   if (pw.suites === undefined) return false;
   if (hasActivePlaywrightFilter(pw.config)) return true;
   const totalSpecs =
@@ -218,7 +227,9 @@ function readOptionalJsonFile(filePath: string): string | null {
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number | undefined;
   try {
-    const preOpenLinkStat = hasONoFollow ? null : fs.lstatSync(filePath);
+    const preOpenLinkStat = hasONoFollow
+      ? null
+      : fs.lstatSync(filePath, { bigint: true });
     if (
       preOpenLinkStat !== null &&
       (preOpenLinkStat.isSymbolicLink() || !preOpenLinkStat.isFile())
@@ -228,7 +239,7 @@ function readOptionalJsonFile(filePath: string): string | null {
       );
     }
     fd = fs.openSync(filePath, openFlags);
-    const st = fs.fstatSync(fd);
+    const st = fs.fstatSync(fd, { bigint: true });
     if (!st.isFile()) {
       throw new Error(
         `Refusing to read symlink or non-regular JSON file: ${filePath}`,
@@ -242,7 +253,7 @@ function readOptionalJsonFile(filePath: string): string | null {
         `Refusing to read symlink or non-regular JSON file: ${filePath}`,
       );
     }
-    if (st.size > MAX_BADGE_JSON_BYTES) {
+    if (st.size > BigInt(MAX_BADGE_JSON_BYTES)) {
       throw new Error(
         `Refusing to read oversized JSON file (${String(st.size)} bytes): ${filePath}`,
       );
@@ -322,9 +333,11 @@ export function loadBadgeMetrics(
   const rootDir = options.rootDir ?? defaultRootDir;
   const argv = options.argv ?? process.argv;
   const env = options.env ?? process.env;
-  const coverageOnly = options.coverageOnly ?? argv.includes("--coverage-only");
-  const e2eOnly = options.e2eOnly ?? argv.includes("--e2e-only");
-  const allowPartial = options.allowPartial ?? argv.includes("--allow-partial");
+  const coverageOnly =
+    options.coverageOnly ?? hasCliFlag(argv, "--coverage-only");
+  const e2eOnly = options.e2eOnly ?? hasCliFlag(argv, "--e2e-only");
+  const allowPartial =
+    options.allowPartial ?? hasCliFlag(argv, "--allow-partial");
   const includeCoverage = !e2eOnly || coverageOnly;
   const includeE2e = !coverageOnly || e2eOnly;
 
@@ -358,7 +371,8 @@ export function loadBadgeMetrics(
   if (
     !hasCoverage &&
     !hasE2e &&
-    (Boolean(env["GITHUB_ACTIONS"]) || argv.includes("--strict"))
+    (Boolean(env["GITHUB_ACTIONS"]) ||
+      (options.strict ?? hasCliFlag(argv, "--strict")))
   ) {
     throw new Error(
       "Strict mode active: Failing because neither coverage nor E2E results were found.",

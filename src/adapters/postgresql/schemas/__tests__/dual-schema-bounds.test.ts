@@ -18,6 +18,8 @@ import {
   MaskDataSchemaBase,
   SensitiveTablesSchema,
   SensitiveTablesSchemaBase,
+  UserPrivilegesSchema,
+  UserPrivilegesSchemaBase,
 } from "../security.js";
 import {
   EmbedSchema,
@@ -543,6 +545,15 @@ describe("dual-schema registration vs. handler bounds", () => {
       const parsed = RegexpMatchSchema.parse(baseInput);
       expect(parsed.pattern).toBe("^foo");
     }
+  });
+
+  it("keeps defaults off UserPrivilegesSchemaBase and applies them on UserPrivilegesSchema", () => {
+    expect(UserPrivilegesSchemaBase.parse({})).toEqual({});
+    expect(UserPrivilegesSchema.parse({})).toEqual({
+      includeRoles: true,
+      summary: false,
+      includeGrants: false,
+    });
   });
 
   it("allows singular string types in ListObjectsSchemaBase for preprocessListObjectsParams", () => {

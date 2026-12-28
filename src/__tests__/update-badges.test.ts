@@ -597,5 +597,44 @@ describe("update-badges script helpers", () => {
         logSpy.mockRestore();
       }
     });
+
+    it("stops scanning flags at '--' and honors options.strict in loadBadgeMetrics", () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        expect(() =>
+          loadBadgeMetrics({
+            rootDir: tempDir,
+            argv: ["--", "--strict"],
+            env: {},
+          }),
+        ).not.toThrow();
+        expect(() =>
+          loadBadgeMetrics({
+            rootDir: tempDir,
+            argv: [],
+            env: {},
+            strict: true,
+          }),
+        ).toThrow("Strict mode active");
+        writeJson(
+          path.join(tempDir, ".test-output", "playwright-results.json"),
+          {
+            suites: [],
+            stats: { expected: 1, skipped: 0, unexpected: 0 },
+          },
+        );
+        createSpecFiles(tempDir, ["a.spec.ts"]);
+        expect(
+          isPartialPlaywrightRun(
+            { suites: [] },
+            tempDir,
+            ["--", "--allow-partial"],
+            1,
+          ),
+        ).toBe(true);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 });

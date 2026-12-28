@@ -64,34 +64,35 @@ function tryParseLocalFileUrl(rawUrl: string): string | null {
 export function readRegularFileBounded(
   filePath: string,
 ): { content: string; mode: number } {
-  const preStat = fs.lstatSync(filePath);
-  if (preStat.isSymbolicLink() || !preStat.isFile()) {
-    throw new Error(`Refusing symlink or non-regular file: ${filePath}`);
-  }
-  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
-  const fd = fs.openSync(filePath, openFlags);
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) {
-      throw new Error(`Refusing non-regular file: ${filePath}`);
+    const preStat = fs.lstatSync(filePath, { bigint: true });
+    if (preStat.isSymbolicLink() || !preStat.isFile()) {
+      throw new Error(`Refusing symlink or non-regular file: ${filePath}`);
     }
-    if (!fs.constants.O_NOFOLLOW && (stat.dev !== preStat.dev || stat.ino !== preStat.ino)) {
-      throw new Error(`Refusing file replaced during open (TOCTOU): ${filePath}`);
+    const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+    const fd = fs.openSync(filePath, openFlags);
+    try {
+      const stat = fs.fstatSync(fd, { bigint: true });
+      if (!stat.isFile()) {
+        throw new Error(`Refusing non-regular file: ${filePath}`);
+      }
+      if (!fs.constants.O_NOFOLLOW && (stat.dev !== preStat.dev || stat.ino !== preStat.ino)) {
+        throw new Error(`Refusing file replaced during open (TOCTOU): ${filePath}`);
+      }
+      if (stat.size > BigInt(MAX_CODE_MAP_BYTES)) {
+        throw new Error(`File exceeds ${String(MAX_CODE_MAP_BYTES)}-byte safety cap: ${filePath}`);
+      }
+      const sizeNum = Number(stat.size);
+      const buf = Buffer.allocUnsafe(sizeNum);
+      let offset = 0;
+      while (offset < sizeNum) {
+        const read = fs.readSync(fd, buf, offset, sizeNum - offset, offset);
+        if (read === 0) break;
+        offset += read;
+      }
+      return { content: buf.subarray(0, offset).toString("utf-8"), mode: Number(stat.mode & 0o777n) };
+    } finally {
+      fs.closeSync(fd);
     }
-    if (stat.size > MAX_CODE_MAP_BYTES) {
-      throw new Error(`File exceeds ${String(MAX_CODE_MAP_BYTES)}-byte safety cap: ${filePath}`);
-    }
-    const buf = Buffer.allocUnsafe(stat.size);
-    let offset = 0;
-    while (offset < stat.size) {
-      const read = fs.readSync(fd, buf, offset, stat.size - offset, offset);
-      if (read === 0) break;
-      offset += read;
-    }
-    return { content: buf.subarray(0, offset).toString("utf-8"), mode: stat.mode & 0o777 };
-  } finally {
-    fs.closeSync(fd);
-  }
 }
 
 export function writeCodeMapAtomically(

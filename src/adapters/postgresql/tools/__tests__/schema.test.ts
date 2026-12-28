@@ -1908,6 +1908,15 @@ describe("schema tools — empty param error paths", () => {
       expect(qualifiedCall[0]).toContain("n.nspname = $1");
       expect(qualifiedCall[1]).toEqual(["custom", "orders"]);
     }
+
+    mockAdapter.executeQuery.mockClear();
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+    await constraintsTool.handler({ schema: "   ", table: "orders" }, mockContext);
+    const wsUnqualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(wsUnqualifiedCall[0]).toContain("n.nspname = $1");
+    expect(wsUnqualifiedCall[1]).toEqual(["public", "orders"]);
   });
 
   it("pg_list_triggers checks INSTEAD OF bit (64) before BEFORE bit (2)", async () => {
