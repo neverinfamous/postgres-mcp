@@ -7,6 +7,7 @@
  */
 
 import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
+import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -251,6 +252,7 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("roles", adminIdempotent("Set Role")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
+        assertWriteAllowedInContext("pg_role_set");
         const parsed = RoleSetSchema.parse(params);
 
         if (parsed.reset || parsed.role === undefined) {

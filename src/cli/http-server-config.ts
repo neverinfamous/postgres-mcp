@@ -31,6 +31,7 @@ import {
 } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import {
   nonEmptyEnv,
   parseStrictCliInt,
@@ -83,6 +84,12 @@ export function resolveHttpBindAndIoConfig(
     if (trimmed === "" || !isAbsolute(trimmed)) {
       throw new ConfigurationError(
         "CRITICAL SECURITY ERROR: Every ALLOWED_IO_ROOTS (--allowed-io-roots) entry must be a non-empty absolute directory path.",
+      );
+    }
+    const unsafeWin32 = getUnsafeWin32PathReason(trimmed);
+    if (unsafeWin32 !== undefined) {
+      throw new ConfigurationError(
+        `CRITICAL SECURITY ERROR: ALLOWED_IO_ROOTS (--allowed-io-roots) entry ${unsafeWin32}.`,
       );
     }
     return trimmed;

@@ -60,9 +60,12 @@ export const ALLOWED_NON_ADMIN_DML_VERBS = new Set([
   "WITH",
 ]);
 
+// [INVARIANT]: Top-level `DO` and `SET` statements are blocked by `ALLOWED_NON_ADMIN_DML_VERBS`
+// and single-statement semicolon rejection (`stripTrailingSemicolons`), and `set_config()` is
+// blocked by `MUTATING_OR_DOS_FUNCTIONS`. Omitting `DO`/`SET` here allows valid non-admin
+// `UPDATE ... SET`, `MERGE ... UPDATE SET`, and `INSERT ... ON CONFLICT DO NOTHING / DO UPDATE SET`.
 export const FORBIDDEN_NON_ADMIN_WRITE_KEYWORDS = new Set([
   "COPY",
-  "DO",
   "CALL",
   "GRANT",
   "REVOKE",
@@ -80,7 +83,6 @@ export const FORBIDDEN_NON_ADMIN_WRITE_KEYWORDS = new Set([
   "REASSIGN",
   "CHECKPOINT",
   "DISCARD",
-  "SET",
   "RESET",
 ]);
 

@@ -13,6 +13,7 @@ import { admin, adminIdempotent, destructive } from "../../../../utils/annotatio
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -81,6 +82,7 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("admin", adminIdempotent("Set Configuration")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
+        assertWriteAllowedInContext("pg_set_config");
         const parsed = SetConfigSchema.parse(params);
         const local = parsed.isLocal ?? false;
         const sql = `SELECT set_config($1, $2, $3)`;

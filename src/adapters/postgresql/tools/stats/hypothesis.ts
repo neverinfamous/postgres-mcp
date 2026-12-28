@@ -124,6 +124,13 @@ function calculateHypothesisTestResults(
   };
 }
 
+const DEFAULT_GROUPED_STATS_LIMIT = 100;
+const MAX_GROUPED_STATS_LIMIT = 1000;
+
+function resolveGroupedStatsLimit(limit: number | undefined): number {
+  return Math.min(limit ?? DEFAULT_GROUPED_STATS_LIMIT, MAX_GROUPED_STATS_LIMIT);
+}
+
 async function fetchGroupedHypothesis(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -226,7 +233,7 @@ async function handleStatsHypothesis(
         queryParams,
         testType,
         resolvedHypothesizedMean,
-        limit ?? 100,
+        resolveGroupedStatsLimit(limit),
         runTest,
       );
     }
