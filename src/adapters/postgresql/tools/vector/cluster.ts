@@ -49,7 +49,7 @@ async function runKMeansIterations(
   converged: boolean;
   aborted: boolean;
 }> {
-  let centroids = initialCentroids;
+  let centroids = [...initialCentroids].sort();
   let stopped = false;
   let iterationsRun = 0;
   let converged = false;
@@ -67,10 +67,9 @@ async function runKMeansIterations(
       const nextCentroids = (result.rows ?? [])
         .map((r: Record<string, unknown>) => asString(r["new_centroid"]))
         .sort();
-      const prevSorted = [...centroids].sort();
       const iterConverged =
-        nextCentroids.length === prevSorted.length &&
-        nextCentroids.every((c, idx) => c === prevSorted[idx]);
+        nextCentroids.length === centroids.length &&
+        nextCentroids.every((c, idx) => c === centroids[idx]);
       centroids = nextCentroids;
       await sendProgress(
         progress,
@@ -112,10 +111,25 @@ function validateClusterBounds(
   sample: number,
 ): Record<string, unknown> | null {
   if (!Number.isSafeInteger(maxIter) || maxIter < 1 || maxIter > 100) {
-    return { success: false, error: `Validation error: iterations must be an integer between 1 and 100, received "${String(maxIter)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: false };
+    return {
+      success: false,
+      error: `Validation error: iterations must be an integer between 1 and 100, received "${String(maxIter)}"`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      suggestion: "Provide an integer value between 1 and 100 for iterations",
+    };
   }
   if (!Number.isSafeInteger(sample) || sample < 1 || sample > 100_000) {
-    return { success: false, error: `Validation error: sampleSize must be an integer between 1 and 100000, received "${String(sample)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: false };
+    return {
+      success: false,
+      error: `Validation error: sampleSize must be an integer between 1 and 100000, received "${String(sample)}"`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      suggestion:
+        "Provide an integer value between 1 and 100000 for sampleSize",
+    };
   }
   return null;
 }
@@ -134,6 +148,7 @@ function validateClusterParams(
       error: `Validation error: k must be an integer between 1 and 100, received "${String(k)}"`,
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
       suggestion: "Provide an integer value between 1 and 100 for k (typically between 2 and 20)",
     };
   }
@@ -146,6 +161,11 @@ function validateClusterParams(
           : "column (or col) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
+      suggestion:
+        table === ""
+          ? "Provide a valid table name via table or tableName"
+          : "Provide a valid vector column name via column or col",
       requiredParams: ["table", "column"],
     };
   }

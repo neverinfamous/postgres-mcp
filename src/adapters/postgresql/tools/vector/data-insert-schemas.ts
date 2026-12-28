@@ -12,7 +12,7 @@ export const VectorInsertSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Column name"),
   col: z.string().optional().describe("Alias for column"),
-  vector: FiniteNumberArray.optional(),
+  vector: z.array(z.number()).optional(),
   additionalColumns: z.record(z.string(), z.unknown()).optional(),
   schema: z.string().optional(),
   transactionId: z
@@ -35,7 +35,9 @@ export const VectorInsertSchemaBase = z.object({
     .describe("Value of conflictColumn to match (e.g., 123)"),
 });
 
-export const VectorInsertSchema = VectorInsertSchemaBase.transform((data) => ({
+export const VectorInsertSchema = VectorInsertSchemaBase.extend({
+  vector: FiniteNumberArray.optional(),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   vector: data.vector,
@@ -55,7 +57,7 @@ export const BatchInsertSchemaBase = z.object({
   vectors: z
     .array(
       z.object({
-        vector: FiniteNumberArray,
+        vector: z.array(z.number()),
         data: z
           .record(z.string(), z.unknown())
           .optional()
@@ -71,7 +73,20 @@ export const BatchInsertSchemaBase = z.object({
     .describe("Optional active transaction ID"),
 });
 
-export const BatchInsertSchema = BatchInsertSchemaBase.transform((data) => ({
+export const BatchInsertSchema = BatchInsertSchemaBase.extend({
+  vectors: z
+    .array(
+      z.object({
+        vector: FiniteNumberArray,
+        data: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Additional column values"),
+      }),
+    )
+    .optional()
+    .describe("Array of vectors with optional additional data"),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   vectors: data.vectors,

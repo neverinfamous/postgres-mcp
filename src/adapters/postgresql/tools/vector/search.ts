@@ -59,14 +59,18 @@ function truncateVectorRowValues(
   rows: Record<string, unknown>[],
 ): Record<string, unknown>[] {
   return rows.map((row) => {
-    const newRow = { ...row };
-    for (const [k, v] of Object.entries(newRow)) {
-      if (typeof v === "string" && v.startsWith("[") && v.endsWith("]")) {
-        const vec = parseVector(v);
-        if (vec) newRow[k] = truncateVector(vec);
+    let cloned: Record<string, unknown> | undefined;
+    for (const key of Object.keys(row)) {
+      const value = row[key];
+      if (typeof value === "string" && value.startsWith("[") && value.endsWith("]")) {
+        const vec = parseVector(value);
+        if (vec) {
+          cloned ??= { ...row };
+          cloned[key] = truncateVector(vec);
+        }
       }
     }
-    return newRow;
+    return cloned ?? row;
   });
 }
 
@@ -87,7 +91,8 @@ function mapDimensionMismatchError(
     success: false,
     error: `Vector dimension mismatch: column '${sanitizeLogText(column)}' expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
     code: "DIMENSION_MISMATCH",
-    category: "query",
+    category: "validation",
+    recoverable: false,
     expectedDimensions: expectedDim,
     providedDimensions: providedDim,
     suggestion:
@@ -140,7 +145,7 @@ async function verifyVectorSearchTarget(
   adapter: PostgresAdapter,
   table: string,
   column: string,
-  vector: unknown,
+  vector: number[] | undefined,
   schema: string | undefined,
 ): Promise<
   | { ok: true; tableName: string; columnName: string; vector: number[] }
@@ -169,9 +174,6 @@ async function verifyVectorSearchTarget(
   );
   if (!colCheck.ok) {
     return colCheck;
-  }
-  if (!Array.isArray(vector) || !vector.every((v): v is number => typeof v === "number")) {
-    throw new ValidationError("vector parameter must be an array of numbers");
   }
   return {
     ok: true,
@@ -226,6 +228,7 @@ async function handleVectorSearch(
         error: `Validation error: Invalid metric '${String(metric)}'`,
         code: "VALIDATION_ERROR",
         category: "validation",
+        recoverable: false,
         suggestion: "Metric must be one of: 'l2', 'cosine', 'inner_product'",
       };
     }
@@ -312,6 +315,7 @@ function mapCreateIndexError(
       error: `Column '${sanitizeLogText(column)}' is not a vector column (type: ${opClassMatch[1] ?? "unknown"}). Vector indexes can only be created on vector columns.`,
       code: "INVALID_COLUMN_TYPE",
       category: "validation",
+      recoverable: false,
       suggestion:
         "Use a column with vector type, or use pg_vector_add_column to create one",
     };
@@ -339,9 +343,10 @@ function validateCreateIndexParams(
   if (type !== "ivfflat" && type !== "hnsw") {
     return {
       success: false,
-      error: `Validation error: Invalid index type '${type}'`,
+      error: `Validation error: Invalid index type '${sanitizeLogText(type)}'`,
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
       suggestion: "Index type must be one of: 'ivfflat', 'hnsw'",
     };
   }
@@ -356,6 +361,7 @@ function validateCreateIndexParams(
       error: `Validation error: Invalid distance metric '${metric}'`,
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
       suggestion: "Metric must be one of: 'l2', 'cosine', 'inner_product'",
     };
   }
@@ -397,6 +403,8 @@ async function handleVectorCreateIndex(
             code: "RELATION_CONFLICT",
             category: "validation",
             recoverable: false,
+            suggestion:
+              "Choose a different indexName or drop the conflicting relation",
           };
         }
         return {

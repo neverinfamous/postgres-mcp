@@ -468,7 +468,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `MCP_OPENTELEMETRY`                | `false`     | Enable MCP SDK OpenTelemetry spans, metrics, and `_meta` trace propagation                  | `--opentelemetry`                  |
 | `MCP_METRICS_EXPORT`               | —           | Expose Prometheus `/metrics` endpoint (`prometheus` or `true`)                              | `--metrics-export`                 |
 | `MCP_METRICS_PORT`                 | `9464`      | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `127.0.0.1` or `--server-host`) | `--metrics-port`                   |
-| `AUDIT_LOG_PATH`                   | —           | Audit log file path (`stderr` for container logs; creates `<path>.sqlite` `SystemDb`)       | `--audit-log`                      |
+| `AUDIT_LOG_PATH`                   | —           | Audit log file path (`stderr` for container logs; `audit.jsonl` → `audit.sqlite`, otherwise `<path>.sqlite` `SystemDb`) | `--audit-log`                      |
 | `AUDIT_READ_PATH`                  | —           | Separate read-only JSONL audit path for Split-Path exporter delta ingestion                 | `--audit-read-path`                |
 | `AUDIT_REDACT`                     | `false`     | Omit tool arguments from audit entries                                                      | `--audit-redact`                   |
 | `AUDIT_BACKUP`                     | `false`     | Enable pre-mutation DDL snapshots                                                           | `--audit-backup`                   |
