@@ -501,6 +501,12 @@ describe("GHSA-jv2v-wc6r-gg3w / GHSA-77mm-v5x7-q84w / GHSA-hv5m-88p9-vxwx: 4-Lay
     'SELECT U&"\\0070g_read_file"(\'/etc/passwd\')',
     "SELECT pg_ls_dir('/')",
     "SELECT lo_import('/etc/passwd')",
+    "SELECT lo_get(16384)",
+    "SELECT lo_open(16384, 262144)",
+    "SELECT loread(0, 100)",
+    "SELECT lowrite(0, '\\x00'::bytea)",
+    "SELECT lo_truncate(0, 0)",
+    "SELECT lo_truncate64(0, 0)",
     "SELECT setval('user_id_seq', 1)",
     "SELECT nextval('user_id_seq')",
     "SELECT dblink_exec('dbname=app', 'DELETE FROM users')",
@@ -535,6 +541,27 @@ describe("GHSA-jv2v-wc6r-gg3w / GHSA-77mm-v5x7-q84w / GHSA-hv5m-88p9-vxwx: 4-Lay
       expect(() => classifySqlForRead(sql)).not.toThrow();
       expect(() => validateQuery(sql, true)).not.toThrow();
     }
+  });
+
+  it("blocks large-object write/truncate functions in non-admin DML CTEs", () => {
+    expect(() =>
+      classifySqlForWrite(
+        "WITH x AS (SELECT lowrite(lo_open(16384, 131072), '\\x00'::bytea)) SELECT 1",
+        { restrictToDml: true },
+      ),
+    ).toThrow();
+    expect(() =>
+      classifySqlForWrite(
+        "WITH x AS (SELECT lo_truncate(0, 0)) SELECT 1",
+        { restrictToDml: true },
+      ),
+    ).toThrow();
+    expect(() =>
+      classifySqlForWrite(
+        "WITH x AS (SELECT lo_truncate64(0, 0)) SELECT 1",
+        { restrictToDml: true },
+      ),
+    ).toThrow();
   });
 
   it("blocks COPY ... PROGRAM unconditionally even in write mode unless ALLOW_COPY_PROGRAM=true", () => {

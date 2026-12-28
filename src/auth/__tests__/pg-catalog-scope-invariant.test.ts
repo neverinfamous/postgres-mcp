@@ -125,6 +125,33 @@ const CURATED_PG_CATALOG_METADATA_FUNCTIONS: readonly string[] = [
   "pg_stat_get_wal_senders",
   "pg_stat_get_wal_receiver",
   "current_setting",
+  // Large Object data access (database-wide pg_largeobject)
+  "lo_get",
+  "lo_open",
+  "loread",
+  "lowrite",
+  "lo_truncate",
+  "lo_truncate64",
+  // Additional cluster-wide diagnostics & OID-keyed stat probes
+  "pg_config",
+  "pg_show_replication_origin_status",
+  "pg_stat_get_subscription",
+  "pg_stat_get_subscription_stats",
+  "pg_get_shmem_allocations",
+  "pg_get_backend_memory_contexts",
+  "pg_stat_get_live_tuples",
+  "pg_stat_get_dead_tuples",
+  "pg_stat_get_numscans",
+  "pg_stat_get_tuples_returned",
+  "pg_stat_get_tuples_fetched",
+  "pg_stat_get_tuples_inserted",
+  "pg_stat_get_tuples_updated",
+  "pg_stat_get_tuples_deleted",
+  "pg_stat_get_db_numbackends",
+  "pg_stat_get_db_xact_commit",
+  "pg_stat_get_db_xact_rollback",
+  "pg_stat_get_db_blocks_fetched",
+  "pg_stat_get_db_blocks_hit",
 ];
 
 function authWithScopes(scopes: string[]): AuthContext {
