@@ -22,7 +22,6 @@ const JsonbLimitSchema = z
   )
   .optional();
 
-// ============== TYPEOF SCHEMA ==============
 export const JsonbTypeofSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
@@ -64,7 +63,6 @@ export const JsonbTypeofSchema = z.preprocess(
   JsonbTypeofSchemaRefined,
 );
 
-// ============== KEYS SCHEMA ==============
 export const JsonbKeysSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
@@ -102,7 +100,6 @@ export const JsonbKeysSchema = z.preprocess(
   JsonbKeysSchemaRefined,
 );
 
-// ============== STRIP NULLS SCHEMA ==============
 export const JsonbStripNullsSchemaBase = z.object({
   json: z
     .unknown()
@@ -147,7 +144,6 @@ export const JsonbStripNullsSchema = z.preprocess(
   JsonbStripNullsSchemaRefined,
 );
 
-// ============== AGG SCHEMA ==============
 export const JsonbAggSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),

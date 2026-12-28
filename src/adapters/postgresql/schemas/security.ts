@@ -12,9 +12,7 @@ import { ErrorResponseFields } from "./error-response-fields.js";
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-// =============================================================================
 // Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
-// =============================================================================
 
 /**
  * pg_security_audit — comprehensive security posture check
@@ -232,9 +230,7 @@ export const PasswordValidateSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const SecurityAuditOutputSchema = z
   .object({

@@ -54,9 +54,7 @@ const StrictSridSchema = z
   )
   .optional();
 
-// =============================================================================
 // pg_buffer
-// =============================================================================
 export const BufferSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -141,9 +139,7 @@ export const BufferSchema = z
     },
   );
 
-// =============================================================================
 // pg_intersection
-// =============================================================================
 
 /**
  * Preprocess intersection params:
@@ -230,9 +226,7 @@ export const IntersectionSchema = z
       "geometry is required (WKT like 'POINT(0 0)' or GeoJSON string/object)",
   });
 
-// =============================================================================
 // pg_bounding_box
-// =============================================================================
 export const BoundingBoxSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -290,9 +284,7 @@ export const BoundingBoxSchema = z
     error: "maxLat is required",
   });
 
-// =============================================================================
 // pg_geocode
-// =============================================================================
 export const GeocodeSchemaBase = z.object({
   lat: RelaxedNumericBase.describe("Latitude (-90 to 90)"),
   latitude: RelaxedNumericBase.describe("Alias for lat"),

@@ -21,9 +21,7 @@ function parseStrictPositiveInt(val: unknown): unknown {
   return val;
 }
 
-// =============================================================================
 // Base Schema (for MCP visibility)
-// =============================================================================
 
 export const JsonbPrettySchemaBase = z.object({
   json: z
@@ -65,9 +63,7 @@ export const JsonbPrettySchema = z.preprocess(
   }),
 );
 
-// =============================================================================
 // Output Schema
-// =============================================================================
 
 export const JsonbPrettyOutputSchema = z
   .object({

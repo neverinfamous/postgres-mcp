@@ -9,9 +9,7 @@ import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { preprocessBasicStatsParams } from "./preprocessing.js";
 
-// =============================================================================
 // Base Schemas (for MCP visibility)
-// =============================================================================
 
 export const StatsOutliersSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -103,9 +101,7 @@ export const StatsSummarySchemaBase = z.object({
   filter: z.string().optional().describe("Alias for where"),
 });
 
-// =============================================================================
 // Preprocessed Schemas (for handler parsing with alias support)
-// =============================================================================
 
 export const StatsOutliersSchema = z.preprocess(
   preprocessBasicStatsParams,
@@ -184,9 +180,7 @@ export const StatsSummarySchema = z.preprocess(
   }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 const OutlierStatsSchema = z.union([
   z.object({

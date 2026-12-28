@@ -49,7 +49,6 @@ const JsonbTopKeysLimitSchema = z
   )
   .optional();
 
-// ============== NORMALIZE SCHEMA ==============
 export const JsonbNormalizeSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to normalize"),
   table: z.string().optional().describe("Table name"),
@@ -109,7 +108,6 @@ export const JsonbNormalizeSchema = z.preprocess(
   JsonbNormalizeSchemaRefined,
 );
 
-// ============== STATS SCHEMA ==============
 export const JsonbStatsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -148,7 +146,6 @@ export const JsonbStatsSchema = z.preprocess(
   JsonbStatsSchemaRefined,
 );
 
-// ============== INDEX SUGGEST SCHEMA ==============
 export const JsonbIndexSuggestSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -182,7 +179,6 @@ export const JsonbIndexSuggestSchema = z.preprocess(
   JsonbIndexSuggestSchemaRefined,
 );
 
-// ============== SECURITY SCAN SCHEMA ==============
 export const JsonbSecurityScanSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -216,7 +212,6 @@ export const JsonbSecurityScanSchema = z.preprocess(
   JsonbSecurityScanSchemaRefined,
 );
 
-// ============== MERGE SCHEMA ==============
 export const JsonbMergeSchemaBase = z.object({
   base: z.unknown().optional().describe("Base JSONB document"),
   json1: z.unknown().optional().describe("Alias for base document"),
@@ -234,7 +229,6 @@ export const JsonbMergeSchemaBase = z.object({
 
 export const JsonbMergeSchema = JsonbMergeSchemaBase;
 
-// ============== DIFF SCHEMA ==============
 export const JsonbDiffSchemaBase = z.object({
   doc1: z.unknown().optional().describe("First JSONB object to compare"),
   doc2: z.unknown().optional().describe("Second JSONB object to compare"),

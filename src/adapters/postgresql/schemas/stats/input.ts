@@ -57,9 +57,7 @@ import {
   preprocessSamplingParams,
 } from "./preprocessing.js";
 
-// =============================================================================
 // Preprocessed Schemas (for handler parsing with alias support)
-// =============================================================================
 
 const GroupedStatsLimitSchema = z
   .preprocess(

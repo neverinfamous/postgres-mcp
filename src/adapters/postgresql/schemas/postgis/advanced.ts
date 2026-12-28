@@ -52,9 +52,7 @@ const StrictSridSchema = z
   )
   .optional();
 
-// =============================================================================
 // pg_geo_transform
-// =============================================================================
 export const GeoTransformSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -114,9 +112,7 @@ export const GeoTransformSchema = z
     error: "toSrid (or targetSrid alias) is required",
   });
 
-// =============================================================================
 // pg_geo_index_optimize
-// =============================================================================
 export const GeoIndexOptimizeSchemaBase = z.object({
   table: z
     .string()
@@ -133,9 +129,7 @@ export const GeoIndexOptimizeSchema = z
     schema: data.schema,
   }));
 
-// =============================================================================
 // pg_geo_cluster
-// =============================================================================
 export const GeoClusterSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -226,9 +220,7 @@ export const GeoClusterSchema = z
     { error: "method must be 'dbscan' or 'kmeans'" },
   );
 
-// =============================================================================
 // Standalone Geometry Tools
-// =============================================================================
 
 // pg_geometry_buffer
 export const GeometryBufferSchemaBase = z.object({

@@ -49,9 +49,7 @@ const StrictLimitOneToThousandSchema = z
   )
   .optional();
 
-// =============================================================================
 // pg_geometry_column
-// =============================================================================
 export const GeometryColumnSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -125,9 +123,7 @@ export const GeometryColumnSchema = z
     { error: "type must be a valid geometry type" },
   );
 
-// =============================================================================
 // pg_distance (GeometryDistance)
-// =============================================================================
 export const GeometryDistanceSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -247,9 +243,7 @@ export const GeometryDistanceSchema = z
     },
   );
 
-// =============================================================================
 // pg_point_in_polygon
-// =============================================================================
 export const PointInPolygonSchemaBase = z.object({
   table: z.string().optional().describe("Table with polygons"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -335,9 +329,7 @@ export const PointInPolygonSchema = z
     },
   );
 
-// =============================================================================
 // pg_spatial_index
-// =============================================================================
 export const SpatialIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),

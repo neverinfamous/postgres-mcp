@@ -7,10 +7,8 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
 // Input Schemas
 // [AGENT-HINT]: Kcache*Schema exports are relaxed MCP-visibility schemas; strict runtime parsing (Kcache*InputSchema) lives in tools/kcache/{query,admin}.ts.
-// =============================================================================
 
 /**
  * Schema for querying enhanced statistics with kcache data.
@@ -151,9 +149,7 @@ export const KcacheCreateExtensionSchema = z.object({});
  */
 export const KcacheResetSchema = z.object({});
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * Output schema for pg_kcache_create_extension

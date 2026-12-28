@@ -15,9 +15,7 @@ import {
 // Helper to handle undefined params (allows tools to be called without {})
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-// =============================================================================
 // Query Schemas
-// =============================================================================
 
 // MCP visibility schema - sql OR query required (both optional in schema, refine enforces)
 export const ReadQuerySchemaBase = z.object({
@@ -131,9 +129,7 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
   error: "sql (or query alias) is required",
 });
 
-// =============================================================================
 // Table Schemas
-// =============================================================================
 
 /**
  * Check that a preprocessed table name has no remaining dot-qualification

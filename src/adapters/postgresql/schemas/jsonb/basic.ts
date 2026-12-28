@@ -28,7 +28,6 @@ const JsonbBasicLimitSchema = z
   )
   .optional();
 
-// ============== EXTRACT SCHEMA ==============
 export const JsonbExtractSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -80,7 +79,6 @@ export const JsonbExtractSchema = z.preprocess(
   JsonbExtractSchemaRefined,
 );
 
-// ============== SET SCHEMA ==============
 export const JsonbSetSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -136,7 +134,6 @@ export const JsonbSetSchema = z.preprocess(
   JsonbSetSchemaRefined,
 );
 
-// ============== CONTAINS SCHEMA ==============
 export const JsonbContainsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -186,7 +183,6 @@ export const JsonbContainsSchema = z.preprocess(
   JsonbContainsSchemaRefined,
 );
 
-// ============== PATH QUERY SCHEMA ==============
 export const JsonbPathQuerySchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to query against"),
   table: z.string().optional().describe("Table name"),
@@ -248,7 +244,6 @@ export const JsonbPathQuerySchema = z.preprocess(
   JsonbPathQuerySchemaRefined,
 );
 
-// ============== INSERT SCHEMA ==============
 export const JsonbInsertSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -299,7 +294,6 @@ export const JsonbInsertSchema = z.preprocess(
   JsonbInsertSchemaRefined,
 );
 
-// ============== DELETE SCHEMA ==============
 export const JsonbDeleteSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),

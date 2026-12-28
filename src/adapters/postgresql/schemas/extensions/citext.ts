@@ -10,9 +10,7 @@ import { normalizeOptionalParams } from "./shared.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
 // Extension & Compare Schemas
-// =============================================================================
 
 export const CitextCreateExtensionSchemaBase = z.object({
   schema: z
@@ -47,9 +45,7 @@ export const CitextCompareSchema = z
     error: "value2 is required",
   });
 
-// =============================================================================
 // Preprocessors
-// =============================================================================
 
 /**
  * Preprocess citext table parameters:
@@ -87,9 +83,7 @@ export function preprocessCitextTableParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 /**
  * Base schema for MCP visibility (shows all parameters including aliases).
@@ -248,9 +242,7 @@ export const CitextSchemaAdvisorSchema = z
     error: "table (or tableName alias) is required",
   });
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * Output schema for pg_citext_create_extension

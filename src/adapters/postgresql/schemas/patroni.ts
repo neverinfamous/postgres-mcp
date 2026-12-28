@@ -11,9 +11,7 @@ const MEMBER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 const ISO_TIMESTAMP_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const PatroniNodeSelectSchemaBase = z.object({
   memberIndex: z
@@ -130,9 +128,7 @@ export const PatroniReinitializeSchema = z
     path: ["confirm"],
   });
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const PatroniStatusOutputSchema = z
   .object({

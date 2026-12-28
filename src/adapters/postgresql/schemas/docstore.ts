@@ -29,9 +29,7 @@ const coerceFilterValue = (val: unknown): unknown => {
   }
 };
 
-// =============================================================================
 // Input Schemas (Dual-Schema pattern: Base for MCP, Preprocessed for handler)
-// =============================================================================
 
 /**
  * pg_doc_list_collections — list JSONB document collections in a schema
@@ -319,9 +317,7 @@ export const CreateDocIndexSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * pg_doc_list_collections output

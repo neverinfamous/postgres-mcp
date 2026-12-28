@@ -52,9 +52,7 @@ export function preprocessTableAliasParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Base Schema (for MCP inputSchema visibility - no preprocess)
-// =============================================================================
 
 /**
  * Base schema for EXPLAIN tools - used for MCP inputSchema visibility.
@@ -78,9 +76,7 @@ export const ExplainToolInputSchemaBase = ExplainSchemaBase.omit({
   buffers: true,
 });
 
-// =============================================================================
 // Full Schema (with preprocess - for handler parsing)
-// =============================================================================
 
 /**
  * Full schema with preprocessing for alias support.

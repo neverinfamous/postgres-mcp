@@ -11,9 +11,7 @@ export const STANZA_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 export const BACKUP_SET_RE =
   /^(?:latest|[0-9]{8}-[0-9]{6}F(?:_[0-9]{8}-[0-9]{6}[DI])?)$/;
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const PgBackRestEmptySchemaBase = z.object({});
 
@@ -172,9 +170,7 @@ export const PgBackRestRestoreSchema = z.preprocess(
     .strict(),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const PgBackRestVersionOutputSchema = z
   .object({

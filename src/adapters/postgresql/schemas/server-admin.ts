@@ -19,7 +19,7 @@ export const VALID_LOG_LEVEL_VALUES = [
   "emergency",
 ] as const;
 
-// ============== pg_server_config ==============
+// pg_server_config
 
 export const ServerConfigSchemaBase = z.object({
   action: z
@@ -61,7 +61,7 @@ export const ServerConfigOutputSchema = ErrorResponseFields.extend({
   error: z.string().optional().describe("Error message if operation failed"),
 });
 
-// ============== pg_audit_search ==============
+// pg_audit_search
 
 export const AuditSearchSchemaBase = z.object({
   tool: z.string().optional().describe("Exact MCP tool name filter"),

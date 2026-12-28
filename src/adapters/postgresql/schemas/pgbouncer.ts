@@ -10,9 +10,7 @@ import { ErrorResponseFields } from "./error-response-fields.js";
 
 const PGBOUNCER_DB_RE = /^[a-zA-Z0-9_$-]{1,63}$/;
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const PgBouncerEmptySchemaBase = z.object({});
 
@@ -110,9 +108,7 @@ export const PgBouncerDatabaseTargetSchema = z.preprocess(
     .strict(),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const PgBouncerRowsOutputSchema = z
   .object({

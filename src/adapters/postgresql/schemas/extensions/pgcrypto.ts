@@ -25,9 +25,7 @@ export {
   assertSafePgpEncryptOptions,
 };
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -359,9 +357,7 @@ export const PgcryptoCryptSchema = PgcryptoCryptSchemaBase.transform(
     }
   });
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * Output schema for pg_pgcrypto_create_extension

@@ -9,9 +9,7 @@ import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 
-// =============================================================================
 // Preprocessors
-// =============================================================================
 
 /**
  * Preprocess ltree table parameters:
@@ -48,9 +46,7 @@ function preprocessLtreeTableParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Base Schemas (MCP Visibility)
-// =============================================================================
 
 /**
  * Base schema for MCP visibility.
@@ -184,9 +180,7 @@ export const LtreeIndexSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// =============================================================================
 // Transformed Schemas (Handler Validation)
-// =============================================================================
 
 /**
  * Schema for querying ltree hierarchies (ancestors/descendants).
@@ -444,9 +438,7 @@ export const LtreeIndexSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
 // Output Schemas (re-exported from ./ltree-output.ts)
-// =============================================================================
 
 export {
   LtreeCreateExtensionOutputSchema,

@@ -183,7 +183,7 @@ export const JsonbTypeofOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// ============== ADVANCED JSONB OUTPUT SCHEMAS ==============
+// Advanced JSONB Output Schemas
 
 // Output schema for pg_jsonb_validate_path
 export const JsonbValidatePathOutputSchema = z

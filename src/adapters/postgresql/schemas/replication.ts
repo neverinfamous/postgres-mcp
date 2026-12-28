@@ -8,9 +8,7 @@ import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const ReplicationSlotsSchemaBase = z.object({
   slotType: z
@@ -93,9 +91,7 @@ export const LogicalReplicationSchema = z.preprocess(
     .strict(),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const ReplicationLagOutputSchema = z
   .object({

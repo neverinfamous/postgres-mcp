@@ -7,9 +7,7 @@
 
 import { z } from "zod";
 
-// =============================================================================
 // Base Schemas (for MCP visibility)
-// =============================================================================
 
 export const StatsDescriptiveSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -246,9 +244,7 @@ export const StatsSamplingSchemaBase = z.object({
     .describe("Parameters for $1, $2 placeholders in where clause"),
 });
 
-// =============================================================================
 // Output Schemas (for MCP structured content)
-// =============================================================================
 
 export const StatisticsObjectSchema = z.object({
   count: z.number().describe("Number of non-null values"),

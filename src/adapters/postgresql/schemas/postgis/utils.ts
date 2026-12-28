@@ -133,9 +133,7 @@ export function convertToMeters(distance: number, unit?: string): number {
   return distance;
 }
 
-// =============================================================================
 // Point schema (reused across multiple tools)
-// =============================================================================
 const OptionalCoordInput = z.union([z.number(), z.string()]).optional();
 
 const StrictCoordSchema = z

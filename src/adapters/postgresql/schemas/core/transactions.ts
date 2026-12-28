@@ -10,9 +10,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { defaultToEmpty } from "./queries.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
 // Transaction Schemas
-// =============================================================================
 
 const ISOLATION_LEVEL_MAP: Readonly<Record<string, string>> = Object.freeze({
   RU: "READ UNCOMMITTED",
@@ -265,9 +263,7 @@ export const TransactionExecuteSchema = z
       'Each statement must have "sql" (or "query" alias). Format: {statements: [{sql: "INSERT INTO..."}]}',
   });
 
-// =============================================================================
 // Transaction Output Schemas
-// =============================================================================
 
 // Output schema for pg_transaction_begin
 export const TransactionBeginOutputSchema = ErrorResponseFields.extend({

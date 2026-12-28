@@ -252,9 +252,7 @@ export const CreateViewSchema = z
     error: "query (or sql/definition alias) is required",
   });
 
-// =============================================================================
 // Drop Schemas - Split Schema pattern for MCP visibility
-// =============================================================================
 
 /**
  * Base schema for dropping sequences - used for MCP inputSchema visibility.
