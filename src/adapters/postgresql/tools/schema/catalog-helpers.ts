@@ -148,21 +148,29 @@ export function splitSchemaTable(
   table: string | undefined,
   schema: string | undefined,
 ): { table: string | undefined; schema: string | undefined } {
-  if (typeof table === "string" && table.includes(".") && schema === undefined) {
-    const parts = table.split(".");
-    const s = parts[0];
-    const t = parts[1];
-    if (
-      parts.length === 2 &&
-      s !== undefined &&
-      s !== "" &&
-      t !== undefined &&
-      t !== ""
-    ) {
-      return { schema: s, table: t };
-    }
+  if (typeof table !== "string" || !table.includes(".")) {
+    return { schema, table };
   }
-  return { schema, table };
+  const parts = table.split(".");
+  const s = parts[0];
+  const t = parts[1];
+  if (
+    parts.length !== 2 ||
+    s === undefined ||
+    s.trim() === "" ||
+    t === undefined ||
+    t.trim() === ""
+  ) {
+    throw new ValidationError(
+      `Invalid qualified table name '${sanitizeLogText(table)}'. Expected 'table' or 'schema.table'.`,
+    );
+  }
+  if (schema !== undefined && schema.trim() !== "" && schema !== s) {
+    throw new ValidationError(
+      `Conflicting schema '${sanitizeLogText(schema)}' and qualified table name '${sanitizeLogText(table)}'.`,
+    );
+  }
+  return { schema: s, table: t };
 }
 
 // [INVARIANT]: Caller query must alias pg_namespace as 'n' and pg_proc as 'p'.

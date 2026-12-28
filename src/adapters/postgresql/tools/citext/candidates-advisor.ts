@@ -13,7 +13,6 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
-  asNullableNumber,
   asOptionalBoolean,
   asOptionalString,
   asString,
@@ -23,6 +22,7 @@ import {
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { validateCitextLimit } from "./list-compare.js";
 import {
   CitextAnalyzeCandidatesSchema,
   CitextAnalyzeCandidatesSchemaBase,
@@ -63,32 +63,6 @@ const MEDIUM_CONFIDENCE_PATTERNS = [
   "identifier",
   "nickname",
 ];
-
-function validateCandidateLimit(rawLimit: unknown): number {
-  const safeLimit = asNullableNumber(rawLimit);
-  if (safeLimit !== null) {
-    if (!Number.isInteger(safeLimit) || safeLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer", {
-        code: "VALIDATION_ERROR",
-      });
-    }
-    if (safeLimit === 0) {
-      throw new ValidationError(
-        "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-        { code: "VALIDATION_ERROR" },
-      );
-    }
-  }
-  const DEFAULT_LIMIT = 50;
-  const MAX_LIMIT = 100;
-  const effectiveLimit = safeLimit ?? DEFAULT_LIMIT;
-  if (effectiveLimit > MAX_LIMIT) {
-    throw new ValidationError(`limit must not exceed ${String(MAX_LIMIT)}`, {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  return effectiveLimit;
-}
 
 async function assertTargetExists(
   adapter: PostgresAdapter,
@@ -208,7 +182,7 @@ async function handleCitextAnalyzeCandidates(
       : undefined;
   const table = asOptionalString(record["table"]);
   const excludeSystemSchemas = asOptionalBoolean(record["excludeSystemSchemas"]) ?? true;
-  const effectiveLimit = validateCandidateLimit(record["limit"]);
+  const effectiveLimit = validateCitextLimit(record["limit"]);
 
   await assertTargetExists(adapter, schema, table);
   const searchPatterns =

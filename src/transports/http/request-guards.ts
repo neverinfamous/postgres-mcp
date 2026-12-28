@@ -12,6 +12,7 @@ import {
   type AuthenticatedContext,
 } from "../../auth/middleware.js";
 import { isOAuthError } from "../../auth/errors.js";
+import { extractBearerToken } from "../../auth/helpers.js";
 import type { HttpTransportConfig } from "./types.js";
 import {
   type RateLimitEntry,
@@ -56,8 +57,8 @@ export function checkBearerAuth(
     return false;
   }
   if (isPublic ?? matchPublicPath(pathname, config.publicPaths ?? [])) return false;
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
     res.writeHead(401, {
       "Content-Type": "application/json",
       "WWW-Authenticate": 'Bearer realm="postgres-mcp"',
@@ -70,7 +71,7 @@ export function checkBearerAuth(
     );
     return true;
   }
-  if (!verifyBearerTokenConstantTime(authHeader.slice(7), config.authToken)) {
+  if (!verifyBearerTokenConstantTime(token, config.authToken)) {
     res.writeHead(401, {
       "Content-Type": "application/json",
       "WWW-Authenticate": 'Bearer realm="postgres-mcp", error="invalid_token"',
@@ -110,14 +111,12 @@ export function shouldEnforceRequestLimits(
   if (!hasAuth) {
     return { enforce: false, staticBearerVerified: false };
   }
+  const bearerToken = extractBearerToken(req.headers.authorization);
   const hasValidStaticBearer =
     config.authToken !== undefined &&
     config.resourceServer === undefined &&
-    req.headers.authorization?.startsWith("Bearer ") === true &&
-    verifyBearerTokenConstantTime(
-      req.headers.authorization.slice(7),
-      config.authToken,
-    );
+    bearerToken !== null &&
+    verifyBearerTokenConstantTime(bearerToken, config.authToken);
   return {
     enforce: !hasValidStaticBearer,
     staticBearerVerified: hasValidStaticBearer,

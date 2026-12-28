@@ -20,7 +20,7 @@ Aliases: `tableName`→`table`, `indexName`→`index`, `param`/`setting`→`name
 **Discovery**: `pg.admin.help()` returns `{methods, methodAliases, examples}` object
 
 **Response structures**:
-_(Note: All operations strictly adhere to P154 error handling, returning `{success: false, error: "...", code: "..."}` natively for domain errors and Zod validation failures)._
+_(Note: All operations strictly return structured errors `{success: false, error: "...", code: "..."}` natively for domain errors and Zod validation failures)._
 
 - `vacuum()` / `vacuumAnalyze()`: `{success, message, table?, schema?, hint?}`
 - `analyze()`: `{success, message, table?, schema?, hint?}`

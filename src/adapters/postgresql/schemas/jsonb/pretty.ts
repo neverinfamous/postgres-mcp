@@ -7,19 +7,7 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { preprocessJsonbParams } from "./utils.js";
-
-const STRICT_INT_STR_RE = /^[1-9]\d*$/;
-
-function parseStrictPositiveInt(val: unknown): unknown {
-  if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!STRICT_INT_STR_RE.test(trimmed)) return val;
-    return Number(trimmed);
-  }
-  return val;
-}
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
 // Base Schema (for MCP visibility)
 
@@ -54,7 +42,7 @@ export const JsonbPrettySchema = z.preprocess(
   JsonbPrettySchemaBase.extend({
     limit: z
       .preprocess(
-        parseStrictPositiveInt,
+        coerceStrictNumber,
         z.number().int().min(1).max(1000).refine(Number.isSafeInteger, {
           error: "limit must be a safe positive integer",
         }).optional(),

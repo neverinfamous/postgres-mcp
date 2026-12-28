@@ -29,7 +29,7 @@ Aliases: \`tableName\`→\`table\`, \`indexName\`→\`index\`, \`param\`/\`setti
 **Discovery**: \`pg.admin.help()\` returns \`{methods, methodAliases, examples}\` object
 
 **Response structures**:
-_(Note: All operations strictly adhere to P154 error handling, returning \`{success: false, error: "...", code: "..."}\` natively for domain errors and Zod validation failures)._
+_(Note: All operations strictly return structured errors \`{success: false, error: "...", code: "..."}\` natively for domain errors and Zod validation failures)._
 
 - \`vacuum()\` / \`vacuumAnalyze()\`: \`{success, message, table?, schema?, hint?}\`
 - \`analyze()\`: \`{success, message, table?, schema?, hint?}\`
@@ -148,7 +148,7 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 - **Collection drop**: \`pg_doc_drop_collection\` removes a collection. With \`ifExists: true\` (default: \`false\`), returns \`{ success: true, message: "Collection did not exist" }\` when the collection was already absent.
 - **Collection detection**: Tools identify document collections as tables containing a \`doc JSONB\` column with an \`_id\` text column. Manually created JSONB tables with this pattern may appear in collection listings.
 - **Nonexistent collection handling**: \`pg_doc_collection_info\`, \`pg_doc_add\`, \`pg_doc_find\`, \`pg_doc_modify\`, \`pg_doc_remove\`, and \`pg_doc_create_index\` return \`{ success: false, error }\` when the target collection does not exist.
-- **Nonexistent schema handling**: All docstore tools that accept a \`schema\` parameter return a structured error when a nonexistent schema is explicitly provided, matching the P154 pattern.
+- **Nonexistent schema handling**: All docstore tools that accept a \`schema\` parameter return a structured error when a nonexistent schema is explicitly provided.
 - **Index creation**: \`pg_doc_create_index\` creates PostgreSQL expression indexes on JSONB paths. Returns \`{ success: false, error }\` if the index already exists. Supports typed indexes (\`TEXT\`, \`INT\`, \`DOUBLE\`, \`DATE\`, \`TIMESTAMP\`, \`BOOLEAN\`).
 - **Filter Syntax** (for \`pg_doc_find\`, \`pg_doc_modify\`, \`pg_doc_remove\`):
   - **By \\_id**: Pass the 32-character hex \\_id directly: \`filter: "686dd247b9724bcfa08ce6f1efed8b77"\`
@@ -285,7 +285,7 @@ Core: \`dependencyGraph()\`, \`topologicalSort()\`, \`cascadeSimulator()\`, \`sc
 - \`pg_jsonb_pretty\`: Two modes: (1) Pass raw JSON via \`json\` or \`value\` param—formats locally. (2) Pass \`table\` + \`column\`—uses native \`jsonb_pretty()\`. Table mode returns standardized \`count\` and defaults to \`limit: 10\`. Returns \`{formatted}\` or \`{rows, count}\`
 - \`pg_jsonb_validate_path\`: Returns \`{success: true, valid: true}\` for valid paths starting with \`$\`. Throws explicit \`ValidationError\` with \`$\`-prefix hints for invalid paths — use \`$.key\` not \`key\`.
 - \`pg_jsonb_merge\`: Operates in-memory when \`deep: true\` (default), or via PostgreSQL \`||\` when \`deep: false\` (does not target table columns). Pass source JSON objects to \`base\` and \`overlay\`. Returns \`{merged: {...}}\`.
-- 🛡️ **Validation Consistency**: All \`jsonb\` table-related tools support standard \`col\`/\`column\` and \`table\`/\`tableName\` aliases. Operations on missing tables or empty parameters emit P154-compliant structured handler errors (no raw MCP exceptions). String literal validations natively enforce explicit JSON parsing to prevent text injection.
+- 🛡️ **Validation Consistency**: All \`jsonb\` table-related tools support standard \`col\`/\`column\` and \`table\`/\`tableName\` aliases. Operations on missing tables or empty parameters emit structured handler errors (no raw MCP exceptions). String literal validations natively enforce explicit JSON parsing to prevent text injection.
 - ⛔ **Object-only tools**: \`diff\`, \`merge\`, \`keys\`, \`indexSuggest\`, \`securityScan\` require JSONB objects, throw descriptive errors for arrays (\`stats\` succeeds on arrays with \`topKeys\` omitted + hint to use \`normalize mode: "array"\` when \`sqlNullCount === 0\`).
 - 📝 **Array & Object inserts**: \`insert\` supports both JSONB arrays (by index) and objects (throws if key already exists).
 - 📝 \`normalize\` modes: \`pairs\`/\`keys\`/\`flatten\` for objects; \`array\` for arrays
@@ -331,7 +331,7 @@ Core: \`init()\`, \`record()\`, \`apply()\`, \`rollback()\`, \`history()\`, \`st
 - \`pg_migration_history\`: Query migration history. Params: \`status?\` ('applied'|'recorded'|'rolled_back'|'failed'), \`sourceSystem?\`, \`limit?\`, \`offset?\`. Returns \`{success, records, total, limit, offset, error?}\`
 - \`pg_migration_status\`: Aggregate dashboard. Params: \`schema?\`. Returns \`{success, initialized, latestVersion, latestAppliedAt, counts, sourceSystems, error?}\`
 
-> **Note**: All tools support P154 Structured Errors and will return \`{success: false, error: "...", code: "...", category: "...", recoverable: boolean}\` on failure rather than throwing raw MCP exceptions.
+> **Note**: All tools return structured errors \`{success: false, error: "...", code: "...", category: "...", recoverable: boolean}\` on failure rather than throwing raw MCP exceptions.
 
 **Discovery**: \`pg.migration.help()\` returns \`{methods, methodAliases, examples}\``],
   ["monitoring", `# Monitoring Tools

@@ -91,15 +91,22 @@ async function handleSetRetention(
 
   const partmanSchema = await getPartmanSchema(adapter);
   if (retention === null || retention === "" || retention === undefined) {
+    const updateParams: unknown[] = [parentTable];
+    const updates: string[] = [`retention = NULL`];
+    if (retentionKeepTable !== undefined) {
+      updateParams.push(retentionKeepTable);
+      updates.push(`retention_keep_table = $2`);
+    }
     const result = await adapter.executeQuery(
-      `UPDATE ${partmanSchema}.part_config SET retention = NULL WHERE parent_table = $1`,
-      [parentTable],
+      `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1`,
+      updateParams,
     );
     await assertRetentionRowUpdated(adapter, result.rowsAffected, parentTable);
     return {
       success: true,
       parentTable,
       retention: null,
+      ...(retentionKeepTable !== undefined ? { retentionKeepTable } : {}),
       message:
         "Retention policy disabled - partitions will no longer be automatically dropped or detached",
     };

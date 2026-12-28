@@ -326,5 +326,13 @@ export function stopServer(port: number): void {
  * Stop multiple servers via Promise.allSettled without throwing on already-exited processes.
  */
 export async function stopServers(ports: readonly number[]): Promise<void> {
-  await Promise.allSettled(ports.map((port) => Promise.resolve(stopServer(port))));
+  await Promise.allSettled(
+    ports.map(
+      (port) =>
+        new Promise<void>((resolve) => {
+          stopServer(port);
+          resolve();
+        }),
+    ),
+  );
 }

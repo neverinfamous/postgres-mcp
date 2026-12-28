@@ -260,6 +260,32 @@ function releaseInFlightSession(
   }
 }
 
+async function closeAbortedSessionTransport(
+  transport: NodeStreamableHTTPServerTransport,
+  initializedSessionId: string | undefined,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
+  sessionManager: StreamableSessionManager | undefined,
+): Promise<void> {
+  if (!initializedSessionId) {
+    await closeUninitializedTransport(
+      transport,
+      initializedSessionId,
+      "Failed to close aborted initialize transport",
+    );
+    return;
+  }
+  if (sessionManager) {
+    sessionManager.remove(initializedSessionId);
+  } else {
+    transports.delete(initializedSessionId);
+  }
+  await transport.close().catch((closeErr: unknown) => {
+    logger.debug("Failed to close aborted initialized transport", {
+      error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+    });
+  });
+}
+
 async function initializeStreamableSession(
   req: IncomingMessage,
   res: ServerResponse,
@@ -313,10 +339,11 @@ async function initializeStreamableSession(
     }
   } catch (err: unknown) {
     if (newTransport) {
-      await closeUninitializedTransport(
+      await closeAbortedSessionTransport(
         newTransport,
         initializedSessionId,
-        "Failed to close aborted initialize transport",
+        transports,
+        sessionManager,
       );
     }
     throw err;

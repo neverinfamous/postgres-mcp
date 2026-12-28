@@ -96,11 +96,15 @@ async function fetchRoleGrantCountsBatch(
 async function fetchRoleTableGrantsBatch(
   adapter: PostgresAdapter,
   roleNames: readonly string[],
-): Promise<Map<string, Record<string, unknown>[]>> {
+): Promise<{
+  grants: Map<string, Record<string, unknown>[]>;
+  truncatedRoles: Set<string>;
+}> {
   const map = new Map<string, Record<string, unknown>[]>();
-  if (roleNames.length === 0) return map;
+  const truncatedRoles = new Set<string>();
+  if (roleNames.length === 0) return { grants: map, truncatedRoles };
   try {
-    // [BOUNDARY]: Silent per-role cap of 100 table grants (no truncation flag returned in response).
+    // [BOUNDARY]: Fetch rn <= 101 so roles exceeding 100 grants emit tableGrantsTruncated: true.
     const grantsResult = await adapter.executeQuery(
       `
       WITH ranked AS (
@@ -116,7 +120,7 @@ async function fetchRoleTableGrantsBatch(
       )
       SELECT grantee, schema, table_name, privilege_type, is_grantable
       FROM ranked
-      WHERE rn <= 100
+      WHERE rn <= 101
       ORDER BY grantee, schema, table_name, privilege_type
     `,
       [roleNames],
@@ -127,6 +131,10 @@ async function fetchRoleTableGrantsBatch(
       if (list === undefined) {
         list = [];
         map.set(grantee, list);
+      }
+      if (list.length >= 100) {
+        truncatedRoles.add(grantee);
+        continue;
       }
       list.push({
         schema: row["schema"],
@@ -141,7 +149,7 @@ async function fetchRoleTableGrantsBatch(
       error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
   }
-  return map;
+  return { grants: map, truncatedRoles };
 }
 
 function buildRolePrivilegeEntryFromBatch(
@@ -150,6 +158,7 @@ function buildRolePrivilegeEntryFromBatch(
   membershipsMap: ReadonlyMap<string, string[]>,
   grantCountsMap: ReadonlyMap<string, number>,
   tableGrantsMap: ReadonlyMap<string, Record<string, unknown>[]>,
+  truncatedRoles: ReadonlySet<string>,
   nonce: string,
 ): Record<string, unknown> {
   const roleName = asString(roleRow["role_name"]);
@@ -199,6 +208,9 @@ function buildRolePrivilegeEntryFromBatch(
               ? { table_name: fenceMetadataIdentifier(g["table_name"], nonce) }
               : {}),
           })),
+          ...(truncatedRoles.has(roleName)
+            ? { tableGrantsTruncated: true }
+            : {}),
         }
       : {}),
   };
@@ -272,22 +284,16 @@ async function handleUserPrivileges(
 
     const roleRows = await fetchRolesRows(adapter, user, resultLimit);
     const roleNames = roleRows.map((r) => asString(r["role_name"]));
-    const [membershipsMap, grantCountsMap, tableGrantsMap, totalCountResult] =
+    const [membershipsMap, grantCountsMap, tableGrantsResult, totalCountResult] =
       await Promise.all([
-        includeRoles
-          ? fetchRoleMembershipsBatch(adapter, roleNames)
-          : Promise.resolve(new Map<string, string[]>()),
-        summary
-          ? fetchRoleGrantCountsBatch(adapter, roleNames)
-          : Promise.resolve(new Map<string, number>()),
+        includeRoles ? fetchRoleMembershipsBatch(adapter, roleNames) : new Map<string, string[]>(),
+        summary ? fetchRoleGrantCountsBatch(adapter, roleNames) : new Map<string, number>(),
         !summary && includeGrants
           ? fetchRoleTableGrantsBatch(adapter, roleNames)
-          : Promise.resolve(new Map<string, Record<string, unknown>[]>()),
+          : { grants: new Map<string, Record<string, unknown>[]>(), truncatedRoles: new Set<string>() },
         !user
-          ? adapter.executeQuery(
-              `SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`,
-            )
-          : Promise.resolve(null),
+          ? adapter.executeQuery(`SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`)
+          : null,
       ]);
 
     const nonce = createResponseFenceNonce();
@@ -297,7 +303,8 @@ async function handleUserPrivileges(
         { includeRoles, summary, includeGrants },
         membershipsMap,
         grantCountsMap,
-        tableGrantsMap,
+        tableGrantsResult.grants,
+        tableGrantsResult.truncatedRoles,
         nonce,
       ),
     );

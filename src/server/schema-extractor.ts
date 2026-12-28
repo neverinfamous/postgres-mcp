@@ -6,6 +6,7 @@
  */
 
 import { isRecord } from "../utils/type-guards.js";
+import { logger } from "../utils/logger.js";
 
 interface StandardSchemaLike {
   "~standard": {
@@ -39,7 +40,11 @@ export function extractJsonSchema(
     const jsonSchema = inputSchema["~standard"].jsonSchema.input();
     jsonSchemaCache.set(inputSchema, jsonSchema);
     return jsonSchema;
-  } catch {
+  } catch (err: unknown) {
+    // Non-standard or unconvertible schemas intentionally cache as null
+    logger.debug("Failed to extract JSON Schema via ~standard interface", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     jsonSchemaCache.set(inputSchema, null);
     return null;
   }

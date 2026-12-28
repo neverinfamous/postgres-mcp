@@ -6,7 +6,10 @@
 
 import { z } from "zod";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
-import { tokenizePgSql } from "../../../utils/pg-sql-lexer.js";
+import {
+  findLastTopLevelSemicolon,
+  tokenizePgSql,
+} from "../../../utils/pg-sql-lexer.js";
 
 export function resolveCopyExportTableQuery(
   table: string,
@@ -61,96 +64,12 @@ export function resolveCopyExportTableQuery(
   }
 }
 
-function skipDollarTag(sql: string, start: number): number | null {
-  let j = start + 1;
-  while (j < sql.length && sql[j] !== "$") {
-    const ch = sql[j] ?? "";
-    const valid = j === start + 1 ? /[a-zA-Z_]/.test(ch) : /[a-zA-Z0-9_]/.test(ch);
-    if (!valid) return null;
-    j++;
-  }
-  if (j >= sql.length) return null;
-  const tag = sql.slice(start, j + 1);
-  const closeIdx = sql.indexOf(tag, j + 1);
-  return closeIdx === -1 ? sql.length : closeIdx + tag.length;
-}
-
-function skipBlockComment(sql: string, start: number): number {
-  let depth = 1;
-  let i = start + 2;
-  while (i < sql.length && depth > 0) {
-    if (sql[i] === "/" && sql[i + 1] === "*") {
-      depth++;
-      i += 2;
-    } else if (sql[i] === "*" && sql[i + 1] === "/") {
-      depth--;
-      i += 2;
-    } else {
-      i++;
-    }
-  }
-  return i;
-}
-
 /**
  * Strip a trailing top-level semicolon (and any trailing SQL comments after it)
- * using an O(N) lexical scan that skips strings, dollar-quotes, and nested comments.
+ * using the canonical PostgreSQL lexer scanners.
  */
 function stripTrailingSemicolonAndComments(sql: string): string {
-  let lastSemi = -1;
-  for (let i = 0; i < sql.length; i++) {
-    const ch = sql[i];
-    const next = sql[i + 1];
-    if (
-      (ch === "E" || ch === "e") &&
-      next === "'" &&
-      (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1] ?? ""))
-    ) {
-      for (i += 2; i < sql.length; i++) {
-        if (sql[i] === "\\") {
-          i++;
-          continue;
-        }
-        if (sql[i] !== "'") continue;
-        if (sql[i + 1] === "'") {
-          i++;
-          continue;
-        }
-        break;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      const q = ch;
-      for (i++; i < sql.length; i++) {
-        if (sql[i] !== q) continue;
-        if (sql[i + 1] === q) {
-          i++;
-          continue;
-        }
-        break;
-      }
-      continue;
-    }
-    if (ch === "-" && next === "-") {
-      const nl = sql.indexOf("\n", i + 2);
-      if (nl === -1) break;
-      i = nl;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i = skipBlockComment(sql, i) - 1;
-      continue;
-    }
-    if (ch === "$") {
-      const after = skipDollarTag(sql, i);
-      if (after !== null) {
-        i = after - 1;
-        continue;
-      }
-    }
-    if (ch === ";") lastSemi = i;
-  }
+  const lastSemi = findLastTopLevelSemicolon(sql);
   return lastSemi === -1 ? sql : sql.slice(0, lastSemi).trimEnd();
 }
 

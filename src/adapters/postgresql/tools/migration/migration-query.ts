@@ -36,6 +36,7 @@ import {
 } from "../../schemas/index.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import {
+  asNullableIsoString,
   asNullableNumber,
   asNullableString,
   asNumber,
@@ -395,9 +396,9 @@ async function fetchMigrationStatusSummary(
   const latestAppliedAt =
     latestRow == null
       ? null
-      : latestRow["applied_at"] instanceof Date
-        ? latestRow["applied_at"].toISOString()
-        : (asNullableString(latestRow["applied_at"]) ?? "");
+      : (asNullableIsoString(latestRow["applied_at"]) ??
+        asNullableString(latestRow["applied_at"]) ??
+        "");
 
   return {
     success: true,

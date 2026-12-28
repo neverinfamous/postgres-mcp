@@ -341,7 +341,7 @@ export const CronAlterJobSchema = z
   .transform((data, ctx) => ({
     ...data,
     jobId:
-      data.jobId !== undefined && data.jobId !== null
+      data.jobId !== undefined
         ? parseStrictJobId(data.jobId, ctx)
         : undefined,
     jobName: data.jobName ?? data.name,
@@ -429,7 +429,7 @@ export const CronJobRunDetailsSchema = z
   .transform((data, ctx) => ({
     ...data,
     jobId:
-      data.jobId !== undefined && data.jobId !== null
+      data.jobId !== undefined
         ? parseStrictJobId(data.jobId, ctx)
         : undefined,
   }));

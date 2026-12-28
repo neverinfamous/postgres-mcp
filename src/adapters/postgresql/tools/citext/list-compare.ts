@@ -34,7 +34,7 @@ import {
   CitextCompareOutputSchema,
 } from "../../schemas/index.js";
 
-function validateListLimit(rawLimit: unknown): number {
+export function validateCitextLimit(rawLimit: unknown): number {
   const safeLimit = asNullableNumber(rawLimit);
   if (safeLimit !== null) {
     if (!Number.isInteger(safeLimit) || safeLimit < 0) {
@@ -105,7 +105,7 @@ async function handleCitextListColumns(
   const record = isRecord(parsed) ? parsed : {};
   const schema = asOptionalString(record["schema"]);
   const table = asOptionalString(record["table"]);
-  const effectiveLimit = validateListLimit(record["limit"]);
+  const effectiveLimit = validateCitextLimit(record["limit"]);
 
   await assertListTargetExists(adapter, schema, table);
 

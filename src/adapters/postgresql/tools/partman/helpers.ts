@@ -10,6 +10,8 @@ import {
   ExtensionNotAvailableError,
 } from "../../../../types/index.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   needsQuoting,
   sanitizeIdentifier,
@@ -133,9 +135,14 @@ export async function ensurePartmanSchemaAlias(
         SELECT * FROM ${safeSchema}.check_control_type(p_parent_schema, p_parent_tablename, p_control)
       $$
     `);
-  } catch {
+  } catch (error: unknown) {
     // Schema creation may fail due to permissions — proceed anyway,
     // the actual CALL will produce its own clear error
+    logger.debug("Failed to create partman schema alias; proceeding", {
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : String(error),
+      ),
+    });
   }
 }
 

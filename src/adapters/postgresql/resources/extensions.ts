@@ -48,7 +48,7 @@ function buildExtensionRecommendations(
     if (!installedNames.includes(extName)) {
       recommendations.push({
         extension: extName,
-        priority: "HIGH",
+        priority: extName === "pg_stat_statements" ? "HIGH" : "MEDIUM",
         sql: `CREATE EXTENSION IF NOT EXISTS ${extName};`,
         reason:
           extName === "pg_stat_statements"

@@ -955,7 +955,7 @@ describe("Extensions Resource", () => {
     const hypopgRec = result.recommendations.find(
       (r) => r.extension === "hypopg",
     );
-    expect(hypopgRec?.priority).toBe("HIGH");
+    expect(hypopgRec?.priority).toBe("MEDIUM");
   });
 
   it("should not recommend already installed extensions", async () => {

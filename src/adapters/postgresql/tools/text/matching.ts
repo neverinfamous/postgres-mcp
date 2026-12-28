@@ -18,6 +18,7 @@ import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { resolveFtsLimit } from "./fts-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeIdentifiers,
@@ -41,34 +42,6 @@ import {
   TextRowsOutputSchema,
 } from "../../schemas/index.js";
 
-function resolveMatchLimit(safeLimit: number | undefined): number {
-  if (safeLimit === undefined) return 100;
-  if (!Number.isSafeInteger(safeLimit)) {
-    throw new ValidationError("limit must be a positive integer", {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  if (safeLimit < 0) {
-    throw new ValidationError("limit must be non-negative", {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  if (safeLimit === 0) {
-    throw new ValidationError(
-      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  if (safeLimit > 100) {
-    throw new ValidationError(
-      "limit must not exceed 100 to prevent large payloads",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  return safeLimit;
-}
-
-
 async function handleTrigramSimilarity(
   adapter: PostgresAdapter,
   params: unknown,
@@ -76,7 +49,7 @@ async function handleTrigramSimilarity(
   try {
     const parsed = TrigramSimilaritySchema.parse(params);
     const thresh = parsed.threshold ?? 0.3;
-    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitVal = resolveFtsLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal + 1);
 
     const resolvedTable = parsed.table ?? parsed.tableName;
@@ -204,7 +177,7 @@ async function handleFuzzyMatch(
         },
       );
     }
-    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitVal = resolveFtsLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal + 1);
 
     const resolvedTable = parsed.table ?? parsed.tableName;
@@ -308,7 +281,7 @@ async function handleRegexpMatch(
     const additionalWhere = parsed.where
       ? ` AND (${sanitizeWhereClause(parsed.where)})`
       : "";
-    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitVal = resolveFtsLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal + 1);
 
     const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;

@@ -15,6 +15,7 @@ import { isUint8Array } from "node:util/types";
 import { metrics } from "../../observability/index.js";
 import { logger } from "../../utils/logger.js";
 import { isOAuthError } from "../../auth/errors.js";
+import { extractBearerToken } from "../../auth/helpers.js";
 import { formatOAuthError, type AuthenticatedContext } from "../../auth/middleware.js";
 import { authorizeResourceRead } from "../../auth/scope-enforcement.js";
 import { isRecord, asOptionalString } from "../../utils/type-guards.js";
@@ -223,8 +224,8 @@ function checkMetricsBearerAuth(
   authToken: string | undefined,
 ): boolean {
   if (!authToken) return false;
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
     res.writeHead(401, {
       "Content-Type": "application/json",
       "WWW-Authenticate": 'Bearer realm="postgres-mcp-metrics"',
@@ -237,7 +238,7 @@ function checkMetricsBearerAuth(
     );
     return true;
   }
-  if (!verifyBearerTokenConstantTime(authHeader.slice(7), authToken)) {
+  if (!verifyBearerTokenConstantTime(token, authToken)) {
     res.writeHead(401, {
       "Content-Type": "application/json",
       "WWW-Authenticate":
@@ -269,11 +270,11 @@ function createMetricsRateLimiter(hostConfig: HttpTransportConfig): {
   timer.unref();
   return {
     enforce(req, res, authToken) {
-      const authHeader = req.headers.authorization;
+      const bearerToken = extractBearerToken(req.headers.authorization);
       const hasValidBearer =
         authToken !== undefined &&
-        authHeader?.startsWith("Bearer ") === true &&
-        verifyBearerTokenConstantTime(authHeader.slice(7), authToken);
+        bearerToken !== null &&
+        verifyBearerTokenConstantTime(bearerToken, authToken);
       if (hasValidBearer) return true;
       const limit = checkRateLimit(req, rateLimitConfig, rateLimitMap);
       if (limit.allowed) return true;

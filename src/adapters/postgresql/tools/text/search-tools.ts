@@ -23,6 +23,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { buildLimitClause } from "../../../../utils/query-helpers.js";
+import { resolveFtsLimit } from "./fts-helpers.js";
 import {
   LikeSearchSchema,
   LikeSearchSchemaBase,
@@ -32,33 +33,6 @@ import {
   TextSentimentOutputSchema,
 } from "../../schemas/index.js";
 
-
-function resolveSearchLimit(safeLimit: number | undefined): number {
-  if (safeLimit === undefined) return 100;
-  if (!Number.isSafeInteger(safeLimit)) {
-    throw new ValidationError("limit must be a positive integer", {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  if (safeLimit < 0) {
-    throw new ValidationError("limit must be non-negative", {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  if (safeLimit === 0) {
-    throw new ValidationError(
-      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  if (safeLimit > 100) {
-    throw new ValidationError(
-      "limit must not exceed 100 to prevent large payloads",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  return safeLimit;
-}
 
 export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -97,7 +71,7 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
         const additionalWhere = parsed.where
           ? ` AND (${sanitizeWhereClause(parsed.where)})`
           : "";
-        const limitVal = resolveSearchLimit(parsed.limit);
+        const limitVal = resolveFtsLimit(parsed.limit);
         const limitClause = buildLimitClause(limitVal + 1);
 
         const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;

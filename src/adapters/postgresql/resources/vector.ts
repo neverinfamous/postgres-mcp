@@ -77,7 +77,7 @@ async function fetchVectorIndexes(
      JOIN pg_class t ON idx.indrelid = t.oid
      JOIN pg_namespace n ON t.relnamespace = n.oid
      JOIN pg_am am ON i.relam = am.oid
-     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(idx.indkey)
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY((idx.indkey::int2[])[0 : idx.indnkeyatts - 1])
      WHERE am.amname IN ('hnsw', 'ivfflat')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
      ORDER BY n.nspname, t.relname, i.relname, a.attname

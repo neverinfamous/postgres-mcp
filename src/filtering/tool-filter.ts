@@ -18,6 +18,7 @@ import type {
   ToolDefinition,
 } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   SCOPES,
   TOOL_GROUP_SCOPES,
@@ -150,7 +151,7 @@ function resolveFilterTargets(
     return { targets: [target], isGroup: false, isReadonlyPreset: false };
   }
   throw new ValidationError(
-    `Unknown tool, group, or preset in tool filter: '${target}'`,
+    `Unknown tool, group, or preset in tool filter: '${sanitizeLogText(target)}'`,
   );
 }
 

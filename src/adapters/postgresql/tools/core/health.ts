@@ -15,7 +15,7 @@ import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
 import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
@@ -104,7 +104,7 @@ async function fetchUserTablesSummary(
     };
   } catch (error: unknown) {
     logger.warn("User table health summary unavailable; falling back", {
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
     const statsResult = await adapter.executeQuery(`
       SELECT COUNT(*) as table_count, SUM(n_live_tup) as total_rows

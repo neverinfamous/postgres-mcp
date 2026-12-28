@@ -326,7 +326,10 @@ function checkUndefinedObjectToolSpecific(
         { cause: error },
       );
     }
-    if (context.tool === "pg_cron_schedule_in_database") {
+    if (
+      context.tool === "pg_cron_schedule_in_database" &&
+      /database\s+"/i.test(msg)
+    ) {
       const dbMatch = /database "([^"]+)"/i.exec(msg);
       const dbName = dbMatch?.[1] ?? context.target ?? "unknown";
       throw new Error(

@@ -156,6 +156,8 @@ export const SANDBOX_POLYFILLS_JS = `
   for (let i = 0; i < 10; i++) HEX_NIBBLE_LUT[48 + i] = i;
   for (let i = 0; i < 6; i++) { HEX_NIBBLE_LUT[65 + i] = 10 + i; HEX_NIBBLE_LUT[97 + i] = 10 + i; }
 
+  const NativeTextEncoder = globalThis.TextEncoder;
+  const NativeTextDecoder = globalThis.TextDecoder;
   let sharedTextEncoder;
   let sharedTextDecoder;
 
@@ -182,7 +184,7 @@ export const SANDBOX_POLYFILLS_JS = `
           }
           return buf;
         }
-        sharedTextEncoder ??= new globalThis.TextEncoder();
+        sharedTextEncoder ??= new NativeTextEncoder();
         const encoded = sharedTextEncoder.encode(data);
         return new Buffer(encoded.buffer, encoded.byteOffset, encoded.byteLength);
       }
@@ -225,7 +227,7 @@ export const SANDBOX_POLYFILLS_JS = `
         }
         return out.join("");
       }
-      sharedTextDecoder ??= new globalThis.TextDecoder();
+      sharedTextDecoder ??= new NativeTextDecoder();
       return sharedTextDecoder.decode(this);
     }
   };

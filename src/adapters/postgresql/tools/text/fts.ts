@@ -216,6 +216,17 @@ async function handleTextRank(
         ? parsed.schema
         : "public";
     const tableName = sanitizeTableName(resolvedTable, schemaName);
+    const txId = getOptionalTxId(params);
+    const missing = await validateFtsColumns(
+      adapter,
+      resolvedTable,
+      cols,
+      schemaName,
+      txId,
+    );
+    if (missing !== null) {
+      return { success: false, ...missing };
+    }
     const sanitizedCols = sanitizeIdentifiers(cols);
     const selectCols =
       parsed.select !== undefined && parsed.select.length > 0

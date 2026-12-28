@@ -218,11 +218,6 @@ export function resolveSnapshotTarget(
       return String(rawTarget);
     }
   }
-  if (toolName === "pg_migration_rollback") {
-    if (typeof args["version"] === "string" && args["version"].length > 0) {
-      return args["version"];
-    }
-  }
   return "unknown";
 }
 

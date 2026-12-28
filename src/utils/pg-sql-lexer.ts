@@ -304,6 +304,64 @@ function isBlankSql(sql: string): boolean {
   return true;
 }
 
+function skipLiteralOrIdentEnd(
+  sql: string,
+  i: number,
+  forbidComments: boolean,
+): number | null {
+  const ch = sql[i] ?? "";
+  const next = sql[i + 1] ?? "";
+  if ((ch === "U" || ch === "u") && next === "&") {
+    const q = sql[i + 2];
+    if (q === "'" || q === '"') {
+      const scanned = scanQuotedSequence(sql, i + 2, q, false);
+      return readOptionalUescape(sql, scanned.nextIndex, forbidComments).nextIndex;
+    }
+  }
+  if (PREFIXED_QUOTE_CHARS.has(ch) && next === "'") {
+    return scanQuotedSequence(sql, i + 1, "'", ch === "E" || ch === "e").nextIndex;
+  }
+  if (ch === "'" || ch === '"') {
+    return scanQuotedSequence(sql, i, ch, false).nextIndex;
+  }
+  if (ch === "$") {
+    const dollar = tryScanDollarToken(sql, i);
+    return dollar !== null ? dollar.nextIndex : null;
+  }
+  return null;
+}
+
+/**
+ * Find the index of the last top-level semicolon in a PostgreSQL SQL string
+ * using the canonical lexer scanners (ignoring strings, dollar-quotes, and comments).
+ * Throws `ValidationError` on malformed quoted literals, identifiers, or comments.
+ * Returns -1 when no top-level semicolon is present.
+ */
+export function findLastTopLevelSemicolon(sql: string): number {
+  let lastSemi = -1;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    const next = sql[i + 1] ?? "";
+    if ((ch === "-" && next === "-") || (ch === "/" && next === "*")) {
+      i = skipCommentOrThrow(sql, i, false, false);
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "$" || next === "'" || next === "&") {
+      const nextIndex = skipLiteralOrIdentEnd(sql, i, false);
+      if (nextIndex !== null) {
+        i = nextIndex;
+        continue;
+      }
+    }
+    if (ch === ";") {
+      lastSemi = i;
+    }
+    i++;
+  }
+  return lastSemi;
+}
+
 /**
  * Tokenize a PostgreSQL SQL string in a single linear pass.
  */
