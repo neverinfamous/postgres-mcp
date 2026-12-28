@@ -372,7 +372,10 @@ async function handleVectorCreateIndex(
     const paramErr = validateCreateIndexParams(table, column, type, metric);
     if (paramErr !== null) return paramErr;
     const { resolvedTable, resolvedSchema } = parseSchemaAndTable(table, schema);
-    const schemaName = resolvedSchema ?? "public";
+    const schemaName =
+      resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+        ? resolvedSchema
+        : "public";
     const indexType = type === "hnsw" ? "hnsw" : "ivfflat";
     const existenceError = await checkTableAndColumn(adapter, resolvedTable, column, schemaName);
     if (existenceError !== null) return { success: false, ...existenceError };

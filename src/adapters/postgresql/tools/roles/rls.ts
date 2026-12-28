@@ -46,7 +46,10 @@ async function handleRoleRlsEnable(
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
     const parsed = RoleRlsEnableSchema.parse(params);
-    const schema = parsed.schema ?? "public";
+    const schema =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const enable = parsed.enable ?? true;
     const force = parsed.force ?? false;
 
@@ -172,7 +175,10 @@ async function handleRoleRlsPolicies(
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
     const parsed = RoleRlsPoliciesSchema.parse(params);
-    const schema = parsed.schema ?? "public";
+    const schema =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
 
     if (parsed.table) {
       const tableCheck = await adapter.executeQuery(

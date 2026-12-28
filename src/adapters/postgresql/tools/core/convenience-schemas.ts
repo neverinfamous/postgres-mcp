@@ -10,6 +10,10 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+} from "../../schemas/core/queries.js";
 import { safeUnknownRecordSchema } from "../../schemas/prototype-guard.js";
 import {
   ErrorCategory,
@@ -89,15 +93,15 @@ export function preprocessTableParams(input: unknown): unknown {
     else if (result["name"] !== undefined) result["table"] = result["name"];
   }
 
-  if (
-    typeof result["table"] === "string" &&
-    result["table"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      result["schema"] = parts[0];
-      result["table"] = parts[1];
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
     }
   }
 
@@ -186,6 +190,9 @@ export const UpsertSchema = z
   .refine((d) => d.conflictColumns.length > 0, {
     error:
       "conflictColumns must not be empty - specify columns for ON CONFLICT clause",
+  })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 
@@ -227,6 +234,9 @@ export const BatchInsertSchema = z
   .refine((data) => data.rows.length > 0, {
     error:
       'rows must not be empty. Provide at least one row to insert, e.g., rows: [{ column: "value" }]',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 
@@ -309,6 +319,9 @@ export const CountSchema = z
   .refine((data) => data.table !== "", {
     error:
       'table (or tableName alias) is required. Usage: pg_count({ table: "users" }) or pg_count({ table: "users", where: "active = true" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 
@@ -380,6 +393,9 @@ export const ExistsSchema = z
   .refine((data) => data.table !== "", {
     error:
       'table (or tableName alias) is required. Usage: pg_exists({ table: "users" }) or pg_exists({ table: "users", where: "id = 1" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 
@@ -411,4 +427,7 @@ export const TruncateSchema = z
   .refine((data) => data.table !== "", {
     error:
       'table (or tableName alias) is required. Usage: pg_truncate({ table: "logs" }) or pg_truncate({ table: "logs", cascade: true })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });

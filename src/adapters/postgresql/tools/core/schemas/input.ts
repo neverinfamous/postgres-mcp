@@ -7,6 +7,10 @@
  */
 
 import { z } from "zod";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+} from "../../../schemas/core/queries.js";
 import { isRecord } from "../../../../../utils/type-guards.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
@@ -121,16 +125,16 @@ function preprocessObjectDetailsParams(val: unknown): unknown {
     else if (obj["object"] !== undefined) obj["name"] = obj["object"];
     else if (obj["objectName"] !== undefined) obj["name"] = obj["objectName"];
   }
-  // Parse schema.name format if schema not explicitly provided
-  if (
-    typeof obj["name"] === "string" &&
-    obj["name"].includes(".") &&
-    obj["schema"] === undefined
-  ) {
+  // Parse schema.name format
+  if (typeof obj["name"] === "string" && obj["name"].includes(".")) {
     const parts = obj["name"].split(".");
     if (parts.length === 2 && parts[0] && parts[1]) {
-      obj["schema"] = parts[0];
-      obj["name"] = parts[1];
+      if (obj["schema"] === undefined) {
+        obj["schema"] = parts[0];
+        obj["name"] = parts[1];
+      } else if (obj["schema"] === parts[0]) {
+        obj["name"] = parts[1];
+      }
     }
   }
   if (typeof obj["type"] === "string") {
@@ -156,6 +160,9 @@ export const ObjectDetailsSchema = z
   }))
   .refine((data) => data.name !== "", {
     error: "name (or object/objectName/table alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.name), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 export const AnalyzeDbHealthSchemaBase = z.object({

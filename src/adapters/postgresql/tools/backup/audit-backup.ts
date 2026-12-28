@@ -244,7 +244,15 @@ async function executeRestoreTransaction(
   const txId = await adapter.beginTransaction();
   const client = adapter.getTransactionConnection(txId);
   if (!client) {
-    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
+      logger.debug("Rollback failed after missing restore connection", {
+        error: sanitizeLogText(
+          rollbackErr instanceof Error
+            ? rollbackErr.message
+            : String(rollbackErr),
+        ),
+      });
+    });
     throw new ValidationError(
       "Restore failed: unable to acquire dedicated transaction connection",
     );

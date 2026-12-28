@@ -270,7 +270,8 @@ async function handleSpatialIndex(
   try {
     const { table, column, name, ifNotExists, schema } =
       SpatialIndexSchema.parse(params);
-    const schemaName = schema ?? "public";
+    const schemaName =
+      schema !== undefined && schema.trim() !== "" ? schema : "public";
     const indexNameRaw =
       name ??
       makeBoundedCatalogIndexName(`idx_${table}_${column}_gist`, new Set());

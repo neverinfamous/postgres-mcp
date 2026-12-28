@@ -216,7 +216,8 @@ async function handleCitextConvertColumn(
     );
   }
   const normalizedToType = trimmedToType.toLowerCase();
-  const schemaName = schemaOpt ?? "public";
+  const schemaName =
+    schemaOpt !== undefined && schemaOpt.trim() !== "" ? schemaOpt : "public";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
 

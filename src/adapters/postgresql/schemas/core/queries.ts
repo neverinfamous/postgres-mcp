@@ -143,7 +143,11 @@ export function isUnqualifiedTableName(table: string | undefined): boolean {
   return !table?.includes(".");
 }
 
-const CONFLICTING_SCHEMA_MSG =
+/**
+ * Shared validation error message paired with `isUnqualifiedTableName` refinements
+ * to reject conflicting `{ schema, table: "other.tbl" }` and multi-dot table names.
+ */
+export const CONFLICTING_SCHEMA_MSG =
   'Conflicting or multi-part schema qualification in table name. Pass either "schema.table" without schema, or an unqualified table with schema.';
 
 /**
@@ -162,15 +166,15 @@ export function preprocessTableParams(input: unknown): unknown {
   }
 
   // Parse schema.table format
-  if (
-    typeof result["table"] === "string" &&
-    result["table"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      result["schema"] = parts[0];
-      result["table"] = parts[1];
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
     }
   }
 

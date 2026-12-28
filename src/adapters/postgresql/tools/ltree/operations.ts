@@ -19,6 +19,8 @@ import {
   asString,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   makeBoundedCatalogIndexName,
   sanitizeIdentifier,
@@ -204,7 +206,8 @@ async function handleLtreeConvertColumn(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const { table, column, schema } = LtreeConvertColumnSchema.parse(params);
-  const schemaName = schema ?? "public";
+  const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
 
@@ -329,7 +332,10 @@ function resolveExistingLtreeIndex(
     };
   }
   if (semanticRows && semanticRows.length > 0) {
-    const existingName = asString(semanticRows[0]?.["indexname"]);
+    const existingName = fenceMetadataIdentifier(
+      asString(semanticRows[0]?.["indexname"]),
+      createResponseFenceNonce(),
+    );
     return {
       success: true,
       message: `GiST index already exists on column "${column}" as "${existingName}"`,
@@ -348,7 +354,8 @@ async function handleLtreeCreateIndex(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const { table, column, indexName, schema } = LtreeIndexSchema.parse(params);
-  const schemaName = schema ?? "public";
+  const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
   const idxName =

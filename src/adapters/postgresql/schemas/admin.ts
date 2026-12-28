@@ -10,6 +10,10 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+} from "./core/queries.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
 /**
@@ -76,13 +80,9 @@ export const VacuumSchema = z
         .describe("Truncate empty pages at the end of the table"),
     }),
   )
-  .refine(
-    (data) => !isRecord(data) || !data.table?.includes("."),
-    {
-      error:
-        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
-    },
-  );
+  .refine((data) => !isRecord(data) || isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
+  });
 
 // Output schema for MCP 2025-11-25 structuredContent
 export const VacuumOutputSchema = ErrorResponseFields.extend({
@@ -120,13 +120,9 @@ export const AnalyzeSchema = z
       skipLocked: z.boolean().optional().describe("Skip locked relations"),
     }),
   )
-  .refine(
-    (data) => !isRecord(data) || !data.table?.includes("."),
-    {
-      error:
-        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
-    },
-  );
+  .refine((data) => !isRecord(data) || isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
+  });
 
 /**
  * Preprocess reindex parameters:
@@ -393,13 +389,9 @@ export const ClusterSchema = z
       error: "table is required when specifying an index",
     },
   )
-  .refine(
-    (data) => !isRecord(data) || !data.table?.includes("."),
-    {
-      error:
-        "Invalid identifier: conflicting schema or multi-dot qualified table name is not allowed",
-    },
-  );
+  .refine((data) => !isRecord(data) || isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
+  });
 
 
 export const AnalyzeOutputSchema = ErrorResponseFields.extend({

@@ -1446,7 +1446,7 @@ describe("VacuumSchema", () => {
         table: "other.orders",
         schema: "explicit",
       }),
-    ).toThrow(/invalid identifier/i);
+    ).toThrow(/conflicting or multi-part schema qualification/i);
   });
 
   it("should handle null input", () => {
