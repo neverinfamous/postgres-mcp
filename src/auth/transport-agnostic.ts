@@ -104,7 +104,7 @@ export async function validateAuth(
 
 /**
  * Format an OAuth error for HTTP response.
- * Transport-agnostic — returns status and body without Express dependency.
+ * Transport-agnostic — returns plain HTTP status and JSON body objects.
  */
 export function formatOAuthError(error: unknown): {
   status: number;

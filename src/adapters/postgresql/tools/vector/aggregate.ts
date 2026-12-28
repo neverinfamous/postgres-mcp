@@ -393,6 +393,9 @@ async function handleVectorValidate(
     const parsed = ValidateSchema.parse(params);
     const hasVector = parsed.vector !== undefined;
     const hasTableColumn = parsed.table !== "" && parsed.column !== "";
+    if ((parsed.table !== "") !== (parsed.column !== "")) {
+      return { success: false, error: "Validation error: both table and column must be provided together", code: "VALIDATION_ERROR", category: "validation", suggestion: "Provide both table and column to inspect column dimensions, or omit both", recoverable: false };
+    }
     const hasDimensions = parsed.dimensions !== undefined;
 
     if (!hasVector && !hasTableColumn && !hasDimensions) {

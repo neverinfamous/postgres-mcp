@@ -194,6 +194,7 @@ async function handleStatsHypothesis(
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
+    // [INVARIANT]: validateNumericColumn enforces validateIdentifier on schema/table/column before quoted SQL interpolation.
     await validateNumericColumn(adapter, table, column, schemaName);
 
     const resolvedHypothesizedMean =

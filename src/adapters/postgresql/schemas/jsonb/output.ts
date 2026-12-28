@@ -25,9 +25,8 @@ export const JsonbExtractOutputSchema = z
 export const JsonbSetOutputSchema = z
   .object({
     rowsAffected: z.number().optional().describe("Number of rows updated"),
+    warning: z.string().optional().describe("Warning when no rows matched"),
     hint: z.string().optional().describe("Additional information"),
-    success: z.boolean().optional().describe("False on error"),
-    error: z.string().optional().describe("Error message"),
   })
   .extend(ErrorResponseFields.shape);
 
@@ -35,8 +34,7 @@ export const JsonbSetOutputSchema = z
 export const JsonbInsertOutputSchema = z
   .object({
     rowsAffected: z.number().optional().describe("Number of rows updated"),
-    success: z.boolean().optional().describe("False on error"),
-    error: z.string().optional().describe("Error message"),
+    warning: z.string().optional().describe("Warning when no rows matched"),
   })
   .extend(ErrorResponseFields.shape);
 
@@ -44,9 +42,8 @@ export const JsonbInsertOutputSchema = z
 export const JsonbDeleteOutputSchema = z
   .object({
     rowsAffected: z.number().optional().describe("Number of rows updated"),
+    warning: z.string().optional().describe("Warning when no rows matched"),
     hint: z.string().optional().describe("Note about rowsAffected semantics"),
-    success: z.boolean().optional().describe("False on error"),
-    error: z.string().optional().describe("Error message"),
   })
   .extend(ErrorResponseFields.shape);
 
@@ -160,9 +157,11 @@ export const JsonbStripNullsOutputSchema = z
       .optional()
       .describe("Before/after comparison"),
     count: z.number().optional().describe("Number of rows"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether preview rows were truncated"),
     hint: z.string().optional().describe("Preview mode note"),
-    success: z.boolean().optional().describe("False on error"),
-    error: z.string().optional().describe("Error message"),
   })
   .extend(ErrorResponseFields.shape);
 

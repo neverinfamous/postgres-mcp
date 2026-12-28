@@ -282,6 +282,7 @@ export function initAuditSubsystem(params: InitAuditParams): InitAuditResult {
     sharedAuditLogger,
     sharedBackupManager,
   } = params;
+  // [BOUNDARY]: `!== undefined` intentionally catches explicit `null` so per-session HTTP servers never spawn duplicate AuditLogger/SystemDb instances.
   if (sharedAuditLogger !== undefined) {
     return {
       auditLogger: sharedAuditLogger,

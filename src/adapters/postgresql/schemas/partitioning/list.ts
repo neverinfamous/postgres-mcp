@@ -144,7 +144,7 @@ export const ListPartitionsOutputSchema = z
     warning: z
       .string()
       .optional()
-      .describe("Warning message if table not partitioned"),
+      .describe("Legacy/unused warning field (non-partitioned tables return ValidationError)"),
   })
   .extend(ErrorResponseFields.shape);
 
@@ -173,6 +173,6 @@ export const PartitionInfoOutputSchema = z
     warning: z
       .string()
       .optional()
-      .describe("Warning message if table not partitioned"),
+      .describe("Legacy/unused warning field (non-partitioned tables return ValidationError)"),
   })
   .extend(ErrorResponseFields.shape);

@@ -223,7 +223,7 @@ function createAdminIcon(): ToolIcon[] {
  *
  * Priority:
  * 1. Destructive tools → Warning icon
- * 2. Admin tools (VACUUM, ANALYZE, REINDEX) → Admin gear icon
+ * 2. Admin tools (`readOnlyHint !== true` with title containing vacuum/analyze/reindex) → Admin gear icon
  * 3. All other tools → Category-specific icon
  */
 export function getToolIcons(

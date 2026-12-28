@@ -21,7 +21,7 @@ export function formatPrimaryKeyLine(pkSql: string): string | undefined {
   if (pkCols === undefined) {
     return undefined;
   }
-  // pg_get_indexdef might not quote column names, whereas pg_dump always does.
+  // pg_get_indexdef might not quote column names, whereas buildTableDdl snapshot DDL always quotes them.
   // Quote them here to match the snapshot DDL and avoid false positive drift.
   const quotedCols = pkCols
     .split(",")

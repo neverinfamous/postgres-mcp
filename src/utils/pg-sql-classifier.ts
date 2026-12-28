@@ -204,6 +204,7 @@ function validateReadTokenStream(
       "Read-only mode: statement must start with SELECT, WITH, VALUES, TABLE, SHOW, or EXPLAIN",
     );
   }
+  // [INVARIANT]: SET, RESET, and COMMENT stay out of FORBIDDEN_READ_KEYWORDS so read queries using them as identifiers (e.g., SELECT comment ...) remain valid.
   if (
     FORBIDDEN_READ_KEYWORDS.has(first.upper) ||
     first.upper === "SET" ||

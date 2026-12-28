@@ -232,7 +232,9 @@ async function runAllMaintenance(
     message: aborted
       ? `Maintenance aborted after ${String(processed)} of ${String(totalConfigs)} partition sets (${String(unprocessed)} unprocessed).`
       : allFailed
-        ? `Maintenance failed for all ${String(skippedCount)} partition sets due to errors.`
+        ? errors.length === 0
+          ? `Maintenance skipped all ${String(skippedCount)} partition sets (${String(orphanedTables.length)} orphaned, 0 errors).`
+          : `Maintenance failed for all ${String(skippedCount)} partition sets (${String(orphanedTables.length)} orphaned, ${String(errors.length)} errors).`
         : skippedCount > 0
           ? `Maintenance completed for ${String(maintained.length)} partition sets. ${String(skippedCount)} skipped (${String(orphanedTables.length)} orphaned, ${String(errors.length)} errors).`
           : `Maintenance completed for all ${String(maintained.length)} partition sets`,

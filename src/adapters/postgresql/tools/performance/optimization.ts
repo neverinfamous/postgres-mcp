@@ -280,6 +280,9 @@ function resolvePartitionTarget(
   table: string,
   schema: string | undefined,
 ): { schemaName: string; tableName: string } | { error: string } {
+  if (schema?.trim() === "") {
+    return { error: "Validation error: schema must not be blank" };
+  }
   if (!table.includes(".")) {
     return { schemaName: schema ?? "public", tableName: table };
   }

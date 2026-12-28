@@ -196,7 +196,7 @@ export async function runIsolateScriptWithTimeout(
     const msg = err instanceof Error ? err.message : String(err);
     if (/Script execution timed out/i.test(msg)) {
       throw new Error(
-        `Execution timeout: exceeded ${String(wallTimeoutMs)}ms limit`,
+        `Execution timeout: exceeded ${String(cpuTimeoutMs)}ms CPU limit`,
         { cause: err },
       );
     }

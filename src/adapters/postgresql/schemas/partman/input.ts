@@ -340,7 +340,7 @@ export const PartmanPartitionDataSchemaBase = z.object({
   batchSize: z
     .unknown()
     .optional()
-    .describe("Rows to move per batch (default: varies by function)"),
+    .describe("Max batch loop iterations (p_loop_count, 1-10000; default: varies by function)"),
   lockWaitSeconds: z
     .unknown()
     .optional()
@@ -375,7 +375,7 @@ export const PartmanRetentionSchemaBase = z.object({
     .nullable()
     .optional()
     .describe(
-      'Retention period (e.g., "30 days"). Pass null or omit to disable/clear retention.',
+      'Retention period (e.g., "30 days"). Pass null to disable/clear retention.',
     ),
   retentionKeepTable: z
     .unknown()
@@ -416,7 +416,7 @@ export const PartmanUndoPartitionSchemaBase = z.object({
       "Target table for consolidated data. Must exist before calling. Required.",
     ),
   target: z.string().optional().describe("Alias for targetTable"),
-  batchSize: z.unknown().optional().describe("Rows to move per batch"),
+  batchSize: z.unknown().optional().describe("Max batch loop iterations (p_loop_count, 1-10000)"),
   keepTable: z
     .unknown()
     .optional()

@@ -31,7 +31,7 @@ export const CopyExportSchemaBase = z.object({
   format: z
     .string()
     .optional()
-    .describe("Output format (csv, text, binary) (default: csv)"),
+    .describe("Output format (csv, text) (default: csv; binary is not supported via MCP)"),
   header: z.boolean().optional().describe("Include header row (default: true)"),
   delimiter: z.string().optional().describe("Field delimiter"),
   limit: z

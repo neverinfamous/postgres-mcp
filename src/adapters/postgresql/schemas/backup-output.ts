@@ -276,11 +276,27 @@ export const AuditListBackupsOutputSchema = z
             .string()
             .optional()
             .describe("Snapshot filename for restore/diff"),
+          totalSizeBytes: z
+            .number()
+            .optional()
+            .describe("Total table/object size in bytes at snapshot time"),
+          dataSkipped: z
+            .boolean()
+            .optional()
+            .describe("Whether row data capture was skipped"),
+          dataSkippedReason: z
+            .string()
+            .optional()
+            .describe("Reason row data capture was skipped"),
         }),
       )
       .optional()
       .describe("Available backup snapshots"),
     count: z.number().optional().describe("Number of snapshots returned"),
+    totalCount: z
+      .number()
+      .optional()
+      .describe("Total number of matching snapshots before truncation"),
     compact: z
       .boolean()
       .optional()

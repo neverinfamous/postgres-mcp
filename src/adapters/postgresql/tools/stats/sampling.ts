@@ -187,6 +187,7 @@ async function handleStatsSampling(
       params: queryParams,
     } = StatsSamplingSchema.parse(params);
     const schemaName = schema ?? "public";
+    // [INVARIANT]: validateTableExists enforces validateIdentifier on schema and table before quoted SQL interpolation in buildSamplingQuery.
     await validateTableExists(adapter, table, schemaName);
 
     const schemaPrefix = `"${schemaName}".`;

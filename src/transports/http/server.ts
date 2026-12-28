@@ -289,6 +289,7 @@ export class HttpTransport {
     }
   }
 
+  // [INVARIANT]: setCorsHeaders precedes validateHostHeader/OPTIONS; validateHostHeader precedes parseRequestUrl (which reads req.headers.host); tryHandlePublicUtilityRoute runs after checkRequestLimits and before auth.
   private async handleRequest(
     req: IncomingMessage,
     res: ServerResponse,

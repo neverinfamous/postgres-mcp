@@ -52,18 +52,19 @@ function formatCsvCell(v: unknown, delim: string): string {
     : safe;
 }
 
+const TEXT_CELL_ESCAPE_MAP: Record<string, string> = {
+  "\\": "\\\\",
+  "\t": "\\t",
+  "\r": "\\r",
+  "\n": "\\n",
+};
+
 function formatTextCell(v: unknown): string {
-  if (v === null) return "\\N";
+  if (v === null || v === undefined) return "\\N";
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? "\\N" : v.toISOString();
-  if (typeof v === "object") return JSON.stringify(v);
-  if (
-    typeof v === "string" ||
-    typeof v === "number" ||
-    typeof v === "boolean"
-  ) {
-    return String(v);
-  }
-  return JSON.stringify(v);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  const raw = typeof v === "string" ? v : (JSON.stringify(v) ?? "\\N");
+  return raw.replace(/[\\\t\r\n]/g, (ch) => TEXT_CELL_ESCAPE_MAP[ch] ?? ch);
 }
 
 async function buildDelimitedExport(

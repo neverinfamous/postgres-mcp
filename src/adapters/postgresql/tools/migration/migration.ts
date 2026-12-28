@@ -205,7 +205,7 @@ async function recordMigrationFailure(
     return true;
   } catch (recordErr: unknown) {
     logger.warn("Failed to persist migration failure record", {
-      version: parsed.version,
+      version: sanitizeLogText(parsed.version),
       error: sanitizeLogText(
         recordErr instanceof Error ? recordErr.message : String(recordErr),
       ),

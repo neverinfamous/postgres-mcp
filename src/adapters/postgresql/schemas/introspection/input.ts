@@ -155,7 +155,7 @@ export const SchemaSnapshotSchemaBase = z.object({
     .boolean()
     .optional()
     .describe(
-      "Omit column details from tables section for reduced payload size (default: true). Set to false to include full column schemas.",
+      "Omit table columns/row_count/size_bytes, view/index/constraint definitions, function arguments, and child partitions for reduced payload size (default: true). Set to false for full details.",
     ),
   limit: z
     .union([z.number(), z.string()])

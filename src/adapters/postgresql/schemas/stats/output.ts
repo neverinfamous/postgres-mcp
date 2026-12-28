@@ -351,7 +351,7 @@ export const HypothesisOutputSchema = z
       .describe("Whether grouped results were truncated by limit"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
-    sampleSize: z.number().optional().describe("Sample size (for error case)"),
+    sampleSize: z.number().optional().describe("Legacy/unused top-level sample size (per-group values are on HypothesisResultSchema)"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Hypothesis test output");

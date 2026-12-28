@@ -335,8 +335,10 @@ export function createSecurityFirewallStatusTool(
           }
 
           const hostRules = rulesByType["host"] ?? 0;
+          const hostnosslRules = rulesByType["hostnossl"] ?? 0;
           const hostsslRules = rulesByType["hostssl"] ?? 0;
-          const hostsslEnforced = hostRules === 0 && hostsslRules > 0;
+          const hostsslEnforced =
+            hostRules === 0 && hostnosslRules === 0 && hostsslRules > 0;
 
           return {
             success: true,
@@ -448,6 +450,7 @@ async function handleFirewallRules(
 
 const HBA_STR_FIELDS = ["type", "address", "netmask", "auth_method"] as const;
 const HBA_ARR_FIELDS = ["database", "user_name", "options"] as const;
+// [BOUNDARY]: Redact HBA option credentials (e.g., ldapbindpasswd/radiussecrets) and control chars via sanitizeLogText before shared-nonce fencing.
 function fenceRuleStr(val: unknown, nonce: string): unknown {
   return typeof val === "string" ? fenceUntrustedContent(sanitizeLogText(val), undefined, nonce) : val;
 }

@@ -18,6 +18,7 @@ export async function scrubDirtyClient(
   initializedConnections: WeakSet<PoolClient>,
 ): Promise<boolean> {
   try {
+    // [INVARIANT]: ROLLBACK must precede DISCARD ALL because PostgreSQL rejects DISCARD ALL inside active/aborted transaction blocks.
     await client.query("ROLLBACK");
     if (discardSessionState) {
       await client.query("DISCARD ALL");

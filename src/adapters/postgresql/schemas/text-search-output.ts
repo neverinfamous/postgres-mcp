@@ -18,7 +18,7 @@ export const TextRowsOutputSchema = z
     truncated: z
       .boolean()
       .optional()
-      .describe("Whether results were truncated by the default limit"),
+      .describe("Whether results were truncated by the applied limit"),
     nextCursor: z
       .string()
       .optional()

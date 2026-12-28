@@ -77,7 +77,8 @@ const DEFAULT_RECENT_COUNT = 50;
 const STDERR_SENTINEL = "stderr";
 
 /**
- * Maximum bytes to read from the end of the audit log for `recent()`.
+ * Maximum bytes to read from the end of the audit log for `recent()` and
+ * `search()`'s JSONL fallback.
  * 64 KB is enough for ~100+ typical JSONL audit entries (~500 bytes each).
  * Files smaller than this are read in full; larger files only read the tail.
  */
@@ -198,6 +199,7 @@ export class AuditLogger {
     rotation: { checked: boolean; stat: BigIntStats | null },
   ): Promise<void> {
     await this.ensureDirectory();
+    // [BOUNDARY]: When rotation.checked is true, rotateIfNeeded() already verified assertSafeIoPath/assertNotSymlink; on Windows (O_NOFOLLOW === 0), preStat dev/ino matching guards open().
     const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
     const preStat = !hasNoFollow
       ? rotation.checked && rotation.stat !== null

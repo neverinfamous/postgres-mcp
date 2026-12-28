@@ -91,7 +91,7 @@ export const ExecuteCodeSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
+      "JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
     ),
   timeout: z
     .union([z.number(), z.string()])
@@ -119,7 +119,7 @@ const ExecuteCodeParseSchema = z
       .string()
       .optional()
       .describe(
-        "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
+        "JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
       ),
     timeout: z
       .number()

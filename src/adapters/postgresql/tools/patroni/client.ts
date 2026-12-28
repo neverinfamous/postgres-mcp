@@ -116,6 +116,9 @@ export function redactPatroniPayload(
   return depth === 0 ? redactSensitiveValue(out) : out;
 }
 
+/**
+ * [BOUNDARY]: Returns unredacted/unfenced `data` and `rawText`; callers must pass `data` through `redactPatroniPayload()` before returning MCP responses.
+ */
 export async function patroniRequest(
   adapter: PostgresAdapter,
   params: {

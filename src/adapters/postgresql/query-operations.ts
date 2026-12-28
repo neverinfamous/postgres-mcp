@@ -45,13 +45,13 @@ export async function executeReadOnlyPoolQuery(
   if (!pool) {
     throw new ConnectionError("Not connected to database");
   }
+  if (typeof pool.executeReadOnly !== "function") {
+    throw new ConnectionError(
+      "Read-only query execution requires pool.executeReadOnly support",
+    );
+  }
   const startTime = Date.now();
   try {
-    if (typeof pool.executeReadOnly !== "function") {
-      throw new ConnectionError(
-        "Read-only query execution requires pool.executeReadOnly support",
-      );
-    }
     const result = await pool.executeReadOnly(sql, params);
     return mapPgQueryResult(result, Date.now() - startTime);
   } catch (error: unknown) {

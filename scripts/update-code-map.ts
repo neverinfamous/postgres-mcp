@@ -167,6 +167,7 @@ export function buildToolsMarkdownTable(): string {
 }
 
 export async function buildPromptsMarkdownTable(): Promise<string> {
+  // [INVARIANT]: prompts/index.ts and resources/index.ts must stay dynamically imported after ensureSrcTsResolutionHook() for native Node TS type-stripping.
   ensureSrcTsResolutionHook();
   const { getPostgresPrompts } = await import(
     "../src/adapters/postgresql/prompts/index.ts"

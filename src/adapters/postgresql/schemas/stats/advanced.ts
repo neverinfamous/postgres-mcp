@@ -299,7 +299,7 @@ export const StatsSummaryOutputSchema = z
           error: z
             .string()
             .optional()
-            .describe("Error for non-numeric columns"),
+            .describe("Error message when no summary row is returned"),
         }),
       )
       .optional()

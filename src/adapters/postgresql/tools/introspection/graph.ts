@@ -199,10 +199,12 @@ async function handleDependencyGraph(
     const nonce = createResponseFenceNonce();
     const nodes = finalNodes.map((name) => {
       const info = tableMap.get(name);
-      const parts = name.split(".");
+      const dotIdx = name.indexOf(".");
+      const schemaPart = dotIdx === -1 ? "public" : name.slice(0, dotIdx);
+      const tablePart = dotIdx === -1 ? name : name.slice(dotIdx + 1);
       return {
-        table: fenceMetadataIdentifier(parts[1] ?? name, nonce),
-        schema: fenceMetadataIdentifier(parts[0] ?? "public", nonce),
+        table: fenceMetadataIdentifier(tablePart, nonce),
+        schema: fenceMetadataIdentifier(schemaPart, nonce),
         ...(includeRowCounts && info
           ? { rowCount: info.rowCount, sizeBytes: info.sizeBytes }
           : {}),
@@ -360,11 +362,13 @@ async function handleTopologicalSort(
 
     const nonce = createResponseFenceNonce();
     const order = (sorted ?? [...allNodes].sort()).map((name) => {
-      const parts = name.split(".");
+      const dotIdx = name.indexOf(".");
+      const schemaPart = dotIdx === -1 ? "public" : name.slice(0, dotIdx);
+      const tablePart = dotIdx === -1 ? name : name.slice(dotIdx + 1);
       const nodeDeps = dependsOn.get(name);
       return {
-        table: fenceMetadataIdentifier(parts[1] ?? name, nonce),
-        schema: fenceMetadataIdentifier(parts[0] ?? "public", nonce),
+        table: fenceMetadataIdentifier(tablePart, nonce),
+        schema: fenceMetadataIdentifier(schemaPart, nonce),
         level: levelMap.get(name) ?? 0,
         ...(nodeDeps && nodeDeps.size > 0
           ? { dependencies: [...nodeDeps].sort().map((d) => fenceGraphQName(d, nonce)) }

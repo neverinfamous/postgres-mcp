@@ -169,8 +169,8 @@ async function handleCitextListColumns(
     totalCount,
     truncated: columns.length < totalCount,
     limit: effectiveLimit,
-    ...(schema !== undefined && { schema }),
-    ...(table !== undefined && { table }),
+    ...(schema !== undefined && { schema: fenceMetadataIdentifier(schema, nonce) }),
+    ...(table !== undefined && { table: fenceMetadataIdentifier(table, nonce) }),
   };
 }
 

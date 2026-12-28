@@ -314,6 +314,7 @@ async function handleStatsDistribution(
     }
     const resolvedGroupLimit = groupLimit;
 
+    // [INVARIANT]: validateNumericColumn enforces validateIdentifier on schema/table/column before quoted SQL interpolation.
     await validateNumericColumn(adapter, table, column, schemaName);
 
     const ctx: DistributionQueryContext = {

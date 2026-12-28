@@ -131,6 +131,7 @@ export const ConstraintAnalysisOutputSchema = ErrorResponseFields.extend({
     })
     .optional(),
   hint: z.string().optional(),
+  truncated: z.boolean().optional(),
   success: z.boolean(),
   error: z.string().optional(),
 });

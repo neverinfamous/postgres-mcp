@@ -75,7 +75,13 @@ function formatSequenceRefFromDefault(
   defaultValue: string,
   schemaName: string,
 ): string | null {
-  const tokens = tokenizePgSql(defaultValue);
+  let tokens;
+  try {
+    tokens = tokenizePgSql(defaultValue);
+  } catch {
+    // Unlexable column DEFAULT expressions should not abort snapshot DDL capture.
+    return null;
+  }
   for (let i = 0; i + 2 < tokens.length; i++) {
     const fn = tokens[i];
     const lp = tokens[i + 1];
@@ -88,7 +94,12 @@ function formatSequenceRefFromDefault(
     ) {
       continue;
     }
-    const refTokens = tokenizePgSql(arg.raw);
+    let refTokens;
+    try {
+      refTokens = tokenizePgSql(arg.raw);
+    } catch {
+      continue;
+    }
     const t0 = refTokens[0];
     const t1 = refTokens[1];
     const t2 = refTokens[2];

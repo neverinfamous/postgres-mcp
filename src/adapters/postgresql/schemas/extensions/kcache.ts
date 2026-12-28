@@ -9,6 +9,7 @@ import { ErrorResponseFields } from "../error-response-fields.js";
 
 // =============================================================================
 // Input Schemas
+// [AGENT-HINT]: Kcache*Schema exports are relaxed MCP-visibility schemas; strict runtime parsing (Kcache*InputSchema) lives in tools/kcache/{query,admin}.ts.
 // =============================================================================
 
 /**
@@ -43,7 +44,7 @@ export const KcacheQueryStatsSchema = z.object({
   compact: z
     .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -65,7 +66,7 @@ export const KcacheTopCpuSchema = z.object({
   compact: z
     .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -89,7 +90,7 @@ export const KcacheTopIoSchema = z.object({
   compact: z
     .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -103,7 +104,7 @@ export const KcacheDatabaseStatsSchema = z.object({
   compact: z
     .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -137,7 +138,7 @@ export const KcacheResourceAnalysisSchema = z.object({
   compact: z
     .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**

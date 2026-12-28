@@ -163,6 +163,10 @@ export const RoleAssignOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether admin option was granted"),
+    withSet: z
+      .boolean()
+      .optional()
+      .describe("Whether SET option was granted (PG 16+)"),
     exists: z.boolean().optional().describe("Whether target user/role exists"),
     error: z.string().optional().describe("Error message if failed"),
   })

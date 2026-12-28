@@ -3,7 +3,8 @@
  *
  * [BOUNDARY]: DDL, volume metadata, and sample-data capture helpers used by BackupManager.
  * Pure parsing, SQL value/sequence formatting, and identifier helpers live in
- * `backup-capture-helpers.ts` and are re-exported here for callers.
+ * `backup-capture-helpers.ts`; parsing, target-resolution, and constant exports
+ * are re-exported here for callers, while formatting helpers stay internal.
  */
 
 import type { SnapshotQueryAdapter } from "./types.js";
@@ -203,6 +204,7 @@ export async function captureTableData(
     );
     const firstRow = result.rows?.[0];
     if (result.rows && firstRow) {
+      // [BOUNDARY]: Clamp INSERT serialization to DEFAULT_MAX_DATA_SIZE_BYTES (50 MiB) so snapshots stay under MAX_SNAPSHOT_DECOMPRESS_BYTES (52 MiB) in backup-io.ts.
       const effectiveMaxBytes = Math.min(
         maxDataSize,
         DEFAULT_MAX_DATA_SIZE_BYTES,

@@ -278,7 +278,7 @@ async function handleCronJobRunDetails(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const raw: unknown = CronJobRunDetailsSchema.parse(params);
+    const raw: unknown = CronJobRunDetailsSchema.parse(params ?? {});
     const parsed = isRecord(raw) ? raw : {};
     const compact = asOptionalBoolean(parsed["compact"]) ?? true;
 

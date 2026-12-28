@@ -358,6 +358,7 @@ async function handleCreatePartition(
     return formatHandlerErrorResponse(new ValidationError(msg), { tool: "pg_create_partition" });
   }
   try {
+    // [INVARIANT]: Unqualified partition names inherit parsedParent.schema when schema is omitted/blank instead of parseSchemaTable's "public" default.
     const parsedParent = parseSchemaTable(resolvedParent, schema);
     const parentStatus = await checkTablePartitionStatus(adapter, parsedParent.table, parsedParent.schema);
     if (parentStatus === "not_found") {

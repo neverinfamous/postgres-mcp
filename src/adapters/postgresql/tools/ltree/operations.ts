@@ -240,7 +240,13 @@ async function handleLtreeConvertColumn(
     };
   }
 
-  const allowedTypes = ["text", "varchar", "character varying", "bpchar"];
+  const allowedTypes = [
+    "text",
+    "varchar",
+    "character varying",
+    "character",
+    "bpchar",
+  ];
   const normalizedType = dataType.toLowerCase();
   if (!allowedTypes.includes(normalizedType)) {
     throw new ValidationError(

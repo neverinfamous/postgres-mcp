@@ -61,6 +61,7 @@ async function handleStatStatements(
     const truncateLen =
       rawTruncate === undefined ? 100 : rawTruncate === 0 ? null : rawTruncate;
 
+    // [INVARIANT]: LEFT(query, 4352) provides the 4096-char max preview + 256-char lookahead so redactPgSqlLiterals() completes before formatSafeTruncatedQuery() slices.
     const result = await adapter.executeQuery(
       `SELECT LEFT(query, 4352) as query, calls, total_exec_time as total_time,
               mean_exec_time as mean_time, rows,
@@ -217,6 +218,7 @@ export function createStatActivityTool(
                         ORDER BY query_start
                         LIMIT ${String(limit + 1)}`;
 
+        // [INVARIANT]: LEFT(query, 4352) provides the 4096-char max preview + 256-char lookahead so redactPgSqlLiterals() completes before formatSafeTruncatedQuery() slices.
         const result = await adapter.executeQuery(sql);
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limit;
@@ -265,6 +267,7 @@ async function handleQueryPlanStats(
     const truncateLen =
       rawTruncate === undefined ? 100 : rawTruncate === 0 ? null : rawTruncate;
 
+    // [INVARIANT]: LEFT(query, 4352) provides the 4096-char max preview + 256-char lookahead so redactPgSqlLiterals() completes before formatSafeTruncatedQuery() slices.
     const result = await adapter.executeQuery(
       `SELECT LEFT(query, 4352) as query, calls, total_plan_time, mean_plan_time, total_exec_time,
               mean_exec_time, rows,

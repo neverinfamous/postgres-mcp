@@ -169,7 +169,7 @@ export const StatStatementsSchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
 });
 
 export const StatStatementsSchema = z.preprocess(
@@ -189,7 +189,7 @@ export const StatActivitySchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
   limit: z
     .unknown()
     .optional()
@@ -215,7 +215,7 @@ export const QueryPlanStatsSchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
 });
 
 export const QueryPlanStatsSchema = z.preprocess(

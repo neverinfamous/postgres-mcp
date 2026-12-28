@@ -125,6 +125,7 @@ export class PostgresMcpServer {
     this.metricsAllowedHosts = config.allowedHosts;
     this.metricsAuthToken = config.authToken;
     this.metricsAllowUnauthenticatedNetwork = config.allowUnauthenticatedNetwork;
+    // [INVARIANT]: Passing precomputedFilter skips adapter.setToolFilterPolicy(), assuming the caller configured the shared adapter once.
     if (config.precomputedFilter !== undefined) {
       this.filterConfig = config.precomputedFilter;
     } else {

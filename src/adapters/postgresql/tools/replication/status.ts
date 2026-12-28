@@ -198,6 +198,9 @@ async function queryPrimaryReplicationLag(
     flush_lag_bytes: asNullableNumber(row["flush_lag_bytes"]),
     replay_lag_bytes:
       row["replay_lag_bytes"] != null ? asNumber(row["replay_lag_bytes"]) : null,
+    write_lag_seconds: asNullableNumber(row["write_lag_seconds"]),
+    flush_lag_seconds: asNullableNumber(row["flush_lag_seconds"]),
+    replay_lag_seconds: asNullableNumber(row["replay_lag_seconds"]),
   }));
   let maxLag: number | null = null;
   for (const r of replicas) {

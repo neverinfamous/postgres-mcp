@@ -23,7 +23,10 @@ export const GetIndexesSchemaBase = z.object({
     ),
   tableName: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
+  schema: z
+    .string()
+    .optional()
+    .describe("Schema name (default: public when table is specified, all user schemas otherwise)"),
   limit: z
     .union([z.number(), z.string()])
     .optional()

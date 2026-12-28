@@ -248,6 +248,7 @@ export class ConnectionPool {
       });
       throw error;
     } finally {
+      // [INVARIANT]: READ ONLY / ROLLBACK do not block or revert session-level state (SET, set_config(..., false), PREPARE, LISTEN), so scrub dirty clients with DISCARD ALL.
       const dirty = detectsSessionDirtyingSql(sql);
       if (dirty) {
         destroyClient = await scrubDirtyClient(

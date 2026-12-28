@@ -50,6 +50,7 @@ async function resolveStartupOptionsOrExit(
 ): Promise<CliOptions | null> {
   try {
     let options = rawOptions;
+    // [INVARIANT]: Check raw MCP_CONFIG_FILE before nonEmptyEnv() trims so control-char-only or >4096-char values fail closed.
     const rawEnvConfigPath = process.env["MCP_CONFIG_FILE"];
     if (rawOptions.config === undefined && rawEnvConfigPath !== undefined) {
       const invalidReason = getInvalidRawCliPathReason(rawEnvConfigPath);

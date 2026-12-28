@@ -151,18 +151,16 @@ async function handleJsonbIndexSuggest(
     const [keyResult, indexResult] = await Promise.all([
       executeReadOnlyQuery(
         adapter,
-        `SELECT key, COUNT(*) as frequency, jsonb_typeof(value) as value_type
-         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
-              jsonb_each(${columnName})
-         GROUP BY key, jsonb_typeof(value) ORDER BY frequency DESC LIMIT 20`,
+        `WITH sample_rows AS (SELECT ${columnName} AS col_val FROM ${tableName}${whereClause} LIMIT ${String(sample)})
+         SELECT key, COUNT(*) as frequency, jsonb_typeof(value) as value_type, (SELECT COUNT(*)::int FROM sample_rows) as _sample_count
+         FROM sample_rows, jsonb_each(col_val) GROUP BY key, jsonb_typeof(value) ORDER BY frequency DESC LIMIT 20`,
       ),
       adapter.executeQuery(
-        `SELECT indexname, indexdef FROM pg_indexes
-         WHERE schemaname = $2 AND tablename = $1`,
+        `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = $2 AND tablename = $1`,
         [parsed.table, schemaName],
       ),
     ]);
-
+    const actualSample = Math.max(1, asNumber(keyResult.rows?.[0]?.["_sample_count"]) || sample);
     const recommendations: string[] = [];
     const keys = (keyResult.rows ?? []).map((row) => ({
       key: asString(row["key"]),
@@ -178,8 +176,9 @@ async function handleJsonbIndexSuggest(
     }
     const nonce = createResponseFenceNonce();
     for (const keyInfo of keys.slice(0, 5)) {
-      if (keyInfo.frequency > sample * 0.5) {
+      if (keyInfo.frequency > actualSample * 0.5) {
         const expr = `CREATE INDEX ON ${tableName} ((${columnName} ->> '${keyInfo.key.replace(/'/g, "''")}'))`;
+        // [AGENT-HINT]: Use fenceMetadataComment (not fenceMetadataSqlExpr) so redactPgSqlLiterals preserves the recommended key literal.
         recommendations.push(fenceMetadataComment(expr, nonce));
       }
     }

@@ -359,6 +359,7 @@ export function tokenizePgSql(
     } else if (ch === ";") tokens.push(TOK_SEMI);
     else if (ch === ".") tokens.push(TOK_DOT);
     else if (ch === ",") tokens.push(TOK_COMMA);
+    // [INVARIANT]: ASCII digits (0-9) and multi-char operators emit single-char { kind: "op" } tokens (relied upon by assertSafeColumnType and scope-regtype-array-helpers.ts).
     else tokens.push({ kind: "op", raw: ch, upper: ch, lower: ch });
     i++;
   }

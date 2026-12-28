@@ -155,6 +155,7 @@ export function recordVarDeclarator(
   if (targetUndo !== undefined && !targetUndo.has(name)) {
     targetUndo.set(name, env.get(name));
   }
+  // [INVARIANT]: Also snapshot into fnScopeUndo so inner block-shadowed let/const reassignments cannot poison outer bindings after function exit.
   if (scopes.fnScopeUndo !== undefined && !scopes.fnScopeUndo.has(name)) {
     scopes.fnScopeUndo.set(name, env.get(name));
   }

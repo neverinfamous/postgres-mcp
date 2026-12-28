@@ -160,7 +160,7 @@ function resolveCommand(sql: string): StubResultSet {
   const normalized = sql.trim().replace(/;+$/, "").toUpperCase();
   const known = SHOW_RESPONSES.get(normalized);
   if (known) return known;
-  const verb = normalized.split(/\s+/)[0] ?? "OK";
+  const verb = normalized.split(/\s+/)[0] || "OK";
   return { columns: [], rows: [], tag: verb };
 }
 

@@ -37,7 +37,7 @@ export const PgBackRestInfoSchemaBase = z.object({
   stanza: z
     .string()
     .optional()
-    .describe("Optional stanza name (omit to inspect all configured stanzas)"),
+    .describe("Optional stanza name (falls back to PGBACKREST_STANZA if configured; otherwise inspects all stanzas)"),
   set: z
     .string()
     .optional()

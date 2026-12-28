@@ -26,7 +26,9 @@ import { splitSqlStatements } from "../../../../utils/pg-sql-fragments.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  redactInlineSecrets,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
@@ -340,8 +342,9 @@ async function handleAuditRestoreBackup(
 
   if (parsed.dryRun === true) {
     const nonce = createResponseFenceNonce();
-    const redactedDdl = sanitizeLogText(
-      redactPgSqlLiterals(ddl.slice(0, 100_000 + 512)),
+    const redactedDdl = stripUnsafeControlChars(
+      redactInlineSecrets(redactPgSqlLiterals(ddl.slice(0, 100_000 + 512))),
+      true,
     );
     const safeDdl = fenceUntrustedContent(redactedDdl, 100_000, nonce);
     return {

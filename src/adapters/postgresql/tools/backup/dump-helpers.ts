@@ -294,15 +294,12 @@ export function formatDefaultValue(defaultValue: unknown): string {
 function formatInsertValue(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
   if (value instanceof Date) {
-    const pgTimestamp = value.toISOString().replace("T", " ").replace("Z", "");
+    const pgTimestamp = value.toISOString().replace("T", " ");
     return `'${pgTimestamp}'`;
   }
   if (typeof value === "string") {
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)) {
-      const pgTimestamp = value
-        .replace("T", " ")
-        .replace("Z", "")
-        .replace(/\.\d+$/, "");
+      const pgTimestamp = value.replace("T", " ");
       return `'${pgTimestamp.replace(/'/g, "''")}'`;
     }
     return `'${value.replace(/'/g, "''")}'`;
@@ -393,6 +390,7 @@ export async function appendTableData(
       3,
       `Processing ${String(dataResult.rows.length)} rows...`,
     );
+    // [INVARIANT]: Intentionally omit redactPgSqlLiterals here (unlike view/column DDL) to preserve exported row literals; keep redactInlineSecrets, stripUnsafeControlChars, MAX_INSERT_STATEMENTS_BYTES, and shared fenceNonce.
     inserts = buildInsertStatements(
       dataResult.rows,
       tableName,

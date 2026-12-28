@@ -2,7 +2,7 @@
  * postgres-mcp - Code Mode Tool Description (`pg_execute_code`)
  */
 
-export const EXECUTE_CODE_DESCRIPTION = `Execute TypeScript/JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.
+export const EXECUTE_CODE_DESCRIPTION = `Execute JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.
 
 Available API groups:
 - pg.core: readQuery, writeQuery, listTables, describeTable, createTable, createIndex, upsert, batchInsert (24 methods)

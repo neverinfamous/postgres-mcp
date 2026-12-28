@@ -199,36 +199,25 @@ export const GeoTransformOutputSchema = z
 /**
  * Output schema for pg_geo_index_optimize
  */
-export const GeoIndexOptimizeOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message"),
-    code: z.string().optional().describe("Error code (e.g. TABLE_NOT_FOUND)"),
-    category: z.string().optional().describe("Error category"),
-    recoverable: z
-      .boolean()
-      .optional()
-      .describe("Whether error is recoverable"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-    spatialIndexes: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Spatial index statistics"),
-    tableStats: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Table statistics"),
-    recommendations: z
-      .array(z.string())
-      .optional()
-      .describe("Optimization recommendations"),
-    tips: z.array(z.string()).optional().describe("General tips"),
-    warning: z.string().optional().describe("Warning message"),
-    table: z.string().optional().describe("Table name (if specified)"),
-    schema: z.string().optional().describe("Schema name"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Geo index optimization result");
+export const GeoIndexOptimizeOutputSchema = ErrorResponseFields.extend({
+  code: z.string().optional().describe("Error code (e.g. TABLE_NOT_FOUND)"),
+  spatialIndexes: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe("Spatial index statistics"),
+  tableStats: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe("Table statistics"),
+  recommendations: z
+    .array(z.string())
+    .optional()
+    .describe("Optimization recommendations"),
+  tips: z.array(z.string()).optional().describe("General tips"),
+  warning: z.string().optional().describe("Warning message"),
+  table: z.string().optional().describe("Table name (if specified)"),
+  schema: z.string().optional().describe("Schema name"),
+}).describe("Geo index optimization result");
 
 /**
  * Output schema for pg_geo_cluster

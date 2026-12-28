@@ -80,6 +80,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
         let sql: string;
         if (showBlocked) {
+          // [INVARIANT]: LEFT(..., 756) gives formatLockRow()'s 500-char preview + 256-char lookahead so redactPgSqlLiterals() completes before slicing.
           sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 756) as blocked_query,
                         blocking.pid as blocking_pid, LEFT(blocking.query, 756) as blocking_query
                         FROM pg_stat_activity blocked
@@ -127,6 +128,9 @@ function parseBloatTarget(
   table: string | undefined,
   schema: string | undefined,
 ): { tableName: string | undefined; schemaName: string | undefined } {
+  if (table?.trim() === "" || schema?.trim() === "") {
+    throw new ValidationError("table and schema must not be blank");
+  }
   if (!table?.includes(".")) return { tableName: table, schemaName: schema };
   const parts = table.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
@@ -142,7 +146,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_bloat_check",
     description:
-      "Check for table and index bloat. Returns tables with dead tuples.",
+      "Check for table bloat. Returns tables with dead tuples.",
     group: "performance",
     inputSchema: BloatCheckSchemaBase,
     outputSchema: BloatCheckOutputSchema,

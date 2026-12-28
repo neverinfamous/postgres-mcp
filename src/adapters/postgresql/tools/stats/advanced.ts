@@ -95,7 +95,7 @@ async function resolveTopNColumnList(
     included.length > 0
       ? included.map((c) => quoteCatalogIdentifier(c)).join(", ")
       : "*";
-  if (excluded.length > 0) {
+  if (excluded.length > 0 && included.length > 0) {
     const nonce = createResponseFenceNonce();
     return {
       columnList,

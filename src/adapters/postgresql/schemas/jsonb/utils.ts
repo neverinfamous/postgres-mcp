@@ -4,9 +4,10 @@
  * Path normalization, preprocessing, and helper functions for JSONB operations.
  *
  * PATH FORMAT NORMALIZATION:
- * All tools accept BOTH formats for paths:
- * - STRING: 'a.b[0]' or 'a.b.0' (dot notation)
- * - ARRAY: ['a', 'b', '0']
+ * Path-normalized tools (pg_jsonb_extract, pg_jsonb_set, pg_jsonb_insert, pg_jsonb_typeof)
+ * accept both STRING ('a.b[0]' or 'a.b.0') and ARRAY (['a', 'b', '0']) formats (plus numeric indices);
+ * pg_jsonb_delete does not parse [0] bracket notation, and pg_jsonb_path_query/pg_jsonb_validate_path
+ * accept SQL/JSONPath strings only.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
