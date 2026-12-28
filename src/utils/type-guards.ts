@@ -90,3 +90,35 @@ export function createNullProtoRecord<V>(): Record<string, V> {
   Object.setPrototypeOf(record, null);
   return record;
 }
+
+/**
+ * Check whether a raw JSON string exceeds a maximum object/array nesting depth.
+ * [BOUNDARY]: Linear `O(N)` pre-`JSON.parse()` scan preventing V8 stack exhaustion on untrusted payloads.
+ */
+export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === 92) { // '\\'
+        escaped = true;
+      } else if (ch === 34) { // '"'
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === 34) { // '"'
+      inString = true;
+    } else if (ch === 123 || ch === 91) { // '{' or '['
+      depth++;
+      if (depth > maxDepth) return true;
+    } else if (ch === 125 || ch === 93) { // '}' or ']'
+      if (depth > 0) depth--;
+    }
+  }
+  return false;
+}

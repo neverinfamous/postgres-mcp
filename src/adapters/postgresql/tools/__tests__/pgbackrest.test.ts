@@ -8,7 +8,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getPgBackRestTools } from "../pgbackrest/index.js";
-import { setPgBackRestExecutorForTesting } from "../pgbackrest/exec.js";
+import {
+  assertZeroExit,
+  setPgBackRestExecutorForTesting,
+} from "../pgbackrest/exec.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import {
@@ -237,5 +240,36 @@ describe("pgBackRest tools", () => {
     expect(res.pgArchiver["last_archived_time"]).toBe("2026-12-27T09:00:00.000Z");
     expect(res.pgArchiver["last_failed_time"]).toBeNull();
     expect(res.pgArchiver["stats_reset"]).toBe("2026-12-20T00:00:00.000Z");
+  });
+
+  it("truncates oversized stderr in assertZeroExit while sanitizing leading secrets", () => {
+    const oversized =
+      "ERROR: postgresql://admin:supersecret@db.internal/app " +
+      "x".repeat(20_000);
+    let thrown: unknown;
+    try {
+      assertZeroExit({ stdout: "", stderr: oversized, exitCode: 1 }, "backup");
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const msg = thrown instanceof Error ? thrown.message : "";
+    expect(msg).toContain("pgBackRest backup exited with code 1:");
+    expect(msg).toContain("postgresql://admin:[REDACTED]@db.internal/app");
+    expect(msg).not.toContain("supersecret");
+    expect(msg.length).toBeLessThanOrEqual(560);
+
+    let fallbackErr: unknown;
+    try {
+      assertZeroExit(
+        { stdout: "stdout detail", stderr: "   \n  ", exitCode: 2 },
+        "info",
+      );
+    } catch (err) {
+      fallbackErr = err;
+    }
+    expect(fallbackErr instanceof Error ? fallbackErr.message : "").toBe(
+      "pgBackRest info exited with code 2: stdout detail",
+    );
   });
 });

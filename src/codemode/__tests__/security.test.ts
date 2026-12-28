@@ -8,6 +8,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CodeModeSecurityManager } from "../security.js";
 import { validateAstOrError } from "../ast-validator.js";
+import {
+  MAX_ISOLATE_JSON_DEPTH,
+  parseIsolateResultWithBytes,
+  parseRevivedRpcArgs,
+} from "../sandbox-ivm-runner.js";
 import type { SandboxResult } from "../types.js";
 
 describe("CodeModeSecurityManager", () => {
@@ -424,6 +429,35 @@ describe("CodeModeSecurityManager", () => {
       expect(objTrunc.truncated).toBe(true);
       expect(objTrunc.preview).not.toContain("\u202e");
       expect(objTrunc.preview).not.toContain("\u0085");
+    });
+
+    it("should reject over-deep JSON payloads on isolate IPC boundaries", () => {
+      const deep =
+        "[".repeat(MAX_ISOLATE_JSON_DEPTH + 1) +
+        "1" +
+        "]".repeat(MAX_ISOLATE_JSON_DEPTH + 1);
+      expect(() => parseRevivedRpcArgs(deep)).toThrow(
+        /maximum JSON nesting depth/i,
+      );
+      expect(() =>
+        parseIsolateResultWithBytes({
+          __isIsolateSuccess: true,
+          dataJson: deep,
+        }),
+      ).toThrow(/maximum JSON nesting depth/i);
+
+      const exactBoundary =
+        "[".repeat(MAX_ISOLATE_JSON_DEPTH) +
+        "1" +
+        "]".repeat(MAX_ISOLATE_JSON_DEPTH);
+      const expected: unknown = JSON.parse(exactBoundary);
+      expect(parseRevivedRpcArgs(exactBoundary)).toEqual(expected);
+      expect(
+        parseIsolateResultWithBytes({
+          __isIsolateSuccess: true,
+          dataJson: exactBoundary,
+        }).value,
+      ).toEqual(expected);
     });
   });
 });

@@ -20,8 +20,10 @@ import {
 } from "../../../../types/index.js";
 import {
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 
 const MAX_PGBACKREST_OUTPUT_BYTES = 5 * 1024 * 1024; // 5 MiB
@@ -119,10 +121,7 @@ async function validateExplicitBinPath(binPath: string): Promise<void> {
   try {
     st = await lstat(resolve(binPath));
   } catch (err: unknown) {
-    const code =
-      err instanceof Error && "code" in err && typeof err.code === "string"
-        ? err.code
-        : undefined;
+    const code = getErrnoCode(err);
     if (code === "ENOENT") {
       throw new ExtensionNotAvailableError(
         `pgBackRest binary not found at '${sanitizeLogText(binPath)}'`,
@@ -233,9 +232,11 @@ function spawnBoundedProcess(
     child.on("error", (err: NodeJS.ErrnoException) => {
       clearAllTimers();
       if (err.code === "ENOENT") {
-        fail(new ExtensionNotAvailableError(
-          `pgBackRest binary '${sanitizeLogText(cfg.binPath)}' not found on PATH. Install pgBackRest or set --pgbackrest-path / PGBACKREST_PATH.`,
-        ));
+        const message =
+          cfg.dockerContainer !== undefined
+            ? `Container runtime binary '${sanitizeLogText(cmd)}' not found on PATH for pgBackRest docker exec.`
+            : `pgBackRest binary '${sanitizeLogText(cfg.binPath)}' not found on PATH. Install pgBackRest or set --pgbackrest-path / PGBACKREST_PATH.`;
+        fail(new ExtensionNotAvailableError(message));
         return;
       }
       fail(new QueryError(`Failed to launch pgBackRest: ${sanitizeLogText(err.message)}`));
@@ -284,7 +285,10 @@ export function assertZeroExit(
   action: string,
 ): void {
   if (res.exitCode !== 0) {
-    const detail = sanitizeLogText((res.stderr || res.stdout).trim()).slice(0, 512);
+    const rawDetail =
+      res.stderr.trimStart().slice(0, MAX_ERROR_SCAN_CHARS).trimEnd() ||
+      res.stdout.trimStart().slice(0, MAX_ERROR_SCAN_CHARS).trimEnd();
+    const detail = sanitizeLogText(rawDetail).slice(0, 512);
     throw new QueryError(
       `pgBackRest ${action} exited with code ${String(res.exitCode)}${detail ? `: ${detail}` : ""}`,
     );

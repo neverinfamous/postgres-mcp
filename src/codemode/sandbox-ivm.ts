@@ -25,9 +25,9 @@ import {
   buildIsolateWrappedCode,
   getBootstrapSnapshot,
   parseIsolateResultWithBytes,
+  parseRevivedRpcArgs,
   readIsolateMetricsSafely,
   releaseIsolateResources,
-  reviveBuffers,
   rpcResultReplacer,
   runIsolateScriptWithTimeout,
   type WarmIsolateEnv,
@@ -178,15 +178,6 @@ function serializeRpcResponse(res: unknown): string {
 
 function formatHostError(message: string): string {
   return JSON.stringify({ __isHostError: true, message });
-}
-
-function parseRevivedRpcArgs(argsJson: string): unknown[] {
-  const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
-  const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
-  const revived = argsJson.includes('"Buffer"')
-    ? reviveBuffers(parsedArgs)
-    : parsedArgs;
-  return Array.isArray(revived) ? revived : [];
 }
 
 function createDispatchReference(

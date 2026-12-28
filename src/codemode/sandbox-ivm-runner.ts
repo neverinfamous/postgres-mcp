@@ -5,7 +5,7 @@
 
 import type ivm from "isolated-vm";
 import { applyAutoReturnAtOffset, transformAutoReturn } from "./auto-return.js";
-import { isRecord } from "../utils/type-guards.js";
+import { exceedsJsonBracketDepth, isRecord } from "../utils/type-guards.js";
 import { SANDBOX_SNAPSHOT_CODE } from "./sandbox-ivm-bootstrap.js";
 
 export interface WarmIsolateEnv {
@@ -228,6 +228,27 @@ export interface ParsedIsolateResult {
 // [INVARIANT]: 16 KiB floor ensures the truncation metadata envelope itself is not rejected when callers pass a small maxResultSize.
 const MAX_TRUNCATION_ENVELOPE_BYTES = 16_384;
 
+// [INVARIANT]: Aligns with MAX_JSONB_DEPTH (64) so deep JSONB payloads pass while preventing V8 JSON.parse stack exhaustion on isolate IPC.
+export const MAX_ISOLATE_JSON_DEPTH = 64;
+
+/** Parse and revive JSON-encoded RPC arguments crossing from the isolate into host tool dispatch. */
+export function parseRevivedRpcArgs(argsJson: string): unknown[] {
+  if (
+    argsJson !== "[]" &&
+    exceedsJsonBracketDepth(argsJson, MAX_ISOLATE_JSON_DEPTH)
+  ) {
+    throw new Error(
+      `RPC arguments exceed maximum JSON nesting depth (${String(MAX_ISOLATE_JSON_DEPTH)})`,
+    );
+  }
+  const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
+  const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
+  const revived = argsJson.includes('"Buffer"')
+    ? reviveBuffers(parsedArgs)
+    : parsedArgs;
+  return Array.isArray(revived) ? revived : [];
+}
+
 export function parseIsolateResultWithBytes(
   isolateRes: IsolateRunEnvelope | null | undefined,
   maxResultSize?: number,
@@ -244,6 +265,11 @@ export function parseIsolateResultWithBytes(
       ) {
         throw new Error(
           `Sandbox result exceeds byte limit (${String(resultBytes)} > ${String(maxResultSize)})`,
+        );
+      }
+      if (exceedsJsonBracketDepth(isolateRes.dataJson, MAX_ISOLATE_JSON_DEPTH)) {
+        throw new Error(
+          `Sandbox result exceeds maximum JSON nesting depth (${String(MAX_ISOLATE_JSON_DEPTH)})`,
         );
       }
       return {

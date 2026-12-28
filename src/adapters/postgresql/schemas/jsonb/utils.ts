@@ -10,7 +10,10 @@
  * accept SQL/JSONPath strings only.
  */
 
-import { isRecord } from "../../../../utils/type-guards.js";
+import {
+  exceedsJsonBracketDepth,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 
 /**
  * Convert a string path to array format
@@ -39,8 +42,8 @@ export function arrayPathToString(path: string[]): string {
 }
 
 /**
- * Normalize path to string-array format (for extract/set/delete/typeof handlers)
- * Accepts both string paths and arrays with mixed string/number elements
+ * Normalize path to string-array format (for extract/set/typeof handlers and array paths in delete)
+ * Accepts string paths, numeric indices, and arrays with mixed string/number elements
  */
 export function normalizePathToArray(
   path: string | number | (string | number)[],
@@ -87,7 +90,7 @@ export function normalizePathForInsert(
 
 /**
  * Normalize path to dot-delimited string format
- * Accepts both string paths and arrays with mixed string/number elements
+ * Accepts string paths, numeric indices, and arrays with mixed string/number elements
  */
 export function normalizePathToString(
   path: string | number | (string | number)[],
@@ -125,6 +128,10 @@ export function assertBoundedRawJson(
   }
 }
 
+/**
+ * Check whether a parsed JS/JSON value exceeds `maxDepth` total value levels
+ * (counting primitive leaves at `depth + 1`, stricter than container-only bracket depth).
+ */
 export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   const vals: unknown[] = [value];
   const depths: number[] = [1];
@@ -159,70 +166,31 @@ export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   return false;
 }
 
-export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean {
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw.charCodeAt(i);
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === 92) { // '\\'
-        escaped = true;
-      } else if (ch === 34) { // '"'
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === 34) { // '"'
-      inString = true;
-    } else if (ch === 123 || ch === 91) { // '{' or '['
-      depth++;
-      if (depth > maxDepth) return true;
-    } else if (ch === 125 || ch === 93) { // '}' or ']'
-      if (depth > 0) depth--;
-    }
-  }
-  return false;
-}
+export { exceedsJsonBracketDepth };
 
 /**
  * Parse JSON string values for JSONB value parameters.
  * MCP clients may send objects as JSON strings.
- * [BOUNDARY]: `exceedsJsonBracketDepth` runs pre-parse to prevent V8 `JSON.parse` stack overflow; `catch` rethrows `RangeError`/size/depth errors and falls back to raw strings on other parse errors.
+ * [BOUNDARY]: `assertBoundedRawJson` enforces byte and bracket-depth caps pre-parse to prevent V8 `JSON.parse` stack overflow; `catch` rethrows `RangeError` and falls back to raw strings on other parse errors.
  */
 export function parseJsonbValue(value: unknown): unknown {
   if (typeof value === "string") {
-    if (Buffer.byteLength(value, "utf8") > MAX_JSONB_STRING_BYTES) {
-      throw new Error(
-        `JSONB string value exceeds maximum size of ${String(MAX_JSONB_STRING_BYTES)} bytes`,
-      );
-    }
-    if (exceedsJsonBracketDepth(value, MAX_JSONB_DEPTH)) {
-      throw new Error(
-        `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
-      );
-    }
+    assertBoundedRawJson(value);
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(value);
-      if (exceedsJsonbDepth(parsed, MAX_JSONB_DEPTH)) {
-        throw new Error(
-          `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
-        );
-      }
-      return parsed;
+      parsed = JSON.parse(value);
     } catch (err: unknown) {
-      if (
-        err instanceof RangeError ||
-        (err instanceof Error &&
-          (err.message.includes("maximum nesting depth") ||
-            err.message.includes("maximum size")))
-      ) {
+      if (err instanceof RangeError) {
         throw err;
       }
       return value; // Keep as string if not valid JSON
     }
+    if (exceedsJsonbDepth(parsed, MAX_JSONB_DEPTH)) {
+      throw new Error(
+        `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
+      );
+    }
+    return parsed;
   }
   if (value !== null && typeof value === "object") {
     if (exceedsJsonbDepth(value, MAX_JSONB_DEPTH)) {
