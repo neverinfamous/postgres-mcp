@@ -4,7 +4,7 @@
  * [BOUNDARY]: Enforces JSON-RPC batch size caps (`MAX_RPC_BATCH_SIZE = 16`)
  * and OAuth 2.1 scopes on SEP-2640 `skills/*` (`read` + `db:{name}` when database-scoped),
  * `prompts/get` (`authorizePromptRead`), and `resources/{read,directory/read,subscribe,unsubscribe}`
- * (`authorizeResourceRead`, with `postgres://table/*` reads checking `SCOPES.READ` pre-SDK) before
+ * (`authorizeResourceRead`, with `postgres://table/*` reads and subscriptions checking `SCOPES.READ` pre-SDK) before
  * dispatching into `@modelcontextprotocol/node` transports (because
  * `SkillCatalog.attach()` registers handlers directly on `McpServer`).
  */
@@ -101,11 +101,8 @@ function checkSingleRpcMessage(
   ) {
     const params = isRecord(msg["params"]) ? msg["params"] : undefined;
     const uri = typeof params?.["uri"] === "string" ? params["uri"] : "";
-    // [BOUNDARY]: Pre-SDK checks `SCOPES.READ` on reads; `readDynamicTablePayload` enforces `pg_describe_table` (`db:{name}` & granular scopes).
-    if (
-      (method === "resources/read" || method === "resources/directory/read") &&
-      uri.startsWith("postgres://table/")
-    ) {
+    // [BOUNDARY]: Pre-SDK checks `SCOPES.READ`; `readDynamicTablePayload` and `enforceSubscriptionScope` enforce `pg_describe_table` (`db:{name}` & granular scopes).
+    if (uri.startsWith("postgres://table/")) {
       if (!hasScope(authCtx.scopes, SCOPES.READ)) {
         writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
         return false;

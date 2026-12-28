@@ -278,7 +278,11 @@ function checkSuitesParity(
         const group = call.slice(0, dot);
         const method = call.slice(dot + 1);
         const canonical = canonicalByGroup.get(group);
-        if (canonical === undefined || method === "help") continue;
+        if (canonical === undefined) {
+          unresolvedCalls.push(`pg.${call}()`);
+          continue;
+        }
+        if (method === "help") continue;
         const okCall =
           canonical.has(method) ||
           aliasNamesByGroup.get(group)?.has(method) === true ||

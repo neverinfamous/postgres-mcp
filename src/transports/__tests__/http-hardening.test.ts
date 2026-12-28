@@ -14,7 +14,11 @@ import {
   validatePostContentType,
 } from "../http/body-and-bind.js";
 import { setCorsHeaders } from "../http/security.js";
-import { MAX_RPC_BATCH_SIZE } from "../http/rpc-scope-guard.js";
+import {
+  enforceHttpRpcScopeGuard,
+  MAX_RPC_BATCH_SIZE,
+} from "../http/rpc-scope-guard.js";
+import { runWithAuthContext } from "../../auth/auth-context.js";
 import { StreamableSessionManager } from "../http/session-manager.js";
 import { handleStreamableRequest } from "../http/streamable.js";
 import { handleStatelessRequest } from "../http/stateless.js";
@@ -627,6 +631,77 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
         "sessionManager.closeAll",
         "server.closeIdleConnections",
       ]);
+    });
+  });
+
+  describe("enforceHttpRpcScopeGuard table subscription passthrough", () => {
+    it("allows granular schema/table tokens on resources/subscribe and resources/unsubscribe for postgres://table/* URIs", () => {
+      for (const method of ["resources/subscribe", "resources/unsubscribe"]) {
+        for (const scopes of [
+          ["read", "schema:public"],
+          ["read", "table:public:users"],
+        ]) {
+          const res = createMockResponse();
+          const allowed = runWithAuthContext(
+            { authenticated: true, scopes },
+            () =>
+              enforceHttpRpcScopeGuard(
+                {
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method,
+                  params: { uri: "postgres://table/public.users" },
+                },
+                res,
+                "postgres",
+              ),
+          );
+          expect(allowed).toBe(true);
+          expect(res._statusCode).toBeNull();
+        }
+      }
+    });
+
+    it("rejects postgres://table/* subscriptions with 403 when SCOPES.READ is absent", () => {
+      for (const method of ["resources/subscribe", "resources/unsubscribe"]) {
+        const res = createMockResponse();
+        const allowed = runWithAuthContext(
+          { authenticated: true, scopes: ["schema:public"] },
+          () =>
+            enforceHttpRpcScopeGuard(
+              {
+                jsonrpc: "2.0",
+                id: 1,
+                method,
+                params: { uri: "postgres://table/public.users" },
+              },
+              res,
+              "postgres",
+            ),
+        );
+        expect(allowed).toBe(false);
+        expect(res._statusCode).toBe(403);
+      }
+    });
+
+    it("still rejects non-table resources/subscribe with 403 for granular schema tokens", () => {
+      const res = createMockResponse();
+      const allowed = runWithAuthContext(
+        { authenticated: true, scopes: ["read", "schema:public"] },
+        () =>
+          enforceHttpRpcScopeGuard(
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "resources/subscribe",
+              params: { uri: "postgres://schema" },
+            },
+            res,
+            "postgres",
+          ),
+      );
+      expect(allowed).toBe(false);
+      expect(res._statusCode).toBe(403);
     });
   });
 });
