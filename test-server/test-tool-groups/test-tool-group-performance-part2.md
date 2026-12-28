@@ -300,7 +300,7 @@ performance Tool Group (24 tools +1 code mode)
 37. `pg_performance_baseline()` → verify baseline metrics snapshot
 38. 🔴 `pg_performance_baseline({name: 123})` → verify structured `VALIDATION_ERROR` or clean handling (schema only accepts optional `name?: string`)
 39. `pg_connection_pool_optimize()` → verify pool sizing recommendations
-40. 🔴 `pg_connection_pool_optimize({unexpectedKey: true})` → verify structured `VALIDATION_ERROR` (`ConnectionPoolOptimizeInputSchema` is `z.object({}).strict()`)
+40. 🔴 `pg_connection_pool_optimize({unexpectedKey: true})` → verify clean handling (`ConnectionPoolOptimizeInputSchemaBase` is `z.object({})`, so MCP SDK strips unknown keys before the handler runs; no raw MCP error — `.strict()` rejection is verified in Code Mode)
 41. `pg_partition_strategy_suggest({table: "test_orders"})` → verify partitioning suggestions
 42. 🔴 `pg_partition_strategy_suggest({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error (P154)
 43. `pg_query_plan_stats()` → verify plan cache / stats output

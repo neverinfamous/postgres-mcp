@@ -1,6 +1,6 @@
 # Stats Tools
 
-- All stats tools support `schema.table` format (auto-parsed, embedded schema takes priority over explicit `schema` param)
+- All stats tools support `schema.table` format (auto-parsed when `schema` is omitted or matches; conflicting explicit `schema` and qualified `schema.table` values are rejected)
 - `descriptive`: Returns nested `statistics` object containing `count`, `min`, `max`, `avg`, `stddev`, `variance`, `sum`, `mode`. Access via `desc.statistics.avg` (note: uses `avg` for mean).
 - `timeSeries`: Both `timeColumn` (must be timestamp/date) and `valueColumn` (must be numeric) are validated upfront with clear error messages.
   - Aliases: `time`→`timeColumn`, `value`→`valueColumn`. `interval` accepts `second`, `minute`, `hour`, `day`, `week`, `month`, `year` (keywords, PostgreSQL format, or plurals).

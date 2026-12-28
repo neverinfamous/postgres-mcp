@@ -5,6 +5,7 @@
  * `GROUP_EXAMPLES` callable-method validation (`validateGroupExamples`),
  * prompt/resource source scanning (`scanRegexMatchesInDir` / `scanResources`),
  * checklist slicing (`sliceChecklistBody`), broadened stale-count scanning (`collectStaleCounts`),
+ * strict unknown-key direct-MCP probe scanning (`collectStrictDirectProbeDrift`),
  * `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS` (`collectWrapperMethodsByGroup`),
  * and symlink/TOCTOU-safe output helpers for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
@@ -31,6 +32,12 @@ const SERVER_RESOURCE_FILES: readonly string[] = [
 ];
 const STALE_COUNT_RE =
   /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+const DIRECT_UNKNOWN_KEY_PROBE_RE =
+  /\bpg_[a-z0-9_]+\(\s*\{[^}]*\b(?:unexpected|unknown)[a-zA-Z0-9_]*\s*:/;
+const STRICT_EXPECTATION_RE =
+  /\.strict\(\)|code:\s*"VALIDATION_ERROR"|structured\s+`?VALIDATION_ERROR`?/;
+const ALLOWS_STRIPPED_SUCCESS_RE =
+  /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
 
 // [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
 export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
@@ -276,6 +283,29 @@ export function collectStaleCounts(
   return hits;
 }
 
+/**
+ * Flag direct-MCP checklist lines that probe `{unexpected*: ...}` / `{unknown*: ...}`
+ * and assert `.strict()` or `VALIDATION_ERROR` without allowing stripped-key success.
+ */
+export function collectStrictDirectProbeDrift(
+  files: readonly { name: string; text: string }[],
+): StaleCountHit[] {
+  const hits: StaleCountHit[] = [];
+  for (const file of files) {
+    if (file.name.toLowerCase() === "readme.md") continue;
+    const lines = file.text.split(LINE_SPLIT_RE);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx] ?? "";
+      const probeMatch = DIRECT_UNKNOWN_KEY_PROBE_RE.exec(line);
+      if (probeMatch === null) continue;
+      if (STRICT_EXPECTATION_RE.test(line) && !ALLOWS_STRIPPED_SUCCESS_RE.test(line)) {
+        hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
+      }
+    }
+  }
+  return hits;
+}
+
 export function formatSsotMarkdown(report: VerifySsotReport): string {
   const lines: string[] = [
     "# postgres-mcp SSoT Inventory", "",
@@ -308,6 +338,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     lines.push(`- Missing tools: ${String(info.missingTools.length)}${info.missingTools.length > 0 ? ` -> ${info.missingTools.join(", ")}` : ""}`);
     lines.push(`- Unresolved calls: ${String(info.unresolvedCalls.length)}${info.unresolvedCalls.length > 0 ? ` -> ${info.unresolvedCalls.join(", ")}` : ""}`);
     lines.push(`- Stale counts: ${String(info.staleCounts.length)}${info.staleCounts.length > 0 ? ` -> ${info.staleCounts.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
+    lines.push(`- Strict direct-probe drift: ${String(info.strictDirectProbes.length)}${info.strictDirectProbes.length > 0 ? ` -> ${info.strictDirectProbes.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
   }
 
   lines.push("", "## Doc Parity");

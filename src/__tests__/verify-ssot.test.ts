@@ -10,6 +10,7 @@ import {
   verifySsot,
 } from "../../scripts/verify-ssot.ts";
 import {
+  collectStrictDirectProbeDrift,
   collectWrapperMethodsByGroup,
   sliceChecklistBody,
   validateAliases,
@@ -77,11 +78,43 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites[suite]?.missingTools).toEqual([]);
         expect(report.suites[suite]?.unresolvedCalls).toEqual([]);
         expect(report.suites[suite]?.staleCounts).toEqual([]);
+        expect(report.suites[suite]?.strictDirectProbes).toEqual([]);
       }
 
       const md = formatSsotMarkdown(report);
       expect(md).toContain("# postgres-mcp SSoT Inventory");
       expect(md).toContain("- **Status:** PASS");
+    });
+
+    it("flags strict unknown-key direct-MCP probes unless stripped-key success is allowed", () => {
+      const hits = collectStrictDirectProbeDrift([
+        {
+          name: "README.md",
+          text: 'pg_cron_create_extension({unexpectedKey: true}) -> code: "VALIDATION_ERROR"',
+        },
+        {
+          name: "test-tool-group-sample.md",
+          text: [
+            '1. 🔴 `pg_cron_create_extension({unexpectedKey: true})` → `{success: false, code: "VALIDATION_ERROR"}` (`.strict()`)',
+            '2. 🔴 `pg_system_health({unexpectedKey: true})` → verify handler returns `{success: true}`',
+            '3. 🔴 `pg_pgcrypto_create_extension({unexpected: true})` → verify valid defaults or structured `VALIDATION_ERROR`',
+            '4. 🔴 `pg_connection_pool_optimize({unknownKey: true})` → verify clean handling',
+            '5. 🔴 `pg_connection_pool_optimize({unknownKey: true})` → verify structured `VALIDATION_ERROR`',
+          ].join("\n"),
+        },
+      ]);
+      expect(hits).toEqual([
+        {
+          file: "test-tool-group-sample.md",
+          line: 1,
+          match: "pg_cron_create_extension({unexpectedKey:",
+        },
+        {
+          file: "test-tool-group-sample.md",
+          line: 5,
+          match: "pg_connection_pool_optimize({unknownKey:",
+        },
+      ]);
     });
 
     it("slices checklist bodies from Instructions and Deterministic Checklist headers and validates aliases cleanly", () => {

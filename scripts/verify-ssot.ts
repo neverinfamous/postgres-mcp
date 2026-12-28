@@ -10,7 +10,9 @@
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
- * `test-tool-groups/`, enforces equal non-zero file counts across all suite directories, validates
+ * `test-tool-groups/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
+ * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, enforces equal non-zero
+ * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
  * `pg.<group>.<canonical|alias>()` (plus `pg.<group>.help()`, `HAND_WIRED_GROUP_METHODS` via
  * `wrappersByGroup`, and intentional `PgApi` cross-group delegation wrappers) in both
@@ -25,6 +27,7 @@ import { TOOL_GROUPS, META_GROUPS } from "../src/filtering/tool-constants.ts";
 import {
   CROSS_GROUP_WRAPPERS,
   collectStaleCounts,
+  collectStrictDirectProbeDrift,
   collectWrapperMethodsByGroup,
   formatSsotMarkdown,
   scanRegexMatchesInDir,
@@ -77,6 +80,7 @@ export interface SuiteParityReport {
   missingTools: string[];
   unresolvedCalls: string[];
   staleCounts: StaleCountHit[];
+  strictDirectProbes: StaleCountHit[];
 }
 
 export interface DocParityReport {
@@ -269,6 +273,7 @@ function checkSuitesParity(
       missingTools,
       unresolvedCalls: unresolvedCalls.sort(),
       staleCounts: collectStaleCounts(files),
+      strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
     };
   }
   return suites;
@@ -305,8 +310,8 @@ function checkDocsParity(
  * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
  * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
  * suite file-count mismatch, unresolved Code Mode call (or Code Mode syntax leaked
- * into `test-tool-groups/`), missing source path, missing doc file, missing tool
- * reference, or stale count across suites/docs.
+ * into `test-tool-groups/`), strict direct-probe drift (`strictDirectProbes`), missing source path,
+ * missing doc file, missing tool reference, or stale count across suites/docs.
  */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const groupEntries = Object.entries(TOOL_GROUPS);
@@ -355,7 +360,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const suiteCounts = Object.values(suites).map((s) => s.fileCount);
   const suiteFileCountMismatch = suiteCounts.some((c) => c === 0) || new Set(suiteCounts).size > 1;
   const hasSuiteDrift = Object.values(suites).some(
-    (s) => s.missingTools.length > 0 || s.unresolvedCalls.length > 0 || s.staleCounts.length > 0,
+    (s) => s.missingTools.length > 0 || s.unresolvedCalls.length > 0 || s.staleCounts.length > 0 || s.strictDirectProbes.length > 0,
   );
   const hasDocDrift = Object.values(docs).some((d) => d.missingFile || d.missingTools.length > 0 || d.staleCounts.length > 0);
   const ok =
@@ -423,9 +428,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
       console.error(`  Missing source paths: ${report.missingSourcePaths.join(", ")}`);
     }
     for (const [suite, info] of Object.entries(report.suites)) {
-      if (info.missingTools.length > 0 || info.unresolvedCalls.length > 0 || info.staleCounts.length > 0) {
+      if (info.missingTools.length > 0 || info.unresolvedCalls.length > 0 || info.staleCounts.length > 0 || info.strictDirectProbes.length > 0) {
         console.error(
-          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)}`,
+          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)} strictDirectProbes=${String(info.strictDirectProbes.length)}`,
         );
       }
     }
