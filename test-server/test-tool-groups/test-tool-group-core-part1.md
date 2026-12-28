@@ -296,7 +296,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Optimistic Concurrency Control (OCC) tools:**
 
-58. `pg_enable_versioning({table: "temp_occ"})` (after creating `temp_occ(id INT PRIMARY KEY, name TEXT)`) → `{success: true}` (adds `_version` column/trigger)
+58. `pg_enable_versioning({table: "temp_occ"})` (after creating `temp_occ(id INT PRIMARY KEY, name TEXT)` and inserting a seed row `INSERT INTO temp_occ (id, name) VALUES (1, 'initial')`) → `{success: true}` (adds `_version` column/trigger)
 59. `pg_check_version({table: "temp_occ", filter: {id: 1}})` → returns current version metadata
 60. `pg_conditional_update({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "updated"}})` → `{success: true, updated: true, newVersion: 2}`
 61. 🔴 `pg_conditional_update({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "stale"}})` → `{success: false, error: "...", code: "VERSION_CONFLICT", category: "conflict", recoverable: true}` (version conflict)

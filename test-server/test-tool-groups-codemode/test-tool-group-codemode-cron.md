@@ -250,11 +250,11 @@ cron Tool Group (8 tools +1 for code mode)
 - [ ] 7. 🔴 `pg_cron_schedule({})` → `{success: false, error: "..."}` (Zod validation)
 - [ ] 8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → verify structured `VALIDATION_ERROR` (wrong-type numeric param)
 
-- [ ] 9. `pg_cron_alter_job({jobId: 1, active: false})` → verify success or structured `VALIDATION_ERROR` if job does not exist
+- [ ] 9. `pg_cron_alter_job({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state (or structured `{success: false, code: "JOB_NOT_FOUND"}` / query error if job does not exist)
 - [ ] 10. 🔴 `pg_cron_alter_job({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`)
 - [ ] 11. `pg_cron_job_run_details({limit: 5})` → verify structured run history array
 - [ ] 12. 🔴 `pg_cron_job_run_details({limit: -1})` → verify structured `VALIDATION_ERROR`
 - [ ] 13. `pg_cron_create_extension({})` → verify `{success: true}` (or `alreadyExists: true`)
-- [ ] 14. 🔴 `pg_cron_create_extension({unexpected: true})` → verify valid defaults or structured `VALIDATION_ERROR`
+- [ ] 14. 🔴 `pg_cron_create_extension({unexpected: true})` → verify structured `{success: false, code: "VALIDATION_ERROR"}` (`CronCreateExtensionSchema` is `.strict()`)
 - [ ] 15. `pg_cron_schedule_in_database({jobName: "checklist_db_job", schedule: "0 3 * * *", command: "SELECT 1", database: "postgres"})` → verify scheduled (then unschedule)
 - [ ] 16. 🔴 `pg_cron_schedule_in_database({})` → verify structured `VALIDATION_ERROR` (missing required params)
