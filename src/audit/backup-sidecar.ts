@@ -241,7 +241,9 @@ function parseSnapshotMetadataSidecar(
     !("requestId" in parsed) ||
     typeof parsed.requestId !== "string" ||
     !("sizeBytes" in parsed) ||
-    typeof parsed.sizeBytes !== "number"
+    typeof parsed.sizeBytes !== "number" ||
+    !Number.isFinite(parsed.sizeBytes) ||
+    parsed.sizeBytes < 0
   ) {
     return null;
   }
@@ -253,10 +255,16 @@ function parseSnapshotMetadataSidecar(
     type: parsed.type,
     requestId: parsed.requestId,
     sizeBytes: parsed.sizeBytes,
-    ...("rowCount" in parsed && typeof parsed.rowCount === "number"
+    ...("rowCount" in parsed &&
+    typeof parsed.rowCount === "number" &&
+    Number.isFinite(parsed.rowCount) &&
+    parsed.rowCount >= -1
       ? { rowCount: parsed.rowCount }
       : {}),
-    ...("totalSizeBytes" in parsed && typeof parsed.totalSizeBytes === "number"
+    ...("totalSizeBytes" in parsed &&
+    typeof parsed.totalSizeBytes === "number" &&
+    Number.isFinite(parsed.totalSizeBytes) &&
+    parsed.totalSizeBytes >= 0
       ? { totalSizeBytes: parsed.totalSizeBytes }
       : {}),
     ...("dataSkipped" in parsed && typeof parsed.dataSkipped === "boolean"

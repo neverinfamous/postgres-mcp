@@ -199,7 +199,10 @@ export async function resolveOAuthContext(
     return { rejected: false, authCtx };
   } catch (error: unknown) {
     const { status, body } = formatOAuthError(error);
-    const wwwAuth = isOAuthError(error) ? error.wwwAuthenticate : "Bearer";
+    const wwwAuth =
+      isOAuthError(error) && error.wwwAuthenticate
+        ? error.wwwAuthenticate
+        : "Bearer";
     res.writeHead(status, {
       "Content-Type": "application/json",
       "WWW-Authenticate": wwwAuth,

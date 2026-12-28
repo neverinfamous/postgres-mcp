@@ -207,13 +207,14 @@ export async function captureTableData(
         maxDataSize,
         DEFAULT_MAX_DATA_SIZE_BYTES,
       );
-      const cols = Object.keys(firstRow)
-        .map((c) => quoteCatalogIdentifier(c))
-        .join(", ");
+      const colKeys = Object.keys(firstRow);
+      const cols = colKeys.map((c) => quoteCatalogIdentifier(c)).join(", ");
       const statements: string[] = [];
       let totalBytes = 0;
       for (const row of result.rows) {
-        const vals = Object.values(row).map(formatSqlValue).join(", ");
+        const vals = colKeys
+          .map((k) => formatSqlValue(Object.hasOwn(row, k) ? row[k] : undefined))
+          .join(", ");
         const stmt = `INSERT INTO ${qualifiedTable} (${cols}) VALUES (${vals});`;
         totalBytes +=
           Buffer.byteLength(stmt, "utf8") + (statements.length > 0 ? 1 : 0);

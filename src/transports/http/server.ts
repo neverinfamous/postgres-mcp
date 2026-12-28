@@ -22,6 +22,7 @@ import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/no
 import type { Transport } from "@modelcontextprotocol/server";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { HttpTransportConfig } from "./types.js";
 import {
   HTTP_REQUEST_TIMEOUT_MS,
@@ -136,7 +137,9 @@ export class HttpTransport {
     return new Promise((resolve, reject) => {
       this.server = createServer((req, res) => {
         this.handleRequest(req, res).catch((error: unknown) => {
-          logger.error("HTTP request handler error", { error: String(error) });
+          logger.error("HTTP request handler error", {
+            error: sanitizeLogText(String(error)),
+          });
           if (!res.headersSent) {
             res.writeHead(500, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: "Internal server error" }));
@@ -163,7 +166,7 @@ export class HttpTransport {
       this.server.listen(this.config.port, this.config.host, () => {
         this.server?.off("error", onStartupError);
         this.server?.on("error", (err: Error) => {
-          logger.error(`HTTP transport error: ${err.message}`, {
+          logger.error(`HTTP transport error: ${sanitizeLogText(err.message)}`, {
             module: "TRANSPORT" as const,
             code: "HTTP_SERVER_ERROR",
           });
@@ -216,6 +219,7 @@ export class HttpTransport {
     req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
+    isPublic: boolean,
   ): boolean {
     if (req.method !== "GET" && req.method !== "HEAD") return false;
     const isHead = req.method === "HEAD";
@@ -223,7 +227,7 @@ export class HttpTransport {
       handleProtectedResourceMetadata(res, this.config.resourceServer, isHead);
       return true;
     }
-    if (pathname === "/") {
+    if (pathname === "/" && isPublic) {
       handleRootInfo(res, this.config.enableMetrics === true, isHead);
       return true;
     }
@@ -242,15 +246,32 @@ export class HttpTransport {
   ): Promise<void> {
     const dispatch = async (): Promise<void> => {
       if (
-        this.config.enableMetrics === true &&
-        pathname === "/metrics" &&
-        handleAuthenticatedMetricsRequest(
-          req,
-          res,
-          authCtx,
-          this.config.databaseName,
-        )
+        pathname === "/" &&
+        (req.method === "GET" || req.method === "HEAD")
       ) {
+        handleRootInfo(
+          res,
+          this.config.enableMetrics === true,
+          req.method === "HEAD",
+        );
+        return;
+      }
+      if (this.config.enableMetrics === true && pathname === "/metrics") {
+        if (
+          handleAuthenticatedMetricsRequest(
+            req,
+            res,
+            authCtx,
+            this.config.databaseName,
+          )
+        ) {
+          return;
+        }
+        res.writeHead(405, {
+          "Content-Type": "application/json",
+          Allow: "GET, HEAD",
+        });
+        res.end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
       if (pathname === "/mcp") {
@@ -312,10 +333,10 @@ export class HttpTransport {
     ) {
       return;
     }
-    if (this.tryHandlePublicUtilityRoute(req, res, url.pathname)) {
+    const isPublic = this.isPublicPath(url.pathname);
+    if (this.tryHandlePublicUtilityRoute(req, res, url.pathname, isPublic)) {
       return;
     }
-    const isPublic = this.isPublicPath(url.pathname);
     if (
       !limitCheck.staticBearerVerified &&
       checkBearerAuth(req, res, url.pathname, this.config, isPublic)

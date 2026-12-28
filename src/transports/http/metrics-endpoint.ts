@@ -193,7 +193,10 @@ export function handleAuthenticatedMetricsRequest(
       authorizeResourceRead(authCtx, "postgres://metrics", databaseName);
     } catch (error: unknown) {
       const { status, body } = formatOAuthError(error);
-      const wwwAuth = isOAuthError(error) ? error.wwwAuthenticate : "Bearer";
+      const wwwAuth =
+        isOAuthError(error) && error.wwwAuthenticate
+          ? error.wwwAuthenticate
+          : "Bearer";
       res.writeHead(status, {
         "Content-Type": "application/json",
         "WWW-Authenticate": wwwAuth,
@@ -305,9 +308,17 @@ function handleStdioMetricsRequest(
       handleHealthCheck(res, false, req.method === "HEAD");
       return;
     }
-    if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
+    if (url.pathname === "/metrics") {
       if (!limiter.enforce(req, res, authToken)) return;
       if (checkMetricsBearerAuth(req, res, authToken)) return;
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        res.writeHead(405, {
+          "Content-Type": "application/json",
+          Allow: "GET, HEAD",
+        });
+        res.end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
       handlePrometheusMetrics(res, req.method === "HEAD");
       return;
     }
