@@ -125,6 +125,7 @@ export class AuthorizationServerDiscovery {
       const timeoutId = setTimeout(() => {
         controller.abort();
       }, this.config.timeout);
+      timeoutId.unref();
 
       let response: Response;
       try {

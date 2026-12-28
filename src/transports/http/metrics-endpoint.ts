@@ -371,7 +371,9 @@ export function startStdioMetricsServer(
   const urlHost =
     host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   server.on("error", (err: Error) => {
-    limiter.close();
+    if (!server.listening) {
+      limiter.close();
+    }
     const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
     if (code === "EADDRINUSE") {
       logger.warn(

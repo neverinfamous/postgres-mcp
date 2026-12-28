@@ -8,25 +8,6 @@
 /** Default maximum rows returned when no limit is specified */
 export const DEFAULT_QUERY_LIMIT = 100;
 
-/**
- * Safe numeric coercion for `z.preprocess()` in handler-parsed `XxxSchema`
- * definitions (never MCP-visible `*SchemaBase`, which forbid `z.preprocess()`).
- * Converts non-numeric values to `undefined` instead of `NaN` when `.optional()`
- * defaulting is desired.
- *
- * Usage: `z.preprocess(coerceNumber, z.number().optional())`
- */
-export function coerceNumber(val: unknown, _ctx?: unknown): unknown {
-  if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
-  if (typeof val === "string") {
-    if (val.trim() === "") return undefined;
-    const n = Number(val);
-    return Number.isFinite(n) ? n : undefined;
-  }
-  return undefined;
-}
-
 const STRICT_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 /**

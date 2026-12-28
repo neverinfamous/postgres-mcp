@@ -20,6 +20,14 @@ const coerceStrictBool = (val: unknown): unknown => {
   if (val === "false" || val === false) return false;
   return val;
 };
+const coerceFilterValue = (val: unknown): unknown => {
+  if (typeof val !== "object" || val === null) return val;
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return null;
+  }
+};
 
 // =============================================================================
 // Input Schemas (Dual-Schema pattern: Base for MCP, Preprocessed for handler)
@@ -155,11 +163,7 @@ export const FindSchemaBase = z.object({
 export const FindSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string().optional(),
-  ),
+  filter: z.preprocess(coerceFilterValue, z.string().optional()),
   fields: z.preprocess((val) => {
     if (typeof val === "string") return val.split(",").map((s) => s.trim());
     return val;
@@ -211,11 +215,7 @@ export const ModifyDocSchemaBase = z.object({
 export const ModifyDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string(),
-  ),
+  filter: z.preprocess(coerceFilterValue, z.string()),
   set: safeUnknownRecordSchema().optional(),
   unset: z.array(z.string()).optional(),
 });
@@ -237,11 +237,7 @@ export const RemoveDocSchemaBase = z.object({
 export const RemoveDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string(),
-  ),
+  filter: z.preprocess(coerceFilterValue, z.string()),
 });
 
 /**

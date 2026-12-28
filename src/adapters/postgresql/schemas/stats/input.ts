@@ -224,6 +224,7 @@ export const StatsHypothesisSchema = z.preprocess(
       .describe("Hypothesized population mean (default: 0)"),
     populationStdDev: z
       .number()
+      .positive({ error: "populationStdDev must be greater than 0" })
       .optional()
       .describe(
         "Known population standard deviation (if provided, uses z-test; otherwise uses t-test)",
@@ -235,6 +236,7 @@ export const StatsHypothesisSchema = z.preprocess(
       .describe("Alias for hypothesizedMean"),
     sigma: z
       .number()
+      .positive({ error: "sigma must be greater than 0" })
       .optional()
       .describe("Alias for populationStdDev"),
     limit: z

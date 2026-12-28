@@ -74,6 +74,12 @@ function calculateHypothesisTestResults(
   let stddevNote: string | undefined;
   if (testType === "z_test") {
     if (populationStdDev !== undefined) {
+      if (!Number.isFinite(populationStdDev) || populationStdDev <= 0) {
+        return {
+          error: "populationStdDev must be a positive finite number",
+          sampleSize: n,
+        };
+      }
       stddevUsed = populationStdDev;
     } else {
       stddevNote =
@@ -82,6 +88,12 @@ function calculateHypothesisTestResults(
   }
 
   const standardError = stddevUsed / Math.sqrt(n);
+  if (!Number.isFinite(standardError) || standardError <= 0) {
+    return {
+      error: "Computed standard error must be a positive finite number",
+      sampleSize: n,
+    };
+  }
   const testStatistic = (sampleMean - hypothesizedMean) / standardError;
   const degreesOfFreedom = n - 1;
   const pValue =

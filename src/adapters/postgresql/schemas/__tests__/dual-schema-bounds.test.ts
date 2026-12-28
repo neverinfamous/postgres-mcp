@@ -6,7 +6,19 @@
  * instead of leaking raw SDK -32602 errors.
  */
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { ClusterSchema } from "../admin.js";
+import { CronCreateExtensionSchema } from "../cron.js";
+import { FindSchema, ModifyDocSchema, RemoveDocSchema } from "../docstore.js";
+import {
+  MaskDataSchema,
+  MaskDataSchemaBase,
+  SensitiveTablesSchema,
+  SensitiveTablesSchemaBase,
+} from "../security.js";
 import {
   EmbedSchema,
   EmbedSchemaBase,
@@ -407,5 +419,118 @@ describe("dual-schema registration vs. handler bounds", () => {
     expect(
       StatsTopNSchema.safeParse({ table: "t", column: "v", direction: "sideways" }).success,
     ).toBe(false);
+  });
+
+  it("relaxes security *SchemaBase bounds while keeping handler validation strict", () => {
+    expect(
+      MaskDataSchemaBase.safeParse({
+        value: "abc",
+        type: "partial",
+        keepFirst: -1,
+        keepLast: 99_999,
+        maskChar: "",
+      }).success,
+    ).toBe(true);
+    expect(
+      MaskDataSchema.safeParse({
+        value: "abc",
+        type: "partial",
+        keepFirst: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      MaskDataSchema.safeParse({
+        value: "abc",
+        type: "partial",
+        maskChar: "",
+      }).success,
+    ).toBe(false);
+
+    const longPatterns = ["a".repeat(129)];
+    expect(
+      SensitiveTablesSchemaBase.safeParse({ patterns: longPatterns }).success,
+    ).toBe(true);
+    expect(
+      SensitiveTablesSchema.safeParse({ patterns: longPatterns }).success,
+    ).toBe(false);
+  });
+
+  it("rejects non-record inputs on ClusterSchema/CronCreateExtensionSchema and non-JSON docstore filters safely", () => {
+    expect(ClusterSchema.safeParse(undefined).success).toBe(true);
+    expect(ClusterSchema.safeParse({}).success).toBe(true);
+    expect(ClusterSchema.safeParse("users").success).toBe(false);
+    expect(ClusterSchema.safeParse(["users"]).success).toBe(false);
+
+    expect(CronCreateExtensionSchema.safeParse(undefined).success).toBe(true);
+    expect(CronCreateExtensionSchema.safeParse({}).success).toBe(true);
+    expect(CronCreateExtensionSchema.safeParse("bad").success).toBe(false);
+
+    const bigIntFilter: Record<string, unknown> = { a: 1n };
+    const circularFilter: Record<string, unknown> = {};
+    circularFilter["self"] = circularFilter;
+    expect(FindSchema.safeParse({ collection: "docs", filter: bigIntFilter }).success).toBe(false);
+    expect(FindSchema.safeParse({ collection: "docs", filter: circularFilter }).success).toBe(false);
+    expect(ModifyDocSchema.safeParse({ collection: "docs", filter: bigIntFilter }).success).toBe(false);
+    expect(RemoveDocSchema.safeParse({ collection: "docs", filter: circularFilter }).success).toBe(false);
+
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "t",
+        column: "v",
+        testType: "z_test",
+        populationStdDev: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "t",
+        column: "v",
+        testType: "z_test",
+        populationStdDev: -5,
+      }).success,
+    ).toBe(false);
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "t",
+        column: "v",
+        testType: "z_test",
+        sigma: 0,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("enforces zero strict constraints (.int/.min/.max/.refine/.strict/z.preprocess) on all exported *SchemaBase definitions", () => {
+    const schemasRoot = join(process.cwd(), "src", "adapters", "postgresql", "schemas");
+    const violations: string[] = [];
+    const constraintRe = /\.(?:int|min|max|refine|strict)\(|z\.preprocess\(/;
+
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "__tests__") continue;
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+          continue;
+        }
+        if (!entry.name.endsWith(".ts")) continue;
+        const sourceText = readFileSync(fullPath, "utf-8");
+        const sf = ts.createSourceFile(fullPath, sourceText, ts.ScriptTarget.Latest, true);
+        const rel = relative(process.cwd(), fullPath).replace(/\\/g, "/");
+        for (const stmt of sf.statements) {
+          if (!ts.isVariableStatement(stmt)) continue;
+          for (const decl of stmt.declarationList.declarations) {
+            if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
+            if (!decl.initializer) continue;
+            const body = decl.initializer.getText(sf);
+            if (constraintRe.test(body)) {
+              violations.push(`${rel} :: ${decl.name.text}`);
+            }
+          }
+        }
+      }
+    };
+
+    walk(schemasRoot);
+    expect(violations).toEqual([]);
   });
 });

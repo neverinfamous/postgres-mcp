@@ -374,10 +374,13 @@ async function handleCreatePartition(
         parsedParent.table,
       );
     }
-    const resolvedSchema = parsedParent.schema;
-    const parsedPartition = parseSchemaTable(resolvedName, resolvedSchema);
+    const parsedPartition = parseSchemaTable(resolvedName, schema);
     const partitionTableName = parsedPartition.table;
-    const partitionSchemaName = parsedPartition.schema;
+    const partitionSchemaName = resolvedName.includes(".")
+      ? parsedPartition.schema
+      : schema !== undefined && schema.trim() !== ""
+        ? schema
+        : parsedParent.schema;
     const partitionName = sanitizeTableName(
       partitionTableName,
       partitionSchemaName,

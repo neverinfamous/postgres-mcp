@@ -173,8 +173,14 @@ function prepareRestoreSql(
     );
     const seqPattern1 = new RegExp(`(?<=")${safeOriginalTarget}_id_seq([0-9]*)(?=")`, "g");
     const seqPattern2 = new RegExp(`(?<=")${safeOriginalTarget}_seq([0-9]*)(?=")`, "g");
-    ddl = ddl.replace(seqPattern1, `${restoreAs}_id_seq$1`);
-    ddl = ddl.replace(seqPattern2, `${restoreAs}_seq$1`);
+    ddl = ddl.replace(
+      seqPattern1,
+      (_m, suffix: string) => `${restoreAs}_id_seq${suffix}`,
+    );
+    ddl = ddl.replace(
+      seqPattern2,
+      (_m, suffix: string) => `${restoreAs}_seq${suffix}`,
+    );
 
     const dataStatements = snapshotData?.replaceAll(
       originalQualified,

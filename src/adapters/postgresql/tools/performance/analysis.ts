@@ -195,7 +195,9 @@ async function handleIndexRecommendations(
   try {
     const parsed = IndexRecommendationsInputSchema.parse(params);
     const schemaName =
-      typeof parsed.schema === "string" ? parsed.schema : "public";
+      typeof parsed.schema === "string" && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const queryParams = Array.isArray(parsed.params) ? parsed.params : [];
 
     if (typeof parsed.sql === "string" && parsed.sql.trim() !== "") {

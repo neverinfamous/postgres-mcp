@@ -118,7 +118,7 @@ const CoercibleJobId = z
 export const CronCreateExtensionSchemaBase = z.object({});
 
 export const CronCreateExtensionSchema = z.preprocess(
-  (input) => (typeof input === "object" && input !== null ? input : {}),
+  (input) => input ?? {},
   z.object({}).strict(),
 );
 

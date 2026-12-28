@@ -65,7 +65,16 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
   const parsedParent = parseSchemaFromIdentifier(
     result["parent"] ?? result["parentTable"] ?? result["table"],
   );
-  if (parsedParent?.schema && result["schema"] === undefined) {
+  const parsedPartition = parseSchemaFromIdentifier(
+    result["name"] ?? result["partition"] ?? result["partitionTable"] ?? result["partitionName"],
+  );
+  // [INVARIANT]: Do not hoist parent's embedded schema into `result.schema` when the partition/name specifies a different schema, or handleCreatePartition/attach will falsely reject a valid cross-schema partition as a schema conflict.
+  const hasCrossSchemaPartition =
+    parsedParent?.schema !== undefined &&
+    parsedPartition?.schema !== undefined &&
+    parsedParent.schema !== parsedPartition.schema;
+
+  if (parsedParent?.schema && result["schema"] === undefined && !hasCrossSchemaPartition) {
     result["schema"] = parsedParent.schema;
   }
   if (
@@ -76,10 +85,7 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
     stripMatchingAliasPrefix(result, ["parent", "parentTable", "table"], result["schema"]);
   }
 
-  const parsedPartition = parseSchemaFromIdentifier(
-    result["partition"] ?? result["partitionTable"] ?? result["partitionName"],
-  );
-  if (parsedPartition?.schema && result["schema"] === undefined) {
+  if (parsedPartition?.schema && result["schema"] === undefined && !hasCrossSchemaPartition) {
     result["schema"] = parsedPartition.schema;
   }
   if (
@@ -87,7 +93,7 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
     typeof parsedPartition.name === "string" &&
     (parsedPartition.schema === undefined || result["schema"] === parsedPartition.schema)
   ) {
-    stripMatchingAliasPrefix(result, ["partition", "partitionTable", "partitionName"], result["schema"]);
+    stripMatchingAliasPrefix(result, ["name", "partition", "partitionTable", "partitionName"], result["schema"]);
   }
 }
 

@@ -141,6 +141,12 @@ export function formatSqlValue(v: unknown): string {
       ? `'${v.toISOString().replace(/'/g, "''")}'`
       : "NULL";
   }
+  if (Buffer.isBuffer(v) || v instanceof Uint8Array) {
+    const hex = Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString(
+      "hex",
+    );
+    return `'\\x${hex}'::bytea`;
+  }
   return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
 }
 

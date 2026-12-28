@@ -74,9 +74,15 @@ export const MaskDataSchemaBase = z
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
-    keepFirst: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from start (partial type)"),
-    keepLast: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().min(1).max(4).default("*").describe("Character to use for masking"),
+    keepFirst: z
+      .number()
+      .optional()
+      .describe("Characters to keep from start (partial type)"),
+    keepLast: z
+      .number()
+      .optional()
+      .describe("Characters to keep from end (partial type)"),
+    maskChar: z.string().optional().describe("Character to use for masking"),
   })
   .partial();
 
@@ -87,9 +93,28 @@ export const MaskDataSchema = z.preprocess(
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
-    keepFirst: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from start (partial type)"),
-    keepLast: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().min(1).max(4).default("*").describe("Character to use for masking"),
+    keepFirst: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .refine(Number.isSafeInteger)
+      .default(0)
+      .describe("Characters to keep from start (partial type)"),
+    keepLast: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .refine(Number.isSafeInteger)
+      .default(0)
+      .describe("Characters to keep from end (partial type)"),
+    maskChar: z
+      .string()
+      .min(1)
+      .max(4)
+      .default("*")
+      .describe("Character to use for masking"),
   }),
 );
 
@@ -134,8 +159,7 @@ export const SensitiveTablesSchemaBase = z.object({
     .optional()
     .describe("Schema to scan (defaults to 'public')"),
   patterns: z
-    .array(z.string().max(128))
-    .max(100)
+    .array(z.string())
     .optional()
     .describe("Column name patterns to consider sensitive"),
   limit: z
@@ -149,6 +173,7 @@ export const SensitiveTablesSchemaBase = z.object({
 export const SensitiveTablesSchema = z.preprocess(
   defaultToEmpty,
   SensitiveTablesSchemaBase.extend({
+    patterns: z.array(z.string().max(128)).max(100).optional(),
     limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
   }).transform((data) => ({
     schema: data.schema,

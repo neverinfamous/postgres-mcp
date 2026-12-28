@@ -317,8 +317,11 @@ export const SetConfigSchema = z.preprocess(
  * - Handle undefined input for database-wide CLUSTER
  */
 function preprocessClusterParams(input: unknown): unknown {
-  if (!isRecord(input)) {
+  if (input === null || input === undefined) {
     return {};
+  }
+  if (!isRecord(input)) {
+    return input;
   }
   const result: Record<string, unknown> = { ...input };
   if (result["tableName"] !== undefined && result["table"] === undefined) {
