@@ -108,13 +108,14 @@ function buildSingleColumnDef(
   col: CreateTableColumnDefInput,
   inlinePrimaryKey: boolean,
   pkNameSet: ReadonlySet<string>,
+  isCompositePK: boolean,
 ): string {
   const parts = [
     sanitizeIdentifier(col.name),
     assertSafeColumnType(col.type),
   ];
   if (col.primaryKey && inlinePrimaryKey) parts.push("PRIMARY KEY");
-  if (col.unique && !pkNameSet.has(col.name)) parts.push("UNIQUE");
+  if (col.unique && (isCompositePK || !pkNameSet.has(col.name))) parts.push("UNIQUE");
   if (col.nullable === false) parts.push("NOT NULL");
   if (col.default !== undefined) {
     parts.push(`DEFAULT ${assertSafeColumnDefault(col.default)}`);
@@ -158,7 +159,7 @@ export function buildCreateTableColumnDefs(
   const inlinePrimaryKey = !isCompositePK && explicitPK === null;
 
   const columnDefs = columns.map((col) =>
-    buildSingleColumnDef(col, inlinePrimaryKey, pkNameSet),
+    buildSingleColumnDef(col, inlinePrimaryKey, pkNameSet, isCompositePK),
   );
 
   if (explicitPK && explicitPK.length > 0) {

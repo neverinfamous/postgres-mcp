@@ -594,7 +594,9 @@ describe("Vector Tools", () => {
   describe("pg_vector_performance", () => {
     it("should analyze vector performance", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({
+          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        }) // type check (checkVectorColumnType)
         .mockResolvedValueOnce({
           rows: [
             {
@@ -624,7 +626,9 @@ describe("Vector Tools", () => {
 
     it("should run benchmark with test vector", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({
+          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        }) // type check (checkVectorColumnType)
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [{ estimated_rows: 10000 }] })
         .mockResolvedValueOnce({

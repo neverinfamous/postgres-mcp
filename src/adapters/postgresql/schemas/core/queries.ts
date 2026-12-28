@@ -336,16 +336,17 @@ function preprocessCreateTableParams(input: unknown): unknown {
 
   const tableName = result["table"] ?? result["tableName"] ?? result["name"];
 
-  // Parse schema.table format if schema not explicitly provided
-  if (
-    typeof tableName === "string" &&
-    tableName.includes(".") &&
-    result["schema"] === undefined
-  ) {
+  // Parse schema.table format if schema is omitted or matches the prefix
+  if (typeof tableName === "string" && tableName.includes(".")) {
     const parts = tableName.split(".");
-    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      result["schema"] = parts[0];
-          if (result["table"] !== undefined) {
+    if (
+      parts.length === 2 &&
+      parts[0] !== "" &&
+      parts[1] !== "" &&
+      (result["schema"] === undefined || result["schema"] === parts[0])
+    ) {
+      result["schema"] ??= parts[0];
+      if (result["table"] !== undefined) {
         result["table"] = parts[1];
       } else if (result["tableName"] !== undefined) {
         result["tableName"] = parts[1];

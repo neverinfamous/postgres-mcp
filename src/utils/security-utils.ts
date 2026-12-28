@@ -255,12 +255,11 @@ function parseJsonAllowedIoRoots(raw: string): string[] {
     if (stripUnsafeControlChars(item) !== item) {
       throw new ConfigurationError("Path contains control characters");
     }
-    const trimmed = item.trim();
-    if (trimmed === "" || !isAbsolute(trimmed)) {
+    if (item === "" || item.trim() !== item || !isAbsolute(item)) {
       throw new ConfigurationError("Must be a JSON array of absolute paths");
     }
-    assertSafeAllowedIoRoot(trimmed);
-    normalized.push(trimmed);
+    assertSafeAllowedIoRoot(item);
+    normalized.push(item);
   }
   return normalized;
 }

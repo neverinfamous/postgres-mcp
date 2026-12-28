@@ -385,6 +385,7 @@ async function handleLtreeCreateIndex(
        JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = ix.indkey[0]
        WHERE ns.nspname = $1 AND tc.relname = $2
          AND am.amname = 'gist'
+         AND ix.indisvalid
          AND ix.indnkeyatts = 1
          AND ix.indnatts = 1
          AND ix.indpred IS NULL

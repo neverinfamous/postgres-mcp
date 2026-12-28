@@ -2,6 +2,7 @@
  * PostgreSQL Core Tools — Optimistic Concurrency Control Helpers
  */
 
+import { createHash } from "node:crypto";
 import {
   ConflictError,
   ResourceNotFoundError,
@@ -30,11 +31,23 @@ export function buildOccArtifactNames(
   };
 }
 
+// [INVARIANT]: Appends an 8-hex SHA-256 suffix when truncating past PostgreSQL's 63-byte limit to avoid collisions.
 function truncatePgIdentifier(raw: string): string {
-  let out = raw;
-  while (Buffer.byteLength(out, "utf8") > MAX_PG_IDENT_BYTES) {
-    out = out.slice(0, -1);
+  if (Buffer.byteLength(raw, "utf8") <= MAX_PG_IDENT_BYTES) {
+    validateIdentifier(raw);
+    return raw;
   }
+  const hashSuffix = `_${createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 8)}`;
+  const maxPrefixBytes = MAX_PG_IDENT_BYTES - Buffer.byteLength(hashSuffix, "utf8");
+  let prefix = "";
+  let bytes = 0;
+  for (const ch of raw) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (bytes + chBytes > maxPrefixBytes) break;
+    prefix += ch;
+    bytes += chBytes;
+  }
+  const out = `${prefix}${hashSuffix}`;
   validateIdentifier(out);
   return out;
 }

@@ -114,7 +114,7 @@ function handleRestoreValidate(params: unknown): Record<string, unknown> {
   }
 
   const backupFile = parsed.backupFile ?? parsed.filename;
-  if (backupFile === undefined || backupFile === "") {
+  if (backupFile === undefined || backupFile.trim() === "") {
     throw new Error(
       "Validation error: backupFile (or filename) parameter is required",
     );

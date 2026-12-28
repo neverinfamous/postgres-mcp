@@ -76,7 +76,8 @@ export async function resolveJsonbTable(
   table: string,
   schema?: string,
 ): Promise<[string, null] | [null, { success: false; error: string }]> {
-  const schemaName = schema ?? "public";
+  const trimmed = schema?.trim();
+  const schemaName = trimmed && trimmed.length > 0 ? trimmed : "public";
   if (schemaName !== "public") {
     const schemaResult = await adapter.executeQuery(
       `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,

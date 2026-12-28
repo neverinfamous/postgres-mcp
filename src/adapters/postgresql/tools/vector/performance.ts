@@ -22,7 +22,7 @@ import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log
 import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
-import { checkTableAndColumn } from "./data.js";
+import { checkVectorColumnType, parseVector } from "./data.js";
 import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import {
   VectorPerformanceOutputSchema,
@@ -70,11 +70,13 @@ async function resolveTestVector(
     );
     const vecRaw = asOptionalString(sampleResult.rows?.[0]?.["vec"]);
     if (vecRaw !== undefined) {
-      const vecStr = vecRaw.replace(/[[\]]/g, "");
-      return {
-        testVector: vecStr.split(",").map(Number),
-        source: "auto-generated from first row",
-      };
+      const parsedVec = parseVector(vecRaw);
+      if (parsedVec !== null) {
+        return {
+          testVector: parsedVec,
+          source: "auto-generated from first row",
+        };
+      }
     }
   } catch (err: unknown) {
     logger.debug("Auto-sampling test vector failed; benchmark unavailable", {
@@ -203,13 +205,13 @@ async function handleVectorPerformance(
     const schemaName = resolvedSchema ?? "public";
     const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
-    const existenceCheck = await checkTableAndColumn(
+    const typeCheck = await checkVectorColumnType(
       adapter,
       resolvedTable,
       parsed.column,
       schemaName,
     );
-    if (existenceCheck) return { success: false, ...existenceCheck };
+    if (!typeCheck.ok) return typeCheck.error;
 
     const [indexResult, statsResult, { testVector, source }] = await Promise.all([
       adapter.executeQuery(

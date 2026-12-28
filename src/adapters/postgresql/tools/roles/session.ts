@@ -21,7 +21,10 @@ import {
   asString,
   isRecord,
 } from "../../../../utils/type-guards.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   UserRolesSchemaBase,
@@ -154,11 +157,11 @@ async function handleUserRoles(
     if (!exists) {
       return {
         ...formatHandlerErrorResponse(
-          new QueryError(`User/role '${parsed.user}' does not exist`),
+          new QueryError(`User/role '${sanitizeLogText(parsed.user)}' does not exist`),
           { tool: "pg_user_roles" },
         ),
         exists: false,
-        user: parsed.user,
+        user: sanitizeLogText(parsed.user),
       };
     }
 

@@ -304,7 +304,7 @@ async function handlePartitionStrategySuggest(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = PartitionStrategySchema.parse(params);
-    if (typeof parsed.table !== "string" || !parsed.table) {
+    if (typeof parsed.table !== "string" || parsed.table.trim() === "") {
       return {
         success: false as const,
         error: "Validation error: table is required",

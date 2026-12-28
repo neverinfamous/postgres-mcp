@@ -127,10 +127,10 @@ export function assertBoundedRawJson(
 
 export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   const vals: unknown[] = [value];
-  const depths: number[] = [0];
+  const depths: number[] = [1];
   while (vals.length > 0) {
     const v = vals.pop();
-    const depth = depths.pop() ?? 0;
+    const depth = depths.pop() ?? 1;
     if (depth > maxDepth) return true;
     if (v === null || typeof v !== "object") continue;
     const nextDepth = depth + 1;

@@ -57,6 +57,9 @@ function runPlaywrightEcosystem(): number {
     ) {
       return err.status;
     }
+    console.error(
+      `Failed to run ecosystem Playwright tests: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return 1;
   }
 }

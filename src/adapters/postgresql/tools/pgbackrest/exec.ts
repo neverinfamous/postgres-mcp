@@ -115,10 +115,21 @@ async function validateExplicitBinPath(binPath: string): Promise<void> {
       `Explicit PGBACKREST_PATH must be an absolute path: '${sanitizeLogText(binPath)}'`,
     );
   }
-  const st = await lstat(resolve(binPath)).catch(() => null);
-  if (!st) {
-    throw new ExtensionNotAvailableError(
-      `pgBackRest binary not found at '${sanitizeLogText(binPath)}'`,
+  let st;
+  try {
+    st = await lstat(resolve(binPath));
+  } catch (err: unknown) {
+    const code =
+      err instanceof Error && "code" in err && typeof err.code === "string"
+        ? err.code
+        : undefined;
+    if (code === "ENOENT") {
+      throw new ExtensionNotAvailableError(
+        `pgBackRest binary not found at '${sanitizeLogText(binPath)}'`,
+      );
+    }
+    throw new ConfigurationError(
+      `Failed to inspect PGBACKREST_PATH '${sanitizeLogText(binPath)}'${code ? ` (${code})` : ""}: ${sanitizeLogText(err instanceof Error ? err.message : String(err))}`,
     );
   }
   if (st.isSymbolicLink() || !st.isFile()) {

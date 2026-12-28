@@ -85,13 +85,13 @@ export function checkRelationNotFoundError(
 
   const objectName = match?.[1] ?? context.table ?? "unknown";
   const schemaName = context.schema ?? "public";
-  if (context.objectType === "sequence" || /sequence/i.test(msg)) {
+  if (context.objectType === "sequence" || /^sequence\s+"/i.test(msg)) {
     throw new Error(
       `Sequence "${objectName}" does not exist in schema "${schemaName}". Use pg_list_sequences to see available sequences.`,
       { cause: error },
     );
   }
-  if (context.objectType === "view" || /view/i.test(msg)) {
+  if (context.objectType === "view" || /^(?:materialized\s+)?view\s+"/i.test(msg)) {
     throw new Error(
       `View "${objectName}" does not exist in schema "${schemaName}". Use pg_list_views to see available views.`,
       { cause: error },
@@ -302,7 +302,7 @@ function checkUndefinedObjectToolSpecific(
   }
   if (
     context.tool === "pg_drop_index" ||
-    /index/i.test(msg) ||
+    /\bindex\s+["']/i.test(msg) ||
     context.index
   ) {
     const match = /index "([^"]+)"/i.exec(msg);
@@ -358,6 +358,10 @@ export function checkUndefinedObjectErrors(
     );
   }
 
+  if (/^Collection ['"][^'"]+['"] does not exist/i.test(msg)) {
+    throw error;
+  }
+
   checkUndefinedObjectToolSpecific(error, msg, context);
 
   if (
@@ -375,9 +379,6 @@ export function checkUndefinedObjectErrors(
       `Full-text search requires a text-based column. Ensure the targeted column is a valid text type.`,
       { cause: error },
     );
-  }
-  if (/^Collection ['"][^'"]+['"] does not exist/i.test(msg)) {
-    throw error;
   }
   if (/operator does not exist:/i.test(msg)) {
     throw new Error(

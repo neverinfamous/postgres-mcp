@@ -301,11 +301,12 @@ async function handleKcacheTopIo(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const obj = isRecord(params) ? params : {};
     const preprocessed =
-      obj["ioType"] !== undefined && obj["type"] === undefined
-        ? { ...obj, type: obj["ioType"] }
-        : obj;
+      isRecord(params) &&
+      params["ioType"] !== undefined &&
+      params["type"] === undefined
+        ? { ...params, type: params["ioType"] }
+        : (params ?? {});
     const parsed = KcacheTopIoInputSchema.parse(preprocessed);
 
     let ioType = parsed.type ?? "both";

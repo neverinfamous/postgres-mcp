@@ -249,7 +249,8 @@ async function handleTableNormalize(
   }
   const where = asOptionalString(parsed["where"]);
   const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
-  const schemaName = asOptionalString(parsed["schema"]) ?? "public";
+  const rawSchema = asOptionalString(parsed["schema"])?.trim();
+  const schemaName = rawSchema && rawSchema.length > 0 ? rawSchema : "public";
   const tableName = sanitizeTableName(table, schemaName);
   const columnName = sanitizeIdentifier(column);
   const [schemaResult, rowIdInfo] = await Promise.all([

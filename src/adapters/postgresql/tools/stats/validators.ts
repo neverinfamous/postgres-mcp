@@ -20,7 +20,6 @@ const NUMERIC_TYPES = [
   "decimal",
   "real",
   "double precision",
-  "money",
 ];
 
 /**

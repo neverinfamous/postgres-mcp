@@ -170,6 +170,7 @@ export const PartitionInfoOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether partitions list was truncated"),
+    totalCount: z.number().optional().describe("Total count when truncated"),
     warning: z
       .string()
       .optional()

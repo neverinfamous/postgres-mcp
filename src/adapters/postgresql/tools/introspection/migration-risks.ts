@@ -158,7 +158,8 @@ const DDL_RISK_RULES: DdlRiskRule[] = [
   },
   {
     match: (w) =>
-      hasOrderedWordSeqs(w, [["ALTER", "TABLE"], ["ADD", "COLUMN"]]),
+      hasOrderedWordSeqs(w, [["ALTER", "TABLE"], ["ADD", "COLUMN"]]) &&
+      !hasWordSeq(w, ["DEFAULT"]),
     category: "schema_change",
     riskLevel: "low",
     description:

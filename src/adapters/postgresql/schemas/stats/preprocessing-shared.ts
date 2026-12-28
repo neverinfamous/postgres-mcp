@@ -7,22 +7,30 @@
 /**
  * Parse schema.table format from table name.
  * Returns { table, schema } with schema extracted from prefix if present.
- * Embedded schema takes priority over explicit schema parameter.
+ * Preserves conflicting schema.table when explicitSchema differs so downstream
+ * validation fails closed instead of silently querying the wrong schema.
  */
 export function parseSchemaTable(
   table: string,
   explicitSchema?: string,
 ): { table: string; schema: string } {
+  const normalizedExplicit =
+    explicitSchema !== undefined && explicitSchema.trim() !== ""
+      ? explicitSchema
+      : undefined;
   if (table.includes(".")) {
     const parts = table.split(".");
     if (parts.length === 2 && parts[0] && parts[1]) {
+      if (normalizedExplicit !== undefined && normalizedExplicit !== parts[0]) {
+        return { schema: normalizedExplicit, table };
+      }
       return {
         schema: parts[0],
         table: parts[1],
       };
     }
   }
-  return { table, schema: explicitSchema ?? "public" };
+  return { table, schema: normalizedExplicit ?? "public" };
 }
 
 /**

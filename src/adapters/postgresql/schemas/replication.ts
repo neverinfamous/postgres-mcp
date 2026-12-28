@@ -124,6 +124,10 @@ export const ReplicationSlotsOutputSchema = z
     count: z.number().optional(),
     activeCount: z.number().optional(),
     inactiveCount: z.number().optional(),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether replication slots list was truncated"),
   })
   .extend(ErrorResponseFields.shape);
 

@@ -114,10 +114,8 @@ async function handleIntersection(
         : `ST_AsText(${columnName}) as geometry_text`;
 
     const effectiveLimit = parsed.limit ?? 10;
-    const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
     const fetchLimitClause =
-      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : "";
     const result = await adapter.executeQuery(
       `SELECT ${selectCols}
        FROM ${qualifiedTable}
@@ -237,12 +235,10 @@ async function handleBoundingBox(
         Number(parsed.maxLat),
       );
     const effectiveLimit = parsed.limit ?? 10;
-    const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
     const boundsArgs = [actualMinLng, actualMinLat, actualMaxLng, actualMaxLat];
 
     const fetchLimitClause =
-      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : "";
     const selectPrefix = selectCols.length > 0 ? `${selectCols}, ` : "";
     const result = await adapter.executeQuery(
       `SELECT ${selectPrefix}ST_AsText(${columnName}) as geometry_text

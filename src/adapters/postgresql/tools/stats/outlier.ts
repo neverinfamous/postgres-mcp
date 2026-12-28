@@ -73,7 +73,8 @@ export function createStatsOutliersTool(
           );
         }
 
-        const schemaName = schema ?? "public";
+        const schemaName =
+          schema !== undefined && schema.trim() !== "" ? schema : "public";
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         await validateNumericColumn(adapter, table, column, schemaName);
@@ -137,11 +138,9 @@ async function detectZScoreOutliers(
 
   if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
     return {
-      success: true,
-      method: "zscore",
-      outlierCount: 0,
-      totalRows: 0,
-      stats: { mean: 0, stdDev: 0, lowerBound: 0, upperBound: 0 },
+      success: true, method: "zscore", outlierCount: 0,
+      totalRows: Number(statsRow?.["total_count"] ?? 0),
+      stats: { mean: statsRow?.["mean"] != null ? Number(statsRow["mean"]) : 0, stdDev: 0, lowerBound: 0, upperBound: 0 },
     };
   }
 

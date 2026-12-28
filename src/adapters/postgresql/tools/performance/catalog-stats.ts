@@ -48,7 +48,7 @@ function parseStatsTarget(parsed: {
         `Invalid table identifier '${table}': expected 'table' or 'schema.table'`,
       );
     }
-    if (schema !== undefined && schema !== parts[0]) {
+    if (schema !== undefined && schema.trim() !== "" && schema.trim() !== parts[0]) {
       throw new ValidationError(
         `Conflicting schema '${schema}' and embedded schema '${parts[0]}' in '${table}'`,
       );

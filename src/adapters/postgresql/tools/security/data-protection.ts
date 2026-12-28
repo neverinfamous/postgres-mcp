@@ -13,7 +13,10 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
@@ -303,7 +306,7 @@ async function handleSensitiveTables(
       if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
         return {
           success: false,
-          error: `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+          error: `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
           code: "OBJECT_NOT_FOUND",
           category: "resource",
           recoverable: false,

@@ -133,10 +133,18 @@ function preprocessCreateSequenceParams(input: unknown): unknown {
   }
 
   // Accept lowercase SQL keyword spellings (maxvalue/minvalue) as aliases
-  if (result["maxValue"] === undefined && result["maxvalue"] !== undefined) {
+  if (
+    (result["maxValue"] === undefined || result["maxValue"] === "") &&
+    result["maxvalue"] !== undefined &&
+    result["maxvalue"] !== ""
+  ) {
     result["maxValue"] = result["maxvalue"];
   }
-  if (result["minValue"] === undefined && result["minvalue"] !== undefined) {
+  if (
+    (result["minValue"] === undefined || result["minValue"] === "") &&
+    result["minvalue"] !== undefined &&
+    result["minvalue"] !== ""
+  ) {
     result["minValue"] = result["minvalue"];
   }
 

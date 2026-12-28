@@ -15,20 +15,64 @@ export interface VolumeDrift {
   summary: string;
 }
 
+function splitSqlColumnList(listText: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < listText.length; i++) {
+    const ch = listText.charAt(i);
+    if (ch === '"') {
+      current += ch;
+      if (inQuotes && listText[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+    if (ch === "," && !inQuotes) {
+      if (current.trim() !== "") parts.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim() !== "") parts.push(current.trim());
+  return parts;
+}
+
+function extractUsingBtreeColumnList(pkSql: string): string | undefined {
+  const markerMatch = /USING\s+btree\s*\(/i.exec(pkSql);
+  if (!markerMatch) return undefined;
+  const openIdx = markerMatch.index + markerMatch[0].length - 1;
+  let inQuotes = false;
+  for (let i = openIdx + 1; i < pkSql.length; i++) {
+    const ch = pkSql.charAt(i);
+    if (ch === '"') {
+      if (inQuotes && pkSql[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+    if (ch === ")" && !inQuotes) {
+      return pkSql.slice(openIdx + 1, i);
+    }
+  }
+  return undefined;
+}
+
 export function formatPrimaryKeyLine(pkSql: string): string | undefined {
-  const match = /USING btree \((.+?)\)/i.exec(pkSql);
-  const pkCols = match?.[1];
+  const pkCols = extractUsingBtreeColumnList(pkSql);
   if (pkCols === undefined) {
     return undefined;
   }
   // pg_get_indexdef might not quote column names, whereas buildTableDdl snapshot DDL always quotes them.
   // Quote them here to match the snapshot DDL and avoid false positive drift.
-  const quotedCols = pkCols
-    .split(",")
-    .map((c) => {
-      const trimmed = c.trim();
-      return trimmed.startsWith('"') ? trimmed : `"${trimmed}"`;
-    })
+  const quotedCols = splitSqlColumnList(pkCols)
+    .map((trimmed) => (trimmed.startsWith('"') ? trimmed : `"${trimmed}"`))
     .join(", ");
   return `    PRIMARY KEY (${quotedCols})`;
 }

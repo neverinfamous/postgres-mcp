@@ -78,7 +78,7 @@ async function handleSslStatus(
           JOIN pg_stat_activity a ON s.pid = a.pid
           WHERE a.state IS NOT NULL
           ORDER BY s.ssl DESC, s.pid
-          LIMIT 50
+          LIMIT 51
         `),
         adapter.executeQuery(`
           SELECT name, setting
@@ -92,10 +92,10 @@ async function handleSslStatus(
         `),
       ]);
 
-      const connections = fenceSslConnections(sslResult.rows ?? []);
-      const sslCount = connections.filter(
-        (r: Record<string, unknown>) => r["ssl"] === true,
-      ).length;
+      const rawSslRows = sslResult.rows ?? [];
+      const truncated = rawSslRows.length > 50;
+      const connections = fenceSslConnections(truncated ? rawSslRows.slice(0, 50) : rawSslRows);
+      const sslCount = connections.filter((r: Record<string, unknown>) => r["ssl"] === true).length;
 
       const configuration: Record<string, unknown> = Object.fromEntries(
         (configResult.rows ?? []).map((r: Record<string, unknown>) => {
@@ -112,6 +112,7 @@ async function handleSslStatus(
         configuration,
         totalConnections: connections.length,
         sslConnectionCount: sslCount,
+        ...(truncated ? { truncated: true } : {}),
       };
     } catch (innerErr: unknown) {
       if (getPgSqlState(innerErr) !== "42501") {
@@ -183,10 +184,11 @@ async function handleEncryptionStatus(
         .executeQuery(`SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'`)
         .catch((err: unknown) => {
           if (getPgSqlState(err) !== "42501") {
-            logger.warn("pg_security_encryption_status failed to probe pgcrypto extension", {
-              error: err instanceof Error ? err.message : String(err),
-            });
+            throw err;
           }
+          logger.warn("pg_security_encryption_status lacks privilege to probe pgcrypto extension", {
+            error: err instanceof Error ? err.message : String(err),
+          });
           return null;
         }),
     ]);

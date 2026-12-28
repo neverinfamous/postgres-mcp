@@ -42,9 +42,7 @@ export function preprocessPostgisParams(input: unknown): unknown {
   // Supports the same aliases as preprocessPoint: lat/latitude/y, lng/lon/longitude/x
   if (
     result["point"] === undefined ||
-    (typeof result["point"] === "object" &&
-      result["point"] !== null &&
-      Object.keys(result["point"]).length === 0)
+    (isRecord(result["point"]) && Object.keys(result["point"]).length === 0)
   ) {
     const lat = result["lat"] ?? result["latitude"] ?? result["y"];
     const lng =

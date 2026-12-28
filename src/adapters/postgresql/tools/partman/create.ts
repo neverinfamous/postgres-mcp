@@ -137,10 +137,18 @@ function wrapCreateParentError(
     );
   }
   if (sqlState === "42P01" || (errorMsg.includes("does not exist") && errorMsg.includes("relation"))) {
-    throw new Error(`Table '${validatedParentTable}' does not exist. Create the parent table first with appropriate columns, then call pg_partman_create_parent.`, { cause: e });
+    throw new ValidationError(
+      `Table '${validatedParentTable}' does not exist. Create the parent table first with appropriate columns, then call pg_partman_create_parent.`,
+      undefined,
+      e instanceof Error ? { cause: e } : undefined,
+    );
   }
   if (errorMsg.includes("Unable to find given parent table")) {
-    throw new Error(`Table '${validatedParentTable}' does not exist. Create the parent table first with PARTITION BY clause, then call pg_partman_create_parent.`, { cause: e });
+    throw new ValidationError(
+      `Table '${validatedParentTable}' does not exist. Create the parent table first with PARTITION BY clause, then call pg_partman_create_parent.`,
+      undefined,
+      e instanceof Error ? { cause: e } : undefined,
+    );
   }
   if (errorMsg.includes("is not partitioned")) {
     throw new ValidationError(`Table '${validatedParentTable}' is not a partitioned table.`, {

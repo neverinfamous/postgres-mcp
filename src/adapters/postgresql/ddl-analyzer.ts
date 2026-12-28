@@ -114,6 +114,9 @@ function hasMultiTargetOrSetSchema(
       ((tok.upper === "SET" &&
         tokens[i + 1]?.kind === "word" &&
         tokens[i + 1]?.upper === "SCHEMA") ||
+        (tok.upper === "RENAME" &&
+          tokens[i + 1]?.kind === "word" &&
+          tokens[i + 1]?.upper === "TO") ||
         tok.upper === "ATTACH" ||
         tok.upper === "DETACH" ||
         tok.upper === "INHERIT")

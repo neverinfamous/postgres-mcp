@@ -44,9 +44,10 @@ export function parseSchemaTable(
   identifier: string,
   defaultSchema?: string,
 ): { table: string; schema: string } {
+  const trimmedDefault = defaultSchema?.trim();
   const hasExplicitDefault =
-    defaultSchema !== undefined && defaultSchema.trim() !== "";
-  const fallbackSchema = hasExplicitDefault ? defaultSchema : "public";
+    trimmedDefault !== undefined && trimmedDefault !== "";
+  const fallbackSchema = hasExplicitDefault ? trimmedDefault : "public";
   if (identifier.includes(".")) {
     const parts = identifier.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
@@ -56,9 +57,9 @@ export function parseSchemaTable(
     }
     const embeddedSchema = parts[0];
     const table = parts[1];
-    if (hasExplicitDefault && embeddedSchema !== defaultSchema) {
+    if (hasExplicitDefault && embeddedSchema !== trimmedDefault) {
       throw new ValidationError(
-        `Conflicting schema '${defaultSchema}' and qualified table '${identifier}'.`,
+        `Conflicting schema '${trimmedDefault}' and qualified table '${identifier}'.`,
       );
     }
     return { schema: embeddedSchema, table };

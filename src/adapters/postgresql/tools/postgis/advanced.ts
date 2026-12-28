@@ -188,8 +188,6 @@ async function handleGeoTransform(
         ? `WHERE ${sanitizeWhereClause(parsed.where)}`
         : "";
     const effectiveLimit = validateGeoTransformBounds(fromSrid, parsed.toSrid, parsed.limit);
-    const limitClause =
-      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";
 
     const nonGeomCols = (colResult.rows ?? [])
       .map((row) => quoteCatalogIdentifier(String(row["column_name"])))
@@ -199,7 +197,7 @@ async function handleGeoTransform(
     const selectCols =
       nonGeomCols.length > 0 ? `${nonGeomCols}, ${transformExpr}` : transformExpr;
     const fetchLimitClause =
-      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : "";
     const sql = `SELECT ${selectCols} FROM ${qualifiedTable} ${whereClause} ${fetchLimitClause}`;
     const result = await executeReadOnlyQuery(adapter, sql);
     const rawRows = result.rows ?? [];

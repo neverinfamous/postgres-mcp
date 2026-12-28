@@ -153,10 +153,11 @@ async function maintainPartitionConfig(
     await adapter.executeQuery(`SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`);
     state.maintained.push(fencedTable);
   } catch (error: unknown) {
-    const reason = cleanPgErrorMessage(error);
-    if (isNoChildTablesError(reason)) {
+    const fullError = error instanceof Error ? error.message : String(error);
+    if (isNoChildTablesError(fullError)) {
       state.maintained.push(fencedTable);
     } else {
+      const reason = cleanPgErrorMessage(error);
       state.errors.push({
         table: fencedTable,
         reason: fenceUntrustedContent(sanitizeLogText(reason), 1024, nonce),

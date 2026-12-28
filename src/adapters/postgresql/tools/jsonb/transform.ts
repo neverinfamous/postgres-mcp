@@ -245,14 +245,7 @@ async function handleJsonbDiff(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    let parsed;
-    try {
-      parsed = JsonbDiffSchemaBase.parse(params);
-    } catch {
-      throw new ValidationError(
-        "pg_jsonb_diff requires doc1 and doc2 parameters.",
-      );
-    }
+    const parsed = JsonbDiffSchemaBase.parse(params);
 
     if (parsed.doc1 === undefined || parsed.doc2 === undefined) {
       throw new ValidationError(

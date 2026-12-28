@@ -212,11 +212,12 @@ async function checkRedundantIndexes(
      AND i1.indpred IS NULL
      AND i2.indpred IS NULL
      AND pg_get_expr(i1.indexprs, i1.indrelid) IS NOT DISTINCT FROM pg_get_expr(i2.indexprs, i2.indrelid)
-     AND i1.indkey::int2[] = (i2.indkey::int2[])[0 : array_length(i1.indkey::int2[], 1) - 1]
-     AND i1.indclass::oid[] = (i2.indclass::oid[])[0 : array_length(i1.indclass::oid[], 1) - 1]
-     AND i1.indcollation::oid[] = (i2.indcollation::oid[])[0 : array_length(i1.indcollation::oid[], 1) - 1]
-     AND i1.indoption::int2[] = (i2.indoption::int2[])[0 : array_length(i1.indoption::int2[], 1) - 1]
-     AND (array_length(i2.indkey::int2[], 1) > array_length(i1.indkey::int2[], 1) OR i1.indexrelid < i2.indexrelid)
+     AND i1.indnkeyatts <= i2.indnkeyatts
+     AND (i1.indkey::int2[])[0 : i1.indnkeyatts - 1] = (i2.indkey::int2[])[0 : i1.indnkeyatts - 1]
+     AND (i1.indclass::oid[])[0 : i1.indnkeyatts - 1] = (i2.indclass::oid[])[0 : i1.indnkeyatts - 1]
+     AND (i1.indcollation::oid[])[0 : i1.indnkeyatts - 1] = (i2.indcollation::oid[])[0 : i1.indnkeyatts - 1]
+     AND (i1.indoption::int2[])[0 : i1.indnkeyatts - 1] = (i2.indoption::int2[])[0 : i1.indnkeyatts - 1]
+     AND (i2.indnkeyatts > i1.indnkeyatts OR i1.indexrelid < i2.indexrelid)
     JOIN pg_class t ON t.oid = i1.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
     JOIN pg_class idx1 ON idx1.oid = i1.indexrelid
@@ -305,9 +306,11 @@ async function handleConstraintAnalysis(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = ConstraintAnalysisSchema.parse(params);
+    const effectiveSchema =
+      parsed.schema ?? (parsed.table ? "public" : undefined);
     await Promise.all([
       checkSchemaExists(adapter, parsed.schema),
-      checkTableExists(adapter, parsed.table, parsed.schema),
+      checkTableExists(adapter, parsed.table, effectiveSchema),
     ]);
 
     const runAll = !parsed.checks || parsed.checks.length === 0;
@@ -316,8 +319,8 @@ async function handleConstraintAnalysis(
     let schemaWhere = "";
     let tableWhere = "";
 
-    if (parsed.schema) {
-      schemaParams.push(parsed.schema);
+    if (effectiveSchema) {
+      schemaParams.push(effectiveSchema);
       schemaWhere = `AND n.nspname = $${String(schemaParams.length)}`;
     }
     if (parsed.table) {

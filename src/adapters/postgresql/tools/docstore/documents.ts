@@ -14,6 +14,7 @@ import type {
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { parseJsonbValue } from "../../schemas/jsonb/utils.js";
 import {
   IDENTIFIER_RE,
   isValidSqlIdentifier,
@@ -76,7 +77,7 @@ function normalizeFoundDoc(row: Record<string, unknown>): unknown {
   const docValue = row["doc"];
   const idValue = row["_id"];
   const parsed: unknown =
-    typeof docValue === "string" ? JSON.parse(docValue) : docValue;
+    typeof docValue === "string" ? parseJsonbValue(docValue) : docValue;
 
   if (idValue !== undefined && isRecord(parsed) && !("_id" in parsed)) {
     parsed["_id"] = idValue;

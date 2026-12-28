@@ -49,7 +49,7 @@ function preprocessCronParams(input: unknown): unknown {
 
   // Alias: sql/query → command
   if (typeof result["command"] !== "string" || result["command"].trim() === "") {
-    if (input["sql"] !== undefined) {
+    if (typeof input["sql"] === "string" && input["sql"].trim() !== "") {
       result["command"] = input["sql"];
     } else if (input["query"] !== undefined) {
       result["command"] = input["query"];

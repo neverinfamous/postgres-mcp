@@ -342,7 +342,7 @@ const CacheHitRatioSchema = z.object({
   ratio: z.number().nullable().optional().describe("Primary numeric value"),
   heap: z.number().nullable().optional().describe("Heap hit ratio"),
   index: z.number().nullable().optional().describe("Index hit ratio"),
-  status: z.string().optional().describe("Status (good/fair/poor)"),
+  status: z.string().optional().describe("Status (good/fair/poor/unknown)"),
 });
 
 // Output schema for pg_analyze_db_health

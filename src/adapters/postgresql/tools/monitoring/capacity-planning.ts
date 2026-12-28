@@ -117,7 +117,7 @@ async function handleCapacityPlanning(
   const dailyRowGrowth = daysOfData > 0.01 ? netRowGrowth / daysOfData : 0;
   const dailyGrowthBytes = dailyRowGrowth * avgRowSize;
   const projectedGrowthBytes = dailyGrowthBytes * projectionDays;
-  const projectedTotalBytes = currentBytes + projectedGrowthBytes;
+  const projectedTotalBytes = Math.max(0, currentBytes + projectedGrowthBytes);
 
   const coercedDbSize = dbSizeRow
     ? {

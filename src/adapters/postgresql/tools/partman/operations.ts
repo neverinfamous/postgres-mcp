@@ -136,8 +136,13 @@ async function handleCheckDefault(
      JOIN pg_namespace n ON n.oid = c.relnamespace
      JOIN pg_class p ON p.oid = i.inhparent
      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+     CROSS JOIN LATERAL (
+       SELECT (c.relpartbound IS NOT NULL AND pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT') AS is_default
+     ) d
      WHERE (pn.nspname || '.' || p.relname) = $1
-       AND c.relname LIKE '%\\_default' ESCAPE '\\'`,
+       AND (d.is_default OR c.relname LIKE '%\\_default' ESCAPE '\\')
+     ORDER BY d.is_default DESC NULLS LAST
+     LIMIT 1`,
     [qualifiedParent],
   );
   const defaultInfo = result.rows?.[0];

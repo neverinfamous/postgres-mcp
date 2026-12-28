@@ -253,8 +253,8 @@ export function createConnectionStatsTool(
                           GROUP BY datname, state
                           ORDER BY datname, state`;
 
-        let totalQuery = `SELECT count(*) as total FROM pg_stat_activity`;
-        if (database) totalQuery += ` WHERE datname = $1`;
+        let totalQuery = `SELECT count(*) as total FROM pg_stat_activity WHERE pid != pg_backend_pid()`;
+        if (database) totalQuery += ` AND datname = $1`;
 
         const [result, maxResult, totalResult] = await Promise.all([
           adapter.executeQuery(sql, queryParams),

@@ -327,7 +327,9 @@ async function handleRoleRevoke(
         adapter,
         parsed.role,
         parsed.privileges,
-        parsed.schema ?? "public",
+        parsed.schema !== undefined && parsed.schema.trim() !== ""
+          ? parsed.schema
+          : "public",
         parsed.table,
         parsed.objectType,
       );

@@ -32,13 +32,18 @@ export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {
 /**
  * Coerce a database row value to a JS number.
  * Handles BIGINT strings returned by the pg driver as strings.
- * Returns null for null/undefined inputs.
+ * Returns null for null/undefined, non-number/non-string values, empty or
+ * non-decimal strings, and non-finite numbers.
  */
 export const toNum = (val: unknown): number | null => {
-  if (val === null || val === undefined) return null;
-  if (typeof val === "string" && val.trim() === "") return null;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : null;
+  if (typeof val !== "number" && typeof val !== "string") return null;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !STRICT_DECIMAL_RE.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return Number.isFinite(val) ? val : null;
 };
 
 /**
@@ -50,12 +55,18 @@ export const SMALL_TABLE_THRESHOLD = 1000;
 
 /**
  * Safely coerce an unknown database row value to a string.
- * Handles string, number, null/undefined, and object values.
+ * Handles string, number, boolean, bigint, null/undefined, and object values.
  */
 export function toStr(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return "";
-  if (typeof value === "number") return value.toString();
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return value.toString();
+  }
   if (typeof value === "object") {
     try {
       return JSON.stringify(value);

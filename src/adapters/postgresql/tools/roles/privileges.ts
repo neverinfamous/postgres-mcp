@@ -16,7 +16,10 @@ import type {
 import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   RoleGrantsSchemaBase,
@@ -68,11 +71,11 @@ async function handleRoleGrants(
     if (!exists) {
       return {
         ...formatHandlerErrorResponse(
-          new QueryError(`Role '${parsed.role}' does not exist`),
+          new QueryError(`Role '${sanitizeLogText(parsed.role)}' does not exist`),
           { tool: "pg_role_grants" },
         ),
         exists: false,
-        role: parsed.role,
+        role: sanitizeLogText(parsed.role),
       };
     }
 
@@ -149,7 +152,10 @@ async function handleRoleGrant(
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
     const parsed = RoleGrantSchema.parse(params);
-    const schema = parsed.schema ?? "public";
+    const schema =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const withGrantOption = parsed.withGrantOption ?? false;
 
     if (!validateIdentifier(parsed.role)) {

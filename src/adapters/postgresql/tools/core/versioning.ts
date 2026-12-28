@@ -139,6 +139,7 @@ export function createEnableVersioningTool(
           quotedFn,
           quotedTrg,
         );
+        adapter.invalidateTableCache(parsed.table, parsed.schema);
 
         return {
           success: true,
@@ -205,6 +206,9 @@ export function createDisableVersioningTool(
             );
           }
           await adapter.commitTransaction(txId);
+          if (parsed.dropColumn) {
+            adapter.invalidateTableCache(parsed.table, parsed.schema);
+          }
         } catch (ddlErr: unknown) {
           await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
             logger.debug("Failed to roll back disable_versioning transaction", {

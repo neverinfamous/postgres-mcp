@@ -146,8 +146,8 @@ export function createJsonbArrayTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("jsonb", readOnly("JSONB Array")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = isRecord(params) ? params : {};
-        const values = parsed["values"] ?? parsed["elements"];
+        const parsed = JsonbArraySchemaBase.parse(params);
+        const values = parsed.values ?? parsed.elements;
         if (values === undefined) {
           throw new ValidationError(
             "Either 'values' or 'elements' must be provided",

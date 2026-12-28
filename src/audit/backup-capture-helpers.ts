@@ -104,7 +104,8 @@ function formatSequenceRefFromDefault(
     const t1 = refTokens[1];
     const t2 = refTokens[2];
     if (refTokens.length === 1 && (t0?.kind === "word" || t0?.kind === "ident")) {
-      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(schemaName)}.${quoteCatalogIdentifier(t0.raw)};\n`;
+      const seqName = t0.kind === "ident" ? t0.raw : t0.lower;
+      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(schemaName)}.${quoteCatalogIdentifier(seqName)};\n`;
     }
     if (
       refTokens.length === 3 &&
@@ -112,12 +113,16 @@ function formatSequenceRefFromDefault(
       t1?.kind === "dot" &&
       (t2?.kind === "word" || t2?.kind === "ident")
     ) {
-      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(t0.raw)}.${quoteCatalogIdentifier(t2.raw)};\n`;
+      const seqSchema = t0.kind === "ident" ? t0.raw : t0.lower;
+      const seqName = t2.kind === "ident" ? t2.raw : t2.lower;
+      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(seqSchema)}.${quoteCatalogIdentifier(seqName)};\n`;
     }
     return null;
   }
   return null;
 }
+
+const NEXTVAL_PREFILTER_RE = /\bnextval\b/i;
 
 export function extractSequenceFallbackDdls(
   columns: {
@@ -132,7 +137,7 @@ export function extractSequenceFallbackDdls(
   for (const col of columns) {
     if (
       typeof col.defaultValue === "string" &&
-      col.defaultValue.includes("nextval(")
+      NEXTVAL_PREFILTER_RE.test(col.defaultValue)
     ) {
       const ddl = formatSequenceRefFromDefault(col.defaultValue, schemaName);
       if (ddl !== null) ddls += ddl;

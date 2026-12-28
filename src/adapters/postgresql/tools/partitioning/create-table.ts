@@ -195,7 +195,15 @@ function splitPartitionKeyColumns(rawKey: string): string[] {
     }
   }
   parts.push(inner.slice(start).trim());
-  return parts.filter((p) => /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(p));
+  const cols: string[] = [];
+  for (const p of parts) {
+    if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
+      cols.push(p.slice(1, -1).replace(/""/g, '"'));
+    } else if (/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(p)) {
+      cols.push(p);
+    }
+  }
+  return cols;
 }
 
 async function handleCreatePartitionedTable(

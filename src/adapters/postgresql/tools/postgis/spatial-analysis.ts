@@ -135,7 +135,10 @@ async function handleGeoIndexOptimize(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = GeoIndexOptimizeSchema.parse(params ?? {});
-    const schemaName = parsed.schema ?? "public";
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const indexParams: unknown[] = [schemaName];
     if (parsed.table !== undefined) indexParams.push(parsed.table);
 
@@ -380,7 +383,10 @@ async function handleGeoCluster(
   try {
     const parsed = GeoClusterSchema.parse(params ?? {});
     const method = (parsed.method ?? "dbscan").toLowerCase();
-    const schemaName = parsed.schema ?? "public";
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";
     const quotedCol = sanitizeIdentifier(parsed.column);

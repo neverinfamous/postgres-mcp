@@ -34,8 +34,10 @@ export function parseSchemaAndTable(
   table: string,
   schema: string | undefined,
 ): { resolvedTable: string; resolvedSchema: string | undefined } {
+  const normalizedSchema =
+    schema !== undefined && schema.trim() !== "" ? schema : undefined;
   if (!table.includes(".")) {
-    return { resolvedTable: table, resolvedSchema: schema };
+    return { resolvedTable: table, resolvedSchema: normalizedSchema };
   }
   const parts = table.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
@@ -45,9 +47,9 @@ export function parseSchemaAndTable(
   }
   const embeddedSchema = parts[0];
   const resolvedTable = parts[1];
-  if (schema !== undefined && schema.trim() !== "" && schema !== embeddedSchema) {
+  if (normalizedSchema !== undefined && normalizedSchema !== embeddedSchema) {
     throw new ValidationError(
-      `Conflicting schema '${sanitizeLogText(schema.slice(0, 64))}' and qualified table '${sanitizeLogText(table.slice(0, 128))}'.`,
+      `Conflicting schema '${sanitizeLogText(normalizedSchema.slice(0, 64))}' and qualified table '${sanitizeLogText(table.slice(0, 128))}'.`,
     );
   }
   return {

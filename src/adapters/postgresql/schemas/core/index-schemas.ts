@@ -81,15 +81,15 @@ function preprocessCreateIndexParams(input: unknown): unknown {
     result["table"] = result["tableName"];
   }
 
-  if (
-    typeof result["table"] === "string" &&
-    result["table"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      result["schema"] = parts[0];
-      result["table"] = parts[1];
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
     }
   }
 

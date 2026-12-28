@@ -130,12 +130,13 @@ async function fetchCacheHitRatio(
   const rawHeap = asNullableNumber(cacheRow["heap_hit_ratio"]);
   const rawIndex = asNullableNumber(cacheRow["index_hit_ratio"]);
   const heapRatio = rawHeap !== null ? Number((rawHeap * 100).toFixed(2)) : null;
-  const heapVal = rawHeap ?? 0;
+  const status =
+    rawHeap === null ? "unknown" : rawHeap > 0.95 ? "good" : rawHeap > 0.8 ? "fair" : "poor";
   return {
     ratio: heapRatio,
     heap: heapRatio,
     index: rawIndex !== null ? Number((rawIndex * 100).toFixed(2)) : null,
-    status: heapVal > 0.95 ? "good" : heapVal > 0.8 ? "fair" : "poor",
+    status,
   };
 }
 

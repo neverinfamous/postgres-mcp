@@ -10,7 +10,11 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
-import { preprocessTableParams } from "./core/queries.js";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+  preprocessTableParams,
+} from "./core/queries.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
@@ -52,6 +56,9 @@ export const EnableVersioningSchema = z
   }))
   .refine((d) => d.table !== "", {
     error: "table (or tableName/name alias) is required",
+  })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 export const EnableVersioningOutputSchema = ErrorResponseFields.extend({
@@ -101,6 +108,9 @@ export const DisableVersioningSchema = z
   }))
   .refine((d) => d.table !== "", {
     error: "table (or tableName/name alias) is required",
+  })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 export const DisableVersioningOutputSchema = ErrorResponseFields.extend({
@@ -154,6 +164,9 @@ export const CheckVersionSchema = z
   }))
   .refine((d) => d.table !== "", {
     error: "table (or tableName/name alias) is required",
+  })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   })
   .refine((d) => Object.keys(d.filter).length > 0, {
     error: "filter must contain at least one column equality predicate",

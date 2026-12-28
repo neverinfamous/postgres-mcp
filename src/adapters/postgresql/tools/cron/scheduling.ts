@@ -256,11 +256,11 @@ export function createCronUnscheduleTool(
         if (jobInfo !== null) {
           sql = "SELECT cron.unschedule($1::bigint) as removed";
           queryParams = [jobInfo.jobid];
-        } else if (parsed.jobId !== undefined) {
+        } else if (!useJobName && parsed.jobId !== undefined) {
           sql = "SELECT cron.unschedule($1::bigint) as removed";
           queryParams = [parsed.jobId];
         } else {
-          // Name only, and lookup failed. Try text-based unschedule (only works for active)
+          // Name takes precedence (or name-only) and lookup failed. Try text-based unschedule (active jobs only).
           sql = "SELECT cron.unschedule($1::text) as removed";
           queryParams = [parsed.jobName];
         }
@@ -268,7 +268,8 @@ export function createCronUnscheduleTool(
         const result = await adapter.executeQuery(sql, queryParams);
         const removed = asBoolean(result.rows?.[0]?.["removed"]);
 
-        const resolvedJobId = jobInfo?.jobid ?? parsed.jobId ?? null;
+        const resolvedJobId =
+          jobInfo?.jobid ?? (!useJobName ? (parsed.jobId ?? null) : null);
         const resolvedJobName =
           !useJobName && jobInfo?.jobname !== null && jobInfo?.jobname !== undefined
             ? fenceMetadataIdentifier(jobInfo.jobname, createResponseFenceNonce())

@@ -113,11 +113,14 @@ export function createReplicationSlotsTool(
           FROM pg_replication_slots
           ${whereSql}
           ORDER BY active DESC, slot_name ASC
-          LIMIT ${String(effLimit)}
+          LIMIT ${String(effLimit + 1)}
         `;
         const res = await adapter.executeQuery(sql, queryParams);
+        const rawRows = res.rows ?? [];
+        const truncated = rawRows.length > effLimit;
+        const pageRows = truncated ? rawRows.slice(0, effLimit) : rawRows;
         const nonce = createResponseFenceNonce();
-        const slots: Record<string, unknown>[] = (res.rows ?? []).map((row) =>
+        const slots: Record<string, unknown>[] = pageRows.map((row) =>
           sanitizeSlotRow(row, nonce),
         );
         const activeCount = slots.filter((s) => s["active"] === true).length;
@@ -127,6 +130,7 @@ export function createReplicationSlotsTool(
           count: slots.length,
           activeCount,
           inactiveCount: slots.length - activeCount,
+          ...(truncated ? { truncated: true } : {}),
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_replication_slots" });
@@ -135,6 +139,20 @@ export function createReplicationSlotsTool(
   };
 }
 
+
+function normalizeTimestampCols(
+  row: Record<string, unknown> | null,
+  cols: readonly string[],
+): Record<string, unknown> | null {
+  if (row === null) return null;
+  const out: Record<string, unknown> = { ...row };
+  for (const col of cols) {
+    if (Object.hasOwn(out, col)) {
+      out[col] = asNullableIsoString(out[col]);
+    }
+  }
+  return out;
+}
 
 export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
   const annotations = readOnly("WAL Status");
@@ -202,8 +220,12 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
             lsnRow?.["current_wal_file"] != null
               ? asString(lsnRow["current_wal_file"])
               : null,
-          walStats: walRow,
-          archiverStats: archiverRow,
+          walStats: normalizeTimestampCols(walRow, ["stats_reset"]),
+          archiverStats: normalizeTimestampCols(archiverRow, [
+            "last_archived_time",
+            "last_failed_time",
+            "stats_reset",
+          ]),
           ...(warnings.length > 0 ? { warnings } : {}),
         };
       } catch (err) {

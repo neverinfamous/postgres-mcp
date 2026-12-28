@@ -312,7 +312,8 @@ async function handleStatsTimeSeries(
       groupLimit,
     } = StatsTimeSeriesSchema.parse(params);
     const resolvedLimit = assertPositiveSafeIntParam("limit", limit);
-    const schemaName = schema ?? "public";
+    const schemaName =
+      schema !== undefined && schema.trim() !== "" ? schema : "public";
     const effectiveLimit = Math.min(resolvedLimit ?? 100, 10000);
     const resolvedTimeCol = timeColumn ?? "";
     const resolvedValueCol = valueColumn ?? "";

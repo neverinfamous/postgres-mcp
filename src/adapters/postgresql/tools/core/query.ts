@@ -71,7 +71,9 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
     annotations: readOnly("Read Query"),
     icons: getToolIcons("core", readOnly("Read Query")),
     handler: async (params: unknown, context: RequestContext) => {
-      const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
+      const sql = isRecord(params)
+        ? (asOptionalString(params["sql"]) ?? asOptionalString(params["query"]))
+        : undefined;
       try {
         const parsed = ReadQuerySchema.parse(params);
         // [BOUNDARY]: pg_read_query must lexically reject non-read/multi-statement SQL before dispatching to executeReadQuery (via executeReadSqlWithOptionalTx).
@@ -154,7 +156,9 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
     annotations: write("Write Query"),
     icons: getToolIcons("core", write("Write Query")),
     handler: async (params: unknown, _context: RequestContext) => {
-      const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
+      const sql = isRecord(params)
+        ? (asOptionalString(params["sql"]) ?? asOptionalString(params["query"]))
+        : undefined;
       try {
         const {
           sql: parsedSql,

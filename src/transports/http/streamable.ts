@@ -385,6 +385,10 @@ export async function handleStreamableRequest(
     writeJsonRpcError(res, 400, -32000, "Bad Request: Duplicate Mcp-Session-Id header");
     return;
   }
+  if (rawSessionId?.trim() === "") {
+    writeJsonRpcError(res, 400, -32000, "Bad Request: Empty Mcp-Session-Id header");
+    return;
+  }
   const sessionId = asOptionalString(rawSessionId);
 
   if (req.method !== "POST" && req.method !== "GET" && req.method !== "DELETE") {

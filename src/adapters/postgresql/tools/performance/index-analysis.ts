@@ -283,7 +283,7 @@ function buildDuplicateIndexesCte(schemaFilter: string): string {
     JOIN pg_class i ON idx.indexrelid = i.oid
     CROSS JOIN LATERAL unnest(idx.indkey) WITH ORDINALITY AS k(attnum, n)
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-    WHERE t.relkind = 'r' AND idx.indexprs IS NULL AND idx.indpred IS NULL ${schemaFilter}
+    WHERE t.relkind IN ('r', 'p', 'm') AND idx.indexprs IS NULL AND idx.indpred IS NULL ${schemaFilter}
     GROUP BY n.nspname, t.relname, i.relname, i.oid, i.relam
   )`;
 }

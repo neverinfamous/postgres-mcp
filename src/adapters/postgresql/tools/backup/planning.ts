@@ -126,7 +126,7 @@ export function createBackupPlanTool(adapter: PostgresAdapter): ToolDefinition {
 function handleRestoreCommand(params: unknown): Record<string, unknown> {
   const parsed = RestoreCommandSchema.parse(params);
   const backupFile = parsed.backupFile ?? parsed.filename;
-  if (backupFile === undefined || backupFile === "") {
+  if (backupFile === undefined || backupFile.trim() === "") {
     throw new Error(
       "Validation error: backupFile (or filename) parameter is required",
     );
@@ -160,6 +160,11 @@ function handleRestoreCommand(params: unknown): Record<string, unknown> {
       }
       validateIdentifier(parts[0]);
       validateIdentifier(parts[1]);
+      if (parsed.schema !== undefined && parsed.schema !== parts[0]) {
+        throw new Error(
+          `Validation error: conflicting schema "${parsed.schema}" and qualified table "${parsed.table}"`,
+        );
+      }
     } else {
       validateIdentifier(parsed.table);
     }
@@ -217,7 +222,7 @@ function handlePhysicalBackup(params: unknown): Record<string, unknown> {
       "Validation error: checkpoint must be 'fast' or 'spread'",
     );
   }
-  if (parsed.targetDir === undefined || parsed.targetDir === "") {
+  if (parsed.targetDir === undefined || parsed.targetDir.trim() === "") {
     throw new Error("Validation error: targetDir parameter is required");
   }
   if (

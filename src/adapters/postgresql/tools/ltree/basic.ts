@@ -72,7 +72,8 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = LtreeCreateExtensionSchema.parse(params);
-        const schemaName = schema ?? "public";
+        const schemaName =
+          schema !== undefined && schema.trim() !== "" ? schema : "public";
         const quotedSchema = sanitizeIdentifier(schemaName);
 
         const schemaCheck = await adapter.executeQuery(

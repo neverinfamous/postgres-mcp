@@ -114,6 +114,12 @@ function resolveUpsertOperation(
   return Number(firstRow?.["_xmax"] ?? 0) === 0 ? "insert" : "update";
 }
 
+function serializeSqlParam(value: unknown): unknown {
+  return value !== null && typeof value === "object" && !(value instanceof Date) && !Buffer.isBuffer(value)
+    ? JSON.stringify(value)
+    : value;
+}
+
 async function handleUpsert(
   adapter: PostgresAdapter,
   params: unknown,
@@ -133,9 +139,7 @@ async function handleUpsert(
 
   const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
   const columns = Object.keys(parsed.data);
-  const values = Object.values(parsed.data).map((value) =>
-    value !== null && typeof value === "object" ? JSON.stringify(value) : value,
-  );
+  const values = Object.values(parsed.data).map(serializeSqlParam);
 
   const columnList = sanitizeIdentifiers(columns).join(", ");
   const placeholders = columns.map((_, i) => `$${String(i + 1)}`).join(", ");
@@ -290,7 +294,14 @@ function buildBatchInsertParams(
     const rowValues: string[] = [];
     for (const col of columns) {
       const raw = row[col] ?? null;
-      values.push(raw !== null && typeof raw === "object" ? JSON.stringify(raw) : raw);
+      values.push(
+        raw !== null &&
+          typeof raw === "object" &&
+          !(raw instanceof Date) &&
+          !Buffer.isBuffer(raw)
+          ? JSON.stringify(raw)
+          : raw,
+      );
       rowValues.push(`$${String(paramIndex++)}`);
     }
     rowPlaceholders.push(`(${rowValues.join(", ")})`);
@@ -312,20 +323,6 @@ async function handleBatchInsert(
       parsed.schema !== undefined && parsed.schema.trim() !== ""
         ? parsed.schema
         : "public";
-
-    if (parsed.rows.length === 0) {
-      return {
-        success: false,
-        error:
-          "Validation error: rows must not be empty. Provide at least one row to insert, " +
-          'e.g., rows: [{ column: "value" }]',
-        code: "VALIDATION_ERROR",
-        category: ErrorCategory.VALIDATION,
-        suggestion: "Check the input parameters match the expected schema.",
-        recoverable: false,
-        details: undefined,
-      };
-    }
 
     const txId = extractTransactionId(params);
     const validationError = await validateTableExists(

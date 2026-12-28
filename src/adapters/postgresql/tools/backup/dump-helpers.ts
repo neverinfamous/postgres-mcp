@@ -314,6 +314,13 @@ function formatInsertValue(value: unknown): string {
   if (typeof value === "bigint") {
     return String(value);
   }
+  if (Buffer.isBuffer(value)) {
+    return `'\\x${value.toString("hex")}'::bytea`;
+  }
+  if (ArrayBuffer.isView(value)) {
+    const view = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+    return `'\\x${view.toString("hex")}'::bytea`;
+  }
   return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
 }
 

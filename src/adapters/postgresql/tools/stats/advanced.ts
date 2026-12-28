@@ -59,7 +59,6 @@ const NUMERIC_TYPES = new Set([
   "decimal",
   "real",
   "double precision",
-  "money",
 ]);
 
 async function resolveTopNColumnList(

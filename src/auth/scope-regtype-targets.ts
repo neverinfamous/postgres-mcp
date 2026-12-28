@@ -408,6 +408,15 @@ export function tryConsumeQualifiedCompositeCast(
       isWordOrIdent(schemaTok) &&
       dotTok?.kind === "dot" &&
       isWordOrIdent(typeTok) &&
+      tokens[i + 5]?.kind === "dot"
+    ) {
+      // Fail closed on 3-part catalog.schema.type casts.
+      return { matched: true, ok: false, endIdx: i + 5 };
+    }
+    if (
+      isWordOrIdent(schemaTok) &&
+      dotTok?.kind === "dot" &&
+      isWordOrIdent(typeTok) &&
       tokenIdentValue(schemaTok) !== "pg_catalog"
     ) {
       targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
@@ -421,6 +430,15 @@ export function tryConsumeQualifiedCompositeCast(
     const rparenIdx = rparenMap?.[i + 1] ?? -1;
     if (rparenIdx === -1) return { matched: false, ok: true, endIdx: i };
     const { typeEnd } = stripTrailingTypeArrayBefore(tokens, rparenIdx, i + 6);
+    if (
+      tokens[typeEnd - 6]?.kind === "word" &&
+      tokens[typeEnd - 6]?.lower === "as" &&
+      tokens[typeEnd - 4]?.kind === "dot" &&
+      tokens[typeEnd - 2]?.kind === "dot"
+    ) {
+      // Fail closed on 3-part CAST(expr AS catalog.schema.type).
+      return { matched: true, ok: false, endIdx: rparenIdx };
+    }
     const asTok = tokens[typeEnd - 4];
     const schemaTok = tokens[typeEnd - 3];
     const dotTok = tokens[typeEnd - 2];

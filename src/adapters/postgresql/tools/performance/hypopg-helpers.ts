@@ -91,8 +91,8 @@ export function extractSeqScanCandidates(
     relationName !== undefined &&
     filter !== undefined
   ) {
-    const colMatch = /\((?:"([^"]+)"|(\w+))\s*[=<>!]/.exec(filter);
-    const colName = colMatch?.[1] ?? colMatch?.[2];
+    const colMatch = /\((?:"((?:[^"]|"")+)"|(\w+))\s*[=<>!]/.exec(filter);
+    const colName = colMatch?.[1]?.replace(/""/g, '"') ?? colMatch?.[2];
     if (colName !== undefined) {
       const targetTable =
         schemaName !== undefined && schemaName !== "public"

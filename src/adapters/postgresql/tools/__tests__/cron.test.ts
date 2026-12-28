@@ -1066,4 +1066,23 @@ describe("cron.ts uncovered branches", () => {
     expect(result.count).toBe(0);
     expect(result.error).toContain("does not exist");
   });
+
+  it("should never fall back to jobId when jobName takes precedence and lookup misses", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ removed: false }] });
+
+    const tool = tools.find((t) => t.name === "pg_cron_unschedule")!;
+    const result = (await tool.handler(
+      { jobName: "does-not-exist", jobId: 42 },
+      mockContext,
+    )) as { success: boolean; jobId: number | null; usedIdentifier: string };
+
+    expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
+      "SELECT cron.unschedule($1::text) as removed",
+      ["does-not-exist"],
+    );
+    expect(result.success).toBe(false);
+    expect(result.jobId).toBeNull();
+    expect(result.usedIdentifier).toBe("jobName");
+  });
 });

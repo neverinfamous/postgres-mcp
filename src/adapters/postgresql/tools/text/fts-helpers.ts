@@ -12,6 +12,11 @@ import {
 
 export function resolveFtsLimit(safeLimit: number | undefined): number {
   if (safeLimit === undefined) return 100;
+  if (!Number.isSafeInteger(safeLimit)) {
+    throw new ValidationError("limit must be a positive integer", {
+      code: "VALIDATION_ERROR",
+    });
+  }
   if (safeLimit < 0) {
     throw new ValidationError("limit must be non-negative", {
       code: "VALIDATION_ERROR",

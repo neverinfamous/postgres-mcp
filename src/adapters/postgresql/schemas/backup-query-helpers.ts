@@ -65,7 +65,8 @@ function skipDollarTag(sql: string, start: number): number | null {
   let j = start + 1;
   while (j < sql.length && sql[j] !== "$") {
     const ch = sql[j] ?? "";
-    if (!/[a-zA-Z0-9_]/.test(ch)) return null;
+    const valid = j === start + 1 ? /[a-zA-Z_]/.test(ch) : /[a-zA-Z0-9_]/.test(ch);
+    if (!valid) return null;
     j++;
   }
   if (j >= sql.length) return null;

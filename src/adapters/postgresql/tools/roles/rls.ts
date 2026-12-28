@@ -67,8 +67,9 @@ async function handleRoleRlsEnable(
     }
 
     const tableCheck = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables
-          WHERE table_schema = $1 AND table_name = $2`,
+      `SELECT 1 FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p')`,
       [schema, parsed.table],
     );
     if ((tableCheck.rows?.length ?? 0) === 0) {

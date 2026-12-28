@@ -132,7 +132,7 @@ async function handleVectorIndexOptimize(
       ),
     ]);
     const statsRow = statsResult.rows?.[0] ?? {};
-    const rows = asNumber(statsRow["estimated_rows"], 0);
+    const rows = Math.max(0, asNumber(statsRow["estimated_rows"], 0));
     const tableSize = asOptionalString(statsRow["table_size"]);
     const rawDim = dimResult.rows?.[0]?.["dimensions"];
     const dimensions = typeof rawDim === "number" ? rawDim : undefined;

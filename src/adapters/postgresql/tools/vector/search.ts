@@ -30,6 +30,7 @@ import {
   VectorCreateIndexOutputSchema,
 } from "../../schemas/index.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -84,7 +85,7 @@ function mapDimensionMismatchError(
   const expectedDim = dim1 === providedDim ? dim2 : dim1;
   return {
     success: false,
-    error: `Vector dimension mismatch: column '${column}' expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
+    error: `Vector dimension mismatch: column '${sanitizeLogText(column)}' expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
     code: "DIMENSION_MISMATCH",
     category: "query",
     expectedDimensions: expectedDim,
@@ -130,7 +131,7 @@ function buildSearchResponse(
   if (hints.length > 0) response["hint"] = hints.join(" ");
   if (nullCount > 0) {
     response["note"] =
-      `${String(nullCount)} result(s) have NULL distance (rows with NULL vectors). Filter with WHERE ${column} IS NOT NULL.`;
+      `${String(nullCount)} result(s) have NULL distance (rows with NULL vectors). Filter with WHERE ${sanitizeLogText(column)} IS NOT NULL.`;
   }
   return response;
 }
@@ -308,7 +309,7 @@ function mapCreateIndexError(
   if (opClassMatch) {
     return {
       success: false,
-      error: `Column '${column}' is not a vector column (type: ${opClassMatch[1] ?? "unknown"}). Vector indexes can only be created on vector columns.`,
+      error: `Column '${sanitizeLogText(column)}' is not a vector column (type: ${opClassMatch[1] ?? "unknown"}). Vector indexes can only be created on vector columns.`,
       code: "INVALID_COLUMN_TYPE",
       category: "validation",
       suggestion:

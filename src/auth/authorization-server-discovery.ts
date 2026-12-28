@@ -79,6 +79,8 @@ export class AuthorizationServerDiscovery {
   private readonly config: AuthServerDiscoveryConfig;
   private metadataCache: AuthorizationServerMetadata | null = null;
   private cacheTime = 0;
+  // [INVARIANT]: Incremented on invalidateCache() so stale in-flight fetches cannot repopulate cache or clear newer pendingDiscovery.
+  private cacheGeneration = 0;
   private pendingDiscovery: Promise<AuthorizationServerMetadata> | null = null;
 
   constructor(config: AuthServerDiscoveryConfig) {
@@ -104,21 +106,23 @@ export class AuthorizationServerDiscovery {
       return this.pendingDiscovery;
     }
 
-    this.pendingDiscovery = this.fetchAndValidateMetadata(now).finally(() => {
-      this.pendingDiscovery = null;
+    const generation = this.cacheGeneration;
+    this.pendingDiscovery = this.fetchAndValidateMetadata(now, generation).finally(() => {
+      if (this.cacheGeneration === generation) {
+        this.pendingDiscovery = null;
+      }
     });
     return this.pendingDiscovery;
   }
 
   private async fetchAndValidateMetadata(
     startedAt: number,
+    generation: number,
   ): Promise<AuthorizationServerMetadata> {
     try {
       const parsedIssuer = new URL(this.config.authServerUrl);
       const allowLoopback = isLoopbackHost(parsedIssuer.hostname);
-      const baseUrl = this.config.authServerUrl.endsWith("/")
-        ? this.config.authServerUrl.slice(0, -1)
-        : this.config.authServerUrl;
+      const baseUrl = this.config.authServerUrl.replace(/\/+$/, "");
       const wellKnownUrl = `${baseUrl}/.well-known/oauth-authorization-server`;
 
       const controller = new AbortController();
@@ -180,8 +184,10 @@ export class AuthorizationServerDiscovery {
         );
       }
 
-      this.metadataCache = metadata;
-      this.cacheTime = startedAt;
+      if (generation === this.cacheGeneration) {
+        this.metadataCache = metadata;
+        this.cacheTime = startedAt;
+      }
 
       logger.debug("Auth server metadata discovered", {
         issuer: metadata.issuer,
@@ -240,8 +246,10 @@ export class AuthorizationServerDiscovery {
    * Invalidate cache
    */
   invalidateCache(): void {
+    this.cacheGeneration += 1;
     this.metadataCache = null;
     this.cacheTime = 0;
+    this.pendingDiscovery = null;
   }
 }
 

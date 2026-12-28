@@ -64,7 +64,7 @@ function buildSchemaFilter(
 ): { clause: string; params: unknown[] } {
   const params: unknown[] = [];
   let clause: string;
-  if (schema !== undefined) {
+  if (schema !== undefined && schema.trim() !== "") {
     params.push(schema);
     clause = `AND n.nspname = $${String(params.length)}`;
   } else {
@@ -274,7 +274,7 @@ async function handleObjectDetails(
       `Invalid type "${sanitizeLogText(type).slice(0, 64)}". Valid types: ${VALID_OBJECT_DETAIL_TYPES.join(", ")}`,
     );
   }
-  const schemaName = schema ?? "public";
+  const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
   const detectResult = await adapter.executeQuery(
     `SELECT CASE
         WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = 'r') THEN 'table'

@@ -42,7 +42,8 @@ export function getBaseURL(testInfo: TestInfo): string {
  */
 export async function createClient(baseURL?: string): Promise<Client> {
   const url = new URL(
-    `${baseURL ?? process.env.MCP_TEST_URL ?? "http://127.0.0.1:3000"}/mcp`,
+    "/mcp",
+    baseURL ?? process.env.MCP_TEST_URL ?? "http://127.0.0.1:3000",
   );
   const maxRetries = 3;
 
@@ -164,7 +165,7 @@ const serverProcesses = new Map<number, ChildProcess>();
  * Forcefully terminate a child process and its descendant tree.
  */
 export function killProcessTreeSync(proc: ChildProcess): void {
-  if (proc.exitCode !== null) return;
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
   if (process.platform === "win32" && proc.pid !== undefined) {
     try {
       execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {

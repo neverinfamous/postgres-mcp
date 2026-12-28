@@ -77,7 +77,7 @@ function resolvePartitionSchema(
 ): string {
   if (resolvedPartition.includes(".")) return parsedPartitionSchema;
   return schema !== undefined && schema.trim() !== ""
-    ? schema
+    ? schema.trim()
     : parsedParentSchema;
 }
 
@@ -230,8 +230,12 @@ async function handleDetachPartition(
       schema,
     );
 
+    if (finalize === true && concurrently === true) {
+      throw new ValidationError("Cannot specify both finalize and concurrently on pg_detach_partition.");
+    }
+
     const partCheckResult = await adapter.executeQuery(
-      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
       [parsedPartition.table, resolvedPartitionSchema],
     );
     if ((partCheckResult.rows ?? []).length === 0) {
@@ -263,12 +267,7 @@ async function handleDetachPartition(
       parsedPartition.table,
       resolvedPartitionSchema,
     );
-    const clause =
-      finalize === true
-        ? " FINALIZE"
-        : concurrently === true
-          ? " CONCURRENTLY"
-          : "";
+    const clause = finalize === true ? " FINALIZE" : concurrently === true ? " CONCURRENTLY" : "";
 
     await adapter.executeQuery(
       `ALTER TABLE ${parentName} DETACH PARTITION ${partitionName}${clause}`,

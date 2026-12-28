@@ -77,7 +77,7 @@ function parsePgBackRestJson(
     return fencePgBackRestStrings(redacted, nonce);
   } catch {
     throw new QueryError(
-      `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(raw.trim()).slice(0, 256)}`,
+      `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(redactPgSqlLiterals(raw.trim().slice(0, 512))).slice(0, 256)}`,
     );
   }
 }
@@ -282,8 +282,8 @@ async function handlePgBackRestArchiveStatus(
         ? archiverRes.reason.message
         : String(archiverRes.reason);
     const reason = sanitizeLogText(
-      redactPgSqlLiterals(rawReason.slice(0, 8192)),
-    );
+      redactPgSqlLiterals(rawReason.slice(0, 8704)),
+    ).slice(0, 8192);
     logger.warn("pg_stat_archiver query failed during pg_backrest_archive_status", {
       stanza,
       error: reason,

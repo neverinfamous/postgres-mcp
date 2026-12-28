@@ -64,7 +64,10 @@ const CopyExportSchemaParser = CopyExportSchemaBase.extend({
  * Transformed schema with alias resolution, table shortcut, and schema.table parsing.
  */
 export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) => {
-  const rawQuery = input.query ?? input.sql;
+  const rawQuery =
+    input.query !== undefined && input.query.trim() !== ""
+      ? input.query
+      : input.sql;
   const normalizedQuery = rawQuery?.trim();
   const hasQuery = normalizedQuery !== undefined && normalizedQuery !== "";
   let query = hasQuery ? normalizedQuery : undefined;

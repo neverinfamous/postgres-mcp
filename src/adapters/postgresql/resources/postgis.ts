@@ -115,7 +115,7 @@ async function fetchSpatialIndexes(
      JOIN pg_class t ON idx.indrelid = t.oid
      JOIN pg_namespace n ON t.relnamespace = n.oid
      JOIN pg_am am ON i.relam = am.oid
-     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(idx.indkey)
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY((idx.indkey::int2[])[0 : idx.indnkeyatts - 1])
      JOIN pg_type ty ON a.atttypid = ty.oid
      WHERE am.amname IN ('gist', 'spgist', 'brin')
        AND ty.typname IN ('geometry', 'geography')

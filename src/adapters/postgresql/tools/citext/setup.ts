@@ -254,10 +254,14 @@ async function handleCitextConvertColumn(
     };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
-    throw new ValidationError(`Failed to convert column: ${errorMessage}`, {
-      hint: "If views depend on this column, they may need to be dropped and recreated",
-      code: "CONVERT_ERROR",
-    });
+    throw new ValidationError(
+      `Failed to convert column: ${errorMessage}`,
+      {
+        hint: "If views depend on this column, they may need to be dropped and recreated",
+        code: "CONVERT_ERROR",
+      },
+      error instanceof Error ? { cause: error } : undefined,
+    );
   }
 }
 

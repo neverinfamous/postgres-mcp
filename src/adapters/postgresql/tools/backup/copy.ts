@@ -34,12 +34,12 @@ import {
 import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 
 function formatCsvCell(v: unknown, delim: string): string {
-  if (v === null) return "";
+  if (v === null || v === undefined) return "";
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? "" : v.toISOString();
   const s =
     typeof v === "object" ||
     (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")
-      ? JSON.stringify(v)
+      ? (JSON.stringify(v) ?? "")
       : String(v);
   // [INVARIANT]: Neutralize CSV formula injection on string cells only so negative numbers remain intact.
   const safe =

@@ -12,6 +12,7 @@ import { toStr } from "../../../utils/query-helpers.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
@@ -139,7 +140,7 @@ async function populateVectorData(
   } catch (err: unknown) {
     const message = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     result.error = fenceUntrustedContent(
       sanitizeLogText(redactPgSqlLiterals(message)),
