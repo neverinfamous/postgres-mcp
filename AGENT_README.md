@@ -43,7 +43,7 @@ postgres-mcp/
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.4 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
 ├── scripts/                                      # Build and documentation generation scripts
-│   ├── check-comment-hygiene.ts                    # AST comment-hygiene checker for inline audit IDs and path leaks
+│   ├── check-comment-hygiene.ts                  # AST comment-hygiene checker for inline audit IDs and path leaks
 │   ├── code-map-ts-hook.ts                       # Confined Node TS-resolution hook and bounded file I/O for code-map codegen
 │   ├── generate-server-instructions.ts           # Compiles markdown help into server-instructions.ts
 │   ├── record-bench.mjs                          # Runs Vitest benchmarks and appends JSONL history to docs/benchmarks.jsonl
@@ -63,7 +63,7 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (45 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (385 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (386 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (15 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (30 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (24 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
