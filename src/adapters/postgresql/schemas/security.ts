@@ -87,7 +87,7 @@ export const MaskDataSchemaBase = z
 export const MaskDataSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    value: z.string().describe("Value to mask"),
+    value: z.string().max(10_000).describe("Value to mask"),
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
@@ -229,7 +229,7 @@ export const PasswordValidateSchemaBase = z
 export const PasswordValidateSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    password: z.string().describe("Password to validate"),
+    password: z.string().max(4_096).describe("Password to validate"),
   }),
 );
 

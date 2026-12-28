@@ -21,6 +21,7 @@ import {
   asNullableNumber,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   CronAlterJobSchemaBase,
   CronAlterJobSchema,
@@ -66,7 +67,7 @@ async function handleCronAlterJob(
       } else {
         return {
           success: false,
-          error: `Job '${parsedJobName}' not found. Use pg_cron_list_jobs to see available jobs.`,
+          error: `Job '${sanitizeLogText(parsedJobName)}' not found. Use pg_cron_list_jobs to see available jobs.`,
           code: "JOB_NOT_FOUND",
           category: "resource",
           suggestion:

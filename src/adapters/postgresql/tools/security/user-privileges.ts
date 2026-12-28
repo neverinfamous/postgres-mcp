@@ -16,7 +16,10 @@ import type {
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNullableIsoString, asString } from "../../../../utils/type-guards.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { logger } from "../../../../utils/logger.js";
 import {
@@ -56,7 +59,7 @@ async function fetchRoleMembershipsBatch(
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role memberships", {
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
   }
   return map;
@@ -84,7 +87,7 @@ async function fetchRoleGrantCountsBatch(
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role grant counts", {
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
   }
   return map;
@@ -135,7 +138,7 @@ async function fetchRoleTableGrantsBatch(
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role table grants", {
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
   }
   return map;
@@ -259,7 +262,7 @@ async function handleUserPrivileges(
       if (!roleCheck.rows || roleCheck.rows.length === 0) {
         return {
           success: false,
-          error: `Role '${user}' does not exist.`,
+          error: `Role '${sanitizeLogText(user)}' does not exist.`,
           code: "OBJECT_NOT_FOUND",
           category: "resource",
           recoverable: false,

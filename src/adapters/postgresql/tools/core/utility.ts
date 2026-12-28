@@ -12,6 +12,7 @@ import type {
 import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { executeReadOnlyQuery } from "./read-only-query.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
@@ -211,9 +212,9 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         } catch (err: unknown) {
           logger.debug("Pre-truncate rowCount estimate failed; defaulting to -1", {
             module: "TOOLS" as const,
-            schema: schemaName,
-            table: parsed.table,
-            error: err instanceof Error ? err.message : String(err),
+            schema: sanitizeLogText(schemaName),
+            table: sanitizeLogText(parsed.table),
+            error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
           });
         }
 

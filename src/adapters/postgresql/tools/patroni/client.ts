@@ -19,7 +19,11 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
-import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
+import {
+  asNullableIsoString,
+  exceedsJsonBracketDepth,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 import {
   executePatroniPinnedRequest,
   type PatroniHttpRequestOptions,
@@ -161,6 +165,12 @@ export async function patroniRequest(
 
   let parsed: unknown = null;
   if (resp.bodyText.trim() !== "") {
+    // [BOUNDARY]: Pre-JSON.parse bracket depth cap (64) prevents stack exhaustion from deeply nested Patroni responses.
+    if (exceedsJsonBracketDepth(resp.bodyText, 64)) {
+      throw new ConnectionError(
+        `Patroni API ${params.method} ${params.path} returned JSON exceeding maximum nesting depth (64).`,
+      );
+    }
     try {
       parsed = JSON.parse(resp.bodyText) as unknown;
     } catch {

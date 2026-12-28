@@ -12,6 +12,7 @@ import { logger } from "../utils/logger.js";
 import {
   DEFAULT_SANDBOX_OPTIONS,
   DEFAULT_POOL_OPTIONS,
+  DEFAULT_SECURITY_CONFIG,
   type SandboxOptions,
   type PoolOptions,
   type SandboxResult,
@@ -23,6 +24,30 @@ import {
   prewarmIsolateEnv,
   type WarmIsolateEnv,
 } from "./sandbox-ivm-runner.js";
+
+function validateSandboxCodeInput(code: unknown): SandboxResult | null {
+  if (typeof code !== "string") {
+    return {
+      success: false,
+      error: "Code must be a string",
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+  // [BOUNDARY]: `code.length * 3` is a conservative UTF-8 byte upper bound that skips Buffer.byteLength on short strings before AST parsing.
+  const maxCodeLen = DEFAULT_SECURITY_CONFIG.maxCodeLength;
+  if (
+    code.length > maxCodeLen ||
+    (code.length * 3 > maxCodeLen &&
+      Buffer.byteLength(code, "utf8") > maxCodeLen)
+  ) {
+    return {
+      success: false,
+      error: `Code exceeds maximum length of ${String(maxCodeLen)} bytes`,
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+  return null;
+}
 
 export class CodeModeSandbox {
   private readonly options: Required<SandboxOptions>;
@@ -68,6 +93,11 @@ export class CodeModeSandbox {
         error: "Sandbox has been disposed",
         metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
       };
+    }
+
+    const inputError = validateSandboxCodeInput(code);
+    if (inputError !== null) {
+      return inputError;
     }
 
     const { error: astError, autoReturnOffset } =

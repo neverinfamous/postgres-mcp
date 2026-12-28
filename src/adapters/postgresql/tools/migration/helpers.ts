@@ -14,6 +14,7 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import {
+  asNullableIsoString,
   asNullableString,
   asNumber,
   asString,
@@ -159,10 +160,7 @@ export function formatRecord(
   nonce: string = createResponseFenceNonce(),
 ): FormattedRecord {
   const appliedAt = row["applied_at"];
-  const appliedAtStr =
-    appliedAt instanceof Date
-      ? appliedAt.toISOString()
-      : (asNullableString(appliedAt) ?? "");
+  const appliedAtStr = asNullableIsoString(appliedAt) ?? "";
   const description = asNullableString(row["description"]);
   const appliedBy = asNullableString(row["applied_by"]);
   const sourceSystem = asNullableString(row["source_system"]);

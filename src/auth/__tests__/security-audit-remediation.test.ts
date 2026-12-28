@@ -32,6 +32,11 @@ import { ConnectionStatsSchema } from "../../adapters/postgresql/schemas/monitor
 import { createKcacheQueryStatsTool, createKcacheTopIoTool } from "../../adapters/postgresql/tools/kcache/query.js";
 import { createKcacheDatabaseStatsTool } from "../../adapters/postgresql/tools/kcache/admin.js";
 import { CodeModeSecurityManager } from "../../codemode/security.js";
+import { CodeModeSandbox } from "../../codemode/sandbox.js";
+import { MaskDataSchema, PasswordValidateSchema } from "../../adapters/postgresql/schemas/security.js";
+import { createCronAlterJobTool } from "../../adapters/postgresql/tools/cron/management.js";
+import { createSecurityUserPrivilegesTool } from "../../adapters/postgresql/tools/security/user-privileges.js";
+import { createMigrationRollbackTool } from "../../adapters/postgresql/tools/migration/migration-query.js";
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import { ErrorCategory, PostgresMcpError, ValidationError } from "../../types/index.js";
 
@@ -913,5 +918,78 @@ describe("Security Audit Remediation — PG 17-19 OID/Visibility/Stat Probes & S
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => /maximum length/i.test(e))).toBe(true);
     manager.dispose();
+  });
+
+  it("Hardening: CodeModeSandbox.execute rejects oversized code before AST validation", async () => {
+    const sandbox = CodeModeSandbox.create({}, true);
+    try {
+      const result = await sandbox.execute("x".repeat(50 * 1024 + 1), {});
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/maximum length/i);
+    } finally {
+      sandbox.dispose();
+    }
+  });
+
+  it("Low/Hardening: sanitizes reflected error inputs, handles invalid Date, and bounds security schemas", async () => {
+    const fakeEmptyAdapter = {
+      executeQuery: async (sql: string) =>
+        sql.includes("pg_tables")
+          ? { rows: [{ table_exists: false }] }
+          : { rows: [] },
+    } as unknown as PostgresAdapter;
+
+    const cronRes = (await createCronAlterJobTool(fakeEmptyAdapter).handler(
+      { jobName: "bad\x1b[31mjob\nname" },
+      { timestamp: new Date(), requestId: "req-cron" },
+    )) as { success: boolean; code?: string; error?: string };
+    expect(cronRes.success).toBe(false);
+    expect(cronRes.code).toBe("JOB_NOT_FOUND");
+    expect(cronRes.error).toMatch(/Job 'bad.*job.*name' not found/);
+    expect(cronRes.error).not.toContain("\x1b");
+    expect(cronRes.error).not.toContain("\n");
+
+    const privRes = (await createSecurityUserPrivilegesTool(fakeEmptyAdapter).handler(
+      { user: "bad\x1b[31muser\r\n" },
+      { timestamp: new Date(), requestId: "req-priv" },
+    )) as { success: boolean; code?: string; error?: string };
+    expect(privRes.success).toBe(false);
+    expect(privRes.code).toBe("OBJECT_NOT_FOUND");
+    expect(privRes.error).toMatch(/Role 'bad.*user.*' does not exist/);
+    expect(privRes.error).not.toContain("\x1b");
+    expect(privRes.error).not.toContain("\r");
+
+    const fakeMigAdapter = {
+      executeQuery: async (sql: string) =>
+        sql.includes("pg_tables")
+          ? { rows: [{ table_exists: true }] }
+          : { rows: [] },
+    } as unknown as PostgresAdapter;
+    const migRes = (await createMigrationRollbackTool(fakeMigAdapter).handler(
+      { version: "1.0.0\x1b[31m\n", schema: "public" },
+      { timestamp: new Date(), requestId: "req-mig" },
+    )) as { success: boolean; code?: string; error?: string };
+    expect(migRes.success).toBe(false);
+    expect(migRes.code).toBe("NOT_FOUND");
+    expect(migRes.error).toMatch(/Migration not found:/);
+    expect(migRes.error).not.toContain("\x1b");
+    expect(migRes.error).not.toContain("\n");
+
+    const formatted = formatRecord({
+      id: 1,
+      version: "1.0.0",
+      applied_at: new Date("invalid"),
+      migration_hash: "abc",
+      status: "applied",
+    });
+    expect(formatted.appliedAt).toBe("");
+
+    expect(
+      MaskDataSchema.safeParse({ value: "a".repeat(10_001), type: "partial" })
+        .success,
+    ).toBe(false);
+    expect(
+      PasswordValidateSchema.safeParse({ password: "a".repeat(4_097) }).success,
+    ).toBe(false);
   });
 });

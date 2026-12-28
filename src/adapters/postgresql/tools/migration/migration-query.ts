@@ -152,7 +152,7 @@ async function findMigrationForRollback(
       found: false,
       response: {
         success: false,
-        error: `Migration not found: ${identifier}`,
+        error: `Migration not found: ${sanitizeLogText(identifier)}`,
         code: "NOT_FOUND",
         category: "validation",
         recoverable: true,
@@ -202,7 +202,7 @@ async function handleMigrationRollback(
   if (tableCheck.rows?.[0]?.["table_exists"] !== true) {
     return {
       success: false,
-      error: `Migration tracking table "${targetSchema}.${TRACKING_TABLE}" does not exist.`,
+      error: `Migration tracking table "${sanitizeLogText(targetSchema)}.${TRACKING_TABLE}" does not exist.`,
       code: "NOT_FOUND",
       category: "query",
       recoverable: false,

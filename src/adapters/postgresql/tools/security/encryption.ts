@@ -187,7 +187,7 @@ async function handleEncryptionStatus(
             throw err;
           }
           logger.warn("pg_security_encryption_status lacks privilege to probe pgcrypto extension", {
-            error: err instanceof Error ? err.message : String(err),
+            error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
           });
           return null;
         }),

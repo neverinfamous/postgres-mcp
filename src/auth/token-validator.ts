@@ -195,14 +195,17 @@ export class TokenValidator {
     if (error instanceof jose.errors.JWTClaimValidationFailed) {
       return {
         valid: false,
-        error: `Claim validation failed: ${error.message}`,
+        error: `Claim validation failed: ${sanitizeLogText(error.message).slice(0, 256)}`,
         errorCode: "INVALID_CLAIMS",
       };
     }
 
     return {
       valid: false,
-      error: error instanceof Error ? error.message : "Token validation failed",
+      error:
+        error instanceof Error
+          ? sanitizeLogText(error.message).slice(0, 256)
+          : "Token validation failed",
       errorCode: "INVALID_TOKEN",
     };
   }

@@ -129,7 +129,7 @@ export function validateHostHeader(
     }
   }
 
-  return writeForbiddenHost(res, `Invalid Host: ${hostname}`);
+  return writeForbiddenHost(res, "Invalid Host header");
 }
 
 export interface RateLimitEntry {
