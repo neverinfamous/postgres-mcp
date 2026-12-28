@@ -70,6 +70,7 @@ export async function diagnoseSlowQueries(
   const result = await adapter.executeQuery(`
     SELECT pid, usename, datname, state,
            now() - query_start AS duration,
+           -- [INVARIANT]: 456 = 200 preview chars + 256 redaction lookahead before fenceSqlField(..., nonce, 200).
            LEFT(query, 456) AS query_preview,
            wait_event_type, wait_event
     FROM pg_stat_activity
@@ -118,6 +119,7 @@ export async function diagnoseBlockingLocks(
     SELECT
       blocked.pid AS blocked_pid,
       blocked.usename AS blocked_user,
+      -- [INVARIANT]: 456 = 200 preview chars + 256 redaction lookahead before fenceSqlField(..., nonce, 200).
       LEFT(blocked.query, 456) AS blocked_query,
       blocking.pid AS blocking_pid,
       blocking.usename AS blocking_user,

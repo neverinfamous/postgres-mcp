@@ -17,7 +17,8 @@ import {
   formatHandlerErrorResponse,
   formatPostgresError,
 } from "../core/error-helpers.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -79,14 +80,17 @@ async function executeRollbackTransaction(
     );
     await adapter.commitTransaction(transactionId);
   } catch (err: unknown) {
+    let rolledBack = false;
     try {
       await adapter.rollbackTransaction(transactionId);
-    } catch {
-      // Best-effort rollback — transaction may already be committed or broken
+      rolledBack = true;
+    } catch (rollbackErr: unknown) {
+      logger.warn("Best-effort migration rollback failed", { module: "ADAPTER" as const, transactionId, error: sanitizeLogText(rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)) });
     }
     const formatted = formatPostgresError(err, { tool: "pg_migration_rollback" });
+    const fencedVer = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
     throw new ValidationError(
-      `Rollback failed for migration "${rowVersion}" (id: ${String(rowId)}): ${formatted}. Transaction was rolled back.`,
+      `Rollback failed for migration "${fencedVer}" (id: ${String(rowId)}): ${formatted}.${rolledBack ? " Transaction was rolled back." : " Rollback outcome could not be confirmed."}`,
     );
   }
 
@@ -429,7 +433,7 @@ async function handleMigrationStatus(
       schemaCheck.rows &&
       schemaCheck.rows[0]?.["schema_exists"] === false
     ) {
-      throw new Error(`schema "${targetSchema}" does not exist`);
+      throw new ValidationError(`schema "${targetSchema}" does not exist`);
     }
   }
 

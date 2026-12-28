@@ -227,6 +227,10 @@ interface TargetUpdateResult {
   failed: boolean;
 }
 
+/**
+ * [BOUNDARY]: Updates a badge target file using O_NOFOLLOW + lstat/fstat dev/ino symlink guards.
+ * [SIDE-EFFECT]: Writes in-place via ftruncateSync (EOL-preserving) and sets process.exitCode = 1 on failure.
+ */
 function updateBadgeTargetFileWithStatus(
   file: string,
   metrics: BadgeMetrics,

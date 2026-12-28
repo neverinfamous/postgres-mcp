@@ -298,7 +298,7 @@ function formatInsertValue(value: unknown): string {
     return `'${pgTimestamp}'`;
   }
   if (typeof value === "string") {
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)) {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value)) {
       const pgTimestamp = value
         .replace("T", " ")
         .replace("Z", "")

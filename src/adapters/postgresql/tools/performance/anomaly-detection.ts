@@ -117,6 +117,7 @@ async function handleDetectQueryAnomalies(
 
     const result = await adapter.executeQuery(`
       WITH base AS (
+        -- [INVARIANT]: 456 = 200 preview chars + 256 redaction lookahead before .slice(0, 200).
         SELECT LEFT(query, 456) AS query_preview, calls,
                mean_exec_time, stddev_exec_time, total_exec_time, rows
         FROM pg_stat_statements

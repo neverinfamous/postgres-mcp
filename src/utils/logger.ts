@@ -220,14 +220,10 @@ export class Logger {
   }
 
   /**
-   * Write a sanitized string to stderr in a way that breaks taint tracking.
+   * Write a pre-sanitized string to stderr.
    *
-   * Slicing creates a new string reference, breaking the
-   * data-flow path that static analysis tools (like CodeQL) use to track
-   * potentially sensitive data. The input MUST already be fully sanitized
-   * before calling this function.
-   *
-   * Security guarantees (enforced by callers):
+   * `.slice(0)` is a CodeQL taint-break convention (not a runtime copy or
+   * security sanitizer). Callers MUST sanitize input before calling:
    * - All sensitive data redacted by sanitizeContext()
    * - All control characters removed by sanitizeMessage()/sanitizeStack()
    *

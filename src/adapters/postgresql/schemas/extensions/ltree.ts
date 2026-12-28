@@ -17,7 +17,7 @@ import { normalizeOptionalParams } from "./shared.js";
  * Preprocess ltree table parameters:
  * - Alias: tableName/name -> table
  * - Alias: col -> column
- * - Parse schema.table format
+ * - [INVARIANT]: Split schema.table only when schema is unset and parts.length === 2 so conflicting/multi-dot inputs pass through for fail-closed validation.
  */
 function preprocessLtreeTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;

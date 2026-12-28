@@ -118,6 +118,7 @@ export function createIndexTuningPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      // [BOUNDARY]: Allowlist/regex-validate schema and focus (fallback "public"/"all") before SQL/Markdown interpolation.
       const rawSchema = args["schema"] ?? "public";
       const schema = /^[a-zA-Z_][a-zA-Z0-9_$]{0,62}$/.test(rawSchema)
         ? rawSchema

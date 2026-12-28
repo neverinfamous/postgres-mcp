@@ -114,6 +114,7 @@ function validateComparedQueries(
     classifySqlForRead(query2);
     return "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)";
   }
+  // [INTENT]: Non-ANALYZE EXPLAIN uses classifySqlForWrite to plan DML without executing while rejecting stacked queries and COPY ... PROGRAM.
   classifySqlForWrite(query1);
   classifySqlForWrite(query2);
   return "EXPLAIN (FORMAT JSON)";

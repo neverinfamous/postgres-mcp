@@ -154,7 +154,7 @@ export async function callPartmanProcedure(
 }
 
 /**
- * Check if a table exists in information_schema to provide standard TABLE_NOT_FOUND errors
+ * Check if a table exists in information_schema.tables so callers can throw table-not-found ValidationError responses.
  */
 export async function checkTableExists(
   adapter: PostgresAdapter,

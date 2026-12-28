@@ -141,6 +141,7 @@ export function fenceMigrationField(
   return fenceUntrustedContent(sanitizeLogText(value), maxLen, nonce);
 }
 
+// [INVARIANT]: Slice with +512 lookahead before redactPgSqlLiterals, then sanitizeLogText/fenceUntrustedContent.
 export function fenceRollbackSql(sql: string, nonce: string): string {
   return fenceMigrationField(
     redactPgSqlLiterals(sql.slice(0, 16_384 + 512)),

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - pgvector Input Schema Primitives
  *
- * Shared numeric coercion, positive-integer regex, and finite vector array
+ * Shared numeric coercion and finite vector array
  * validators for pgvector input schemas.
  */
 
@@ -9,7 +9,6 @@ import { z } from "zod";
 
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-export const POSITIVE_INT_RE = /^[1-9]\d*$/;
 export const coerceNumber = coerceStrictNumber;
 
 /** Validates that a vector array (max 16,000 elements) contains only finite numbers (rejects Infinity, -Infinity, NaN). */

@@ -46,6 +46,7 @@ export const VectorSearchSchema = VectorSearchSchemaBase.extend({
   (data, ctx) => {
     let resolvedTable = data.table ?? data.tableName ?? "";
     let resolvedSchema = data.schema;
+    // [INVARIANT]: Keep conflicting explicit schema and embedded schema.table intact so downstream OAuth scope authorization sees both.
     if (resolvedTable.includes(".")) {
       const parts = resolvedTable.split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {

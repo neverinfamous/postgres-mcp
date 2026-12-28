@@ -116,6 +116,7 @@ export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
       _context: RequestContext,
     ): Promise<string> => {
       const snapshot = (args["snapshot"] ?? "").trim();
+      // [BOUNDARY]: Strip control chars, nonce-fence, and cap untrusted snapshot input at 256 chars.
       const safeSnapshot = snapshot
         ? fenceUntrustedContent(stripUnsafeControlChars(snapshot, false), 256)
         : "";

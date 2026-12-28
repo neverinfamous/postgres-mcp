@@ -245,8 +245,8 @@ async function handleCitextAnalyzeCandidates(
     totalCount,
     truncated: candidates.length < totalCount,
     limit: effectiveLimit,
-    ...(table !== undefined && { table }),
-    ...(schema !== undefined && { schema }),
+    ...(table !== undefined && { table: fenceMetadataIdentifier(table, nonce) }),
+    ...(schema !== undefined && { schema: fenceMetadataIdentifier(schema, nonce) }),
     summary: countConfidence(rowsWithTotal),
     recommendation:
       candidates.length > 0

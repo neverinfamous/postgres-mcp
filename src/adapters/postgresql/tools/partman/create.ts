@@ -19,6 +19,7 @@ import {
   getPgSqlState,
 } from "../core/error-helpers.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   PartmanCreateExtensionSchema,
   PartmanCreateExtensionSchemaBase,
@@ -236,8 +237,8 @@ async function handlePartmanCreateParent(
       `SELECT ${partmanSchema}.run_maintenance(p_parent_table := '${sanitizePartmanTableName(parentTable)}')`,
     );
     maintenanceRan = true;
-  } catch {
-    // Maintenance may fail for new partition sets without data - this is expected
+  } catch (err: unknown) {
+    logger.warn("Initial partman run_maintenance failed after create_parent", { module: "ADAPTER" as const, parentTable: sanitizeLogText(parentTable), error: sanitizeLogText(err instanceof Error ? err.message : String(err)) });
   }
 
   return {

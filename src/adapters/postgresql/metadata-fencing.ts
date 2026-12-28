@@ -49,6 +49,7 @@ export function fenceMetadataComment(comment: string, nonce?: string): string {
   );
 }
 
+// [INVARIANT]: Run redactPgSqlLiterals(bounded) before sanitizeLogText(...); MAX_METADATA_SCAN_CHARS (8192) keeps lookahead headroom above MAX_METADATA_TEXT_CHARS (1024).
 export function fenceMetadataSqlExpr(sql: string, nonce?: string): string {
   const bounded =
     sql.length > MAX_METADATA_SCAN_CHARS

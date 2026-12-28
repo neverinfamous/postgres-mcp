@@ -2,9 +2,10 @@
  * postgres-mcp - SSoT Parity Verifier
  *
  * [INTENT]: Native-Node TypeScript verifier (non-mutating unless `--output`
- * is passed) comparing live tool, alias, prompt, and resource registries against hand-maintained checklists in
+ * is passed) comparing live `TOOL_GROUPS` and alias registries against hand-maintained checklists in
  * `test-server/test-{tool-groups,tool-groups-codemode,advanced}/` and reference
  * docs (`test-server/README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
+ * Prompts and resources are only regex-inventoried from source files (verifying their paths exist).
  * Excludes suite `README.md` files from checklist token scanning (stale-count checked only);
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.

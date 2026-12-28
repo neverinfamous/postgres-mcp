@@ -191,14 +191,14 @@ export const AnalyzeWorkloadIndexesSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum characters for query preview (default: 200). Truncated queries end with '…'",
+      "Maximum characters for query preview (default: 200, max: 1024). Truncated queries end with '…'",
     ),
 });
 
 const AnalyzeWorkloadIndexesParseSchema = z.object({
   topQueries: z.number().int().min(1).max(1000).optional(),
   minCalls: z.number().int().min(1).max(1_000_000_000).optional(),
-  queryPreviewLength: z.number().int().min(1).max(100_000).optional(),
+  queryPreviewLength: z.number().int().min(1).max(1024).optional(),
 });
 
 export const AnalyzeWorkloadIndexesSchema = z.preprocess(

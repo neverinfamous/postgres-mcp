@@ -110,7 +110,7 @@ async function checkUnindexedFks(
       AND NOT EXISTS (
         SELECT 1 FROM pg_index ix
         WHERE ix.indrelid = t.oid
-          AND c.conkey <@ ix.indkey::smallint[]
+          AND c.conkey <@ (ix.indkey::smallint[])[0 : array_length(c.conkey, 1) - 1]
       )
       ${filter.schemaWhere} ${filter.tableWhere.replace("c.relname", "t.relname")}
     GROUP BY n.nspname, t.relname, c.conname

@@ -141,6 +141,7 @@ async function handleStatsCorrelation(
 
     const col1 = column1 ?? "";
     const col2 = column2 ?? "";
+    // [INVARIANT]: validateNumericColumn enforces validateIdentifier on schema/table/column before quoted SQL interpolation.
     await Promise.all([
       validateNumericColumn(adapter, table, col1, schemaName),
       validateNumericColumn(adapter, table, col2, schemaName),
@@ -312,6 +313,7 @@ async function handleStatsRegression(
 
     const xCol = xColumn ?? "";
     const yCol = yColumn ?? "";
+    // [INVARIANT]: validateNumericColumn enforces validateIdentifier on schema/table/column before quoted SQL interpolation.
     await Promise.all([
       validateNumericColumn(adapter, table, xCol, schemaName),
       validateNumericColumn(adapter, table, yCol, schemaName),

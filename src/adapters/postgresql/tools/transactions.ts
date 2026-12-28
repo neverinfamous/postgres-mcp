@@ -27,6 +27,7 @@ import {
   getPgSqlState,
 } from "./core/error-helpers.js";
 import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { logger } from "../../../utils/logger.js";
 import { redactPgSqlLiterals } from "../../../utils/pg-sql-redactor.js";
 import { ValidationError } from "../../../types/errors.js";
 import {
@@ -381,6 +382,20 @@ async function executeTransactionStatements(
   }
 }
 
+async function tryAutoRollback(adapter: PostgresAdapter, txId: string): Promise<boolean> {
+  try {
+    await adapter.rollbackTransaction(txId);
+    return true;
+  } catch (rollbackErr: unknown) {
+    logger.warn("Auto-rollback failed in pg_transaction_execute", {
+      module: "ADAPTER" as const,
+      transactionId: txId,
+      error: sanitizeLogText(rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)),
+    });
+    return false;
+  }
+}
+
 async function handleTransactionExecute(
   adapter: PostgresAdapter,
   params: unknown,
@@ -437,31 +452,30 @@ async function handleTransactionExecute(
   } catch (error: unknown) {
     // Only auto-rollback if we created a new transaction
     // If joining an existing transaction, let the caller control cleanup
-    if (!isJoiningExisting) {
-      try {
-        await adapter.rollbackTransaction(txId);
-      } catch {
-        // Best effort rollback — connection may already be broken
-      }
-    }
+    const autoRolledBack = isJoiningExisting
+      ? false
+      : await tryAutoRollback(adapter, txId);
 
     const errResponse = formatHandlerErrorResponse(error, {
       tool: "pg_transaction_execute",
     });
 
     const failedSql = statements[results.length]?.sql;
+    const rollbackSuffix = isJoiningExisting
+      ? ""
+      : autoRolledBack
+        ? " Transaction was automatically rolled back."
+        : " Automatic rollback failed or could not be confirmed.";
     return {
       ...errResponse,
-      error: `${errResponse.error}${!isJoiningExisting ? " Transaction was automatically rolled back." : ""}`,
+      error: `${errResponse.error}${rollbackSuffix}`,
       statementsExecuted: results.length,
       statementsTotal: statements.length,
       failedStatement:
         failedSql !== undefined
           ? sanitizeLogText(redactPgSqlLiterals(failedSql))
           : undefined,
-      ...(isJoiningExisting
-        ? { transactionId: txId }
-        : { autoRolledBack: true }),
+      ...(isJoiningExisting ? { transactionId: txId } : { autoRolledBack }),
     };
   }
 }

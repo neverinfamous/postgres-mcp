@@ -134,6 +134,7 @@ async function handleStatsDescriptive(
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
+    // [INVARIANT]: validateNumericColumn is the sole validateIdentifier guard for schema/table/column before quoted SQL interpolation in descriptive/percentiles.
     await validateNumericColumn(adapter, table, column, schema ?? "public");
 
     if (groupBy !== undefined) {

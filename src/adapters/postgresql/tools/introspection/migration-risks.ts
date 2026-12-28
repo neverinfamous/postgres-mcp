@@ -176,11 +176,11 @@ const DDL_RISK_RULES: DdlRiskRule[] = [
     category: "schema_change",
     riskLevel: "medium",
     description:
-      "Adding a column with a volatile DEFAULT may require rewriting all rows (PG < 11) or is metadata-only (PG >= 11)",
+      "Adding a column with a non-volatile DEFAULT is metadata-only on PG >= 11; a volatile DEFAULT rewrites all rows on all PG versions",
     mitigation:
-      "On PG >= 11, this is usually fast. On older versions, consider adding without default then updating",
+      "On PG >= 11, non-volatile defaults are fast. For volatile defaults (or PG < 11), add the column nullable, backfill, then set DEFAULT/NOT NULL",
     requiresDowntime: false,
-    lockImpact: "ACCESS EXCLUSIVE (metadata-only on PG >= 11)",
+    lockImpact: "ACCESS EXCLUSIVE (metadata-only only for non-volatile defaults on PG >= 11)",
   },
   {
     match: (w) =>

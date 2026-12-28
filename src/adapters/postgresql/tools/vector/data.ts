@@ -453,7 +453,8 @@ async function handleVectorAddColumn(
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (getPgSqlState(err) === "42701" || msg.includes("already exists")) {
+      const sqlState = getPgSqlState(err);
+      if (sqlState === "42701" || (sqlState === undefined && msg.includes("already exists"))) {
         return {
           success: false,
           error: `Column '${sanitizeLogText(parsed.column)}' already exists on table '${sanitizeLogText(parsed.table)}'`,

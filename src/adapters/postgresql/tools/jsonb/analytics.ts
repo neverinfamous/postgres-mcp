@@ -21,6 +21,7 @@ import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -107,6 +108,37 @@ function fenceExistingIndexes(
   }));
 }
 
+// [INVARIANT]: Match the target column lexically inside the index key list (after the first `(`)
+// so LIKE wildcards (`_`/`%`) and substring collisions (e.g. `data` vs `metadata`) never suppress recs.
+function hasExistingColumnIndex(rows: Record<string, unknown>[], column: string): boolean {
+  const colLower = column.toLowerCase();
+  const quotedCol = `"${column.replace(/"/g, '""')}"`;
+  return rows.some((row) => {
+    const def = asString(row["indexdef"]);
+    let tokens;
+    try {
+      tokens = tokenizePgSql(def);
+    } catch {
+      return false;
+    }
+    let depth = 0;
+    let inKeyList = false;
+    for (const tok of tokens) {
+      if (tok.kind === "lparen") {
+        depth++;
+        inKeyList = true;
+      } else if (tok.kind === "rparen" && inKeyList) {
+        depth--;
+        if (depth === 0) break;
+      } else if (inKeyList) {
+        if (tok.kind === "word" && tok.lower === colLower) return true;
+        if (tok.kind === "ident" && (tok.raw === column || tok.raw === quotedCol)) return true;
+      }
+    }
+    return false;
+  });
+}
+
 async function handleJsonbIndexSuggest(
   adapter: PostgresAdapter,
   params: unknown,
@@ -126,8 +158,8 @@ async function handleJsonbIndexSuggest(
       ),
       adapter.executeQuery(
         `SELECT indexname, indexdef FROM pg_indexes
-         WHERE schemaname = $3 AND tablename = $1 AND indexdef LIKE '%' || $2 || '%'`,
-        [parsed.table, parsed.column, schemaName],
+         WHERE schemaname = $2 AND tablename = $1`,
+        [parsed.table, schemaName],
       ),
     ]);
 
@@ -138,7 +170,7 @@ async function handleJsonbIndexSuggest(
       value_type: asString(row["value_type"]),
     }));
 
-    const hasExisting = (indexResult.rows?.length ?? 0) > 0;
+    const hasExisting = hasExistingColumnIndex(indexResult.rows ?? [], parsed.column ?? "");
     if (!hasExisting && keys.length > 0) {
       recommendations.push(
         `CREATE INDEX ON ${tableName} USING GIN (${columnName})`,

@@ -864,7 +864,12 @@ describe("jsonb analytics uncovered branches", () => {
     });
     // Second: existing indexes found
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ indexname: "idx_data", indexdef: "CREATE INDEX..." }],
+      rows: [
+        {
+          indexname: "idx_data",
+          indexdef: "CREATE INDEX idx_data ON public.users USING gin (data)",
+        },
+      ],
     });
 
     const result = (await tool.handler(

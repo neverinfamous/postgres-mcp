@@ -133,6 +133,8 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
         // Best-effort backup flush during init rollback
       });
     }
+    // [INVARIANT]: Chain close onto initPromise via fire-and-forget .then()/.finally()
+    // so rollback never tears down handles while background SQLite/logger init is still in flight.
     let auditCloseDone: Promise<void> = refs.systemDbInitPromise
       ? refs.systemDbInitPromise.catch(() => undefined).then(() => undefined)
       : Promise.resolve();
@@ -341,6 +343,7 @@ function rollbackPartialAuditInit(
   auditLogger: AuditLogger,
   sidecar: ReturnType<typeof startBackgroundSystemDb>,
 ): void {
+  // [INVARIANT]: Chain close onto initPromise (see rollbackPartialServerInit) to avoid mid-init teardown.
   const initSettled: Promise<void> = sidecar
     ? sidecar.initPromise.catch(() => undefined).then(() => undefined)
     : Promise.resolve();
