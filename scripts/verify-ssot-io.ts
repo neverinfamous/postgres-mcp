@@ -2,7 +2,9 @@
  * postgres-mcp - SSoT Verifier Markdown Formatter & Safe Report Writer
  *
  * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
- * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
+ * `GROUP_EXAMPLES` callable-method validation (`validateGroupExamples`),
+ * prompt/resource source scanning (`scanRegexMatchesInDir` / `scanResources`),
+ * checklist slicing (`sliceChecklistBody`), broadened stale-count scanning (`collectStaleCounts`),
  * `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS` (`collectWrapperMethodsByGroup`),
  * and symlink/TOCTOU-safe output helpers for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
@@ -12,14 +14,23 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 import { METHOD_ALIASES } from "../src/codemode/api/maps-aliases.ts";
+import { GROUP_EXAMPLES } from "../src/codemode/api/maps-examples.ts";
 import { TOP_LEVEL_ALIASES_PART_1 } from "../src/codemode/api/aliases-part1.ts";
 import { TOP_LEVEL_ALIASES_PART_2 } from "../src/codemode/api/aliases-part2.ts";
 import type { StaleCountHit, VerifySsotReport } from "./verify-ssot.ts";
 
 const TOP_LEVEL_ALIASES = [...TOP_LEVEL_ALIASES_PART_1, ...TOP_LEVEL_ALIASES_PART_2];
 const LINE_SPLIT_RE = /\r?\n/;
+const EXAMPLE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
+const RESOURCE_URI_RE = /uri:\s*"(postgres:\/\/[^"]+)"/g;
+const SERVER_RESOURCE_URI_RE = /"(postgres:\/\/[^"]+)"/g;
+const SERVER_RESOURCE_FILES: readonly string[] = [
+  "src/server/resources.ts",
+  "src/server/observability.ts",
+  "src/server/table-resource.ts",
+];
 const STALE_COUNT_RE =
-  /\b(?:(?:278|284|290|300|305|310|311|312|315|318)\s+(?:tools|specialized)|(?:25|26|27)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables)\b/gi;
+  /\b(?:(?:278|284|290|300|305|310|311|312|315|318)\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|22|23|24)\s+prompts|(?:20|22|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
 
 // [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
 export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
@@ -137,6 +148,114 @@ export function validateAliases(
   return { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup };
 }
 
+/**
+ * Validate `GROUP_EXAMPLES` so every non-codemode group has at least one example
+ * and every `pg.<group>.<method>()` call resolves to a canonical method, alias,
+ * or hand-wired/cross-group wrapper.
+ */
+export function validateGroupExamples(
+  canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  aliasNamesByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  overrides?: { groupExamples?: Readonly<Record<string, readonly string[]>> },
+): string[] {
+  const examplesMap = overrides?.groupExamples ?? GROUP_EXAMPLES;
+  const brokenExamples: string[] = [];
+
+  for (const group of canonicalByGroup.keys()) {
+    if (!Object.hasOwn(examplesMap, group) || (examplesMap[group]?.length ?? 0) === 0) {
+      brokenExamples.push(`missing group examples: ${group}`);
+    }
+  }
+
+  for (const [group, examples] of Object.entries(examplesMap)) {
+    if (!canonicalByGroup.has(group)) {
+      brokenExamples.push(`unknown example group: ${group}`);
+      continue;
+    }
+    for (const example of examples) {
+      EXAMPLE_CALL_RE.lastIndex = 0;
+      let matchCount = 0;
+      let match: RegExpExecArray | null;
+      while ((match = EXAMPLE_CALL_RE.exec(example)) !== null) {
+        matchCount++;
+        const callGroup = match[1];
+        const method = match[2];
+        if (callGroup === undefined || method === undefined) continue;
+        const canonical = canonicalByGroup.get(callGroup);
+        const okCall =
+          canonical !== undefined &&
+          (method === "help" ||
+            canonical.has(method) ||
+            aliasNamesByGroup.get(callGroup)?.has(method) === true ||
+            wrappersByGroup.get(callGroup)?.has(method) === true);
+        if (!okCall) {
+          brokenExamples.push(`example ${group}: unresolved pg.${callGroup}.${method}()`);
+        }
+      }
+      if (matchCount === 0) {
+        brokenExamples.push(`example ${group}: no pg.<group>.<method>() call found`);
+      }
+    }
+  }
+
+  return brokenExamples;
+}
+
+export function scanRegexMatchesInDir(
+  dirPath: string,
+  pattern: RegExp,
+  excludeNames: ReadonlySet<string>,
+  missingSourcePaths: string[],
+  relLabel: string,
+): string[] {
+  if (!fs.existsSync(dirPath)) {
+    missingSourcePaths.push(relLabel);
+    return [];
+  }
+  const found = new Set<string>();
+  for (const entry of fs.readdirSync(dirPath)) {
+    if (!entry.endsWith(".ts") || entry.includes(".test.") || excludeNames.has(entry)) {
+      continue;
+    }
+    const content = fs.readFileSync(path.join(dirPath, entry), "utf8");
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(content)) !== null) {
+      const captured = match[1];
+      if (captured !== undefined) found.add(captured);
+    }
+  }
+  return [...found].sort();
+}
+
+export function scanResources(rootDir: string, missingSourcePaths: string[]): string[] {
+  const uris = new Set<string>(
+    scanRegexMatchesInDir(
+      path.join(rootDir, "src/adapters/postgresql/resources"),
+      RESOURCE_URI_RE,
+      new Set(["index.ts"]),
+      missingSourcePaths,
+      "src/adapters/postgresql/resources",
+    ),
+  );
+  for (const relPath of SERVER_RESOURCE_FILES) {
+    const fullPath = path.join(rootDir, relPath);
+    if (!fs.existsSync(fullPath)) {
+      missingSourcePaths.push(relPath);
+      continue;
+    }
+    const content = fs.readFileSync(fullPath, "utf8");
+    SERVER_RESOURCE_URI_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = SERVER_RESOURCE_URI_RE.exec(content)) !== null) {
+      const captured = match[1];
+      if (captured !== undefined) uris.add(captured);
+    }
+  }
+  return [...uris].sort();
+}
+
 export function collectStaleCounts(
   files: readonly { name: string; text: string }[],
 ): StaleCountHit[] {
@@ -164,7 +283,8 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     `- **Prompts:** ${String(report.prompts)}`,
     `- **Resource URIs Scanned:** ${String(report.resources)}`,
     `- **Duplicate TOOL_GROUPS Tools:** ${String(report.duplicateTools.length)}`,
-    `- **Broken Aliases:** ${String(report.brokenAliases.length)}`, "",
+    `- **Broken Aliases:** ${String(report.brokenAliases.length)}`,
+    `- **Broken Examples:** ${String(report.brokenExamples.length)}`, "",
     "## Tool Groups",
     ...Object.entries(TOOL_GROUPS).map(([group, tools]) => `- **${group}** (${String(tools.length)}): ${tools.map((t) => `\`${t}\``).join(", ")}`), "",
     "## Prompts", ...report.promptNames.map((p) => `- \`${p}\``), "",
@@ -173,8 +293,13 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     ...(report.duplicateTools.length === 0 ? ["- None"] : report.duplicateTools.map((d) => `- ${d}`)), "",
     "## Broken Aliases",
     ...(report.brokenAliases.length === 0 ? ["- None"] : report.brokenAliases.map((b) => `- ${b}`)), "",
+    "## Broken Examples",
+    ...(report.brokenExamples.length === 0 ? ["- None"] : report.brokenExamples.map((e) => `- ${e}`)), "",
     "## Suite Parity",
   ];
+  if (report.suiteFileCountMismatch) {
+    lines.push("- **Suite File Count Mismatch:** true");
+  }
 
   for (const [suite, info] of Object.entries(report.suites)) {
     lines.push(`### \`${suite}\` (${String(info.fileCount)} files)`);

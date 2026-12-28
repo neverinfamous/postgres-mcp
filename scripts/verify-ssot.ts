@@ -2,16 +2,17 @@
  * postgres-mcp - SSoT Parity Verifier
  *
  * [INTENT]: Native-Node TypeScript verifier (non-mutating unless `--output`
- * is passed) comparing live `TOOL_GROUPS` and alias registries against hand-maintained checklists in
- * `test-server/test-{tool-groups,tool-groups-codemode,advanced}/` and reference
- * docs (`test-server/README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
+ * is passed) comparing live `TOOL_GROUPS`, alias registries, and `GROUP_EXAMPLES`
+ * against hand-maintained checklists in `test-server/test-{tool-groups,tool-groups-codemode,advanced}/`
+ * and reference docs (`test-server/README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
  * Prompts and resources are only regex-inventoried from source files (verifying their paths exist).
  * Excludes suite `README.md` files from checklist token scanning (stale-count checked only);
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
- * Resolves `pg.<group>.<canonical|alias>()` (plus intentional `PgApi` cross-group
- * delegation wrappers) in both `test-tool-groups-codemode/` and `test-advanced/`
- * so shorthand Code Mode calls never trigger false-positive missing-tool counts.
+ * Rejects `pg.<group>.<method>()` Code Mode syntax in `test-tool-groups/`, enforces equal
+ * non-zero file counts across all suite directories, and resolves `pg.<group>.<canonical|alias>()`
+ * (plus intentional `PgApi` cross-group delegation wrappers) in both `test-tool-groups-codemode/`
+ * and `test-advanced/` so shorthand Code Mode calls never trigger false-positive missing-tool counts.
  */
 
 import * as fs from "node:fs";
@@ -23,8 +24,11 @@ import {
   collectStaleCounts,
   collectWrapperMethodsByGroup,
   formatSsotMarkdown,
+  scanRegexMatchesInDir,
+  scanResources,
   sliceChecklistBody,
   validateAliases,
+  validateGroupExamples,
   writeReportSafely,
 } from "./verify-ssot-io.ts";
 
@@ -40,8 +44,6 @@ const SNAKE_CAMEL_RE = /_([a-z])/g;
 const PG_TOOL_TOKEN_RE = /\bpg_[a-z0-9_]+\b/g;
 const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
-const RESOURCE_URI_RE = /uri:\s*"(postgres:\/\/[^"]+)"/g;
-const SERVER_RESOURCE_URI_RE = /"(postgres:\/\/[^"]+)"/g;
 
 const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireChecklistBody: boolean }[] = [
   { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, requireChecklistBody: true },
@@ -54,12 +56,6 @@ const DOC_FILES: readonly { relPath: string; requireAllTools: boolean }[] = [
   { relPath: "test-server/Tool-Reference.md", requireAllTools: true },
   { relPath: "test-server/test-preflight.md", requireAllTools: false },
   { relPath: "test-server/code-map.md", requireAllTools: true },
-];
-
-const SERVER_RESOURCE_FILES: readonly string[] = [
-  "src/server/resources.ts",
-  "src/server/observability.ts",
-  "src/server/table-resource.ts",
 ];
 
 export type ParsedVerifyArgs =
@@ -96,6 +92,8 @@ export interface VerifySsotReport {
   resourceUris: string[];
   duplicateTools: string[];
   brokenAliases: string[];
+  brokenExamples: string[];
+  suiteFileCountMismatch: boolean;
   missingSourcePaths: string[];
   suites: Record<string, SuiteParityReport>;
   docs: Record<string, DocParityReport>;
@@ -172,60 +170,6 @@ function readMarkdownDir(dirPath: string): { name: string; text: string }[] {
   return files;
 }
 
-function scanRegexMatchesInDir(
-  dirPath: string,
-  pattern: RegExp,
-  excludeNames: ReadonlySet<string>,
-  missingSourcePaths: string[],
-  relLabel: string,
-): string[] {
-  if (!fs.existsSync(dirPath)) {
-    missingSourcePaths.push(relLabel);
-    return [];
-  }
-  const found = new Set<string>();
-  for (const entry of fs.readdirSync(dirPath)) {
-    if (!entry.endsWith(".ts") || entry.includes(".test.") || excludeNames.has(entry)) {
-      continue;
-    }
-    const content = fs.readFileSync(path.join(dirPath, entry), "utf8");
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(content)) !== null) {
-      const captured = match[1];
-      if (captured !== undefined) found.add(captured);
-    }
-  }
-  return [...found].sort();
-}
-
-function scanResources(rootDir: string, missingSourcePaths: string[]): string[] {
-  const uris = new Set<string>(
-    scanRegexMatchesInDir(
-      path.join(rootDir, "src/adapters/postgresql/resources"),
-      RESOURCE_URI_RE,
-      new Set(["index.ts"]),
-      missingSourcePaths,
-      "src/adapters/postgresql/resources",
-    ),
-  );
-  for (const relPath of SERVER_RESOURCE_FILES) {
-    const fullPath = path.join(rootDir, relPath);
-    if (!fs.existsSync(fullPath)) {
-      missingSourcePaths.push(relPath);
-      continue;
-    }
-    const content = fs.readFileSync(fullPath, "utf8");
-    SERVER_RESOURCE_URI_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = SERVER_RESOURCE_URI_RE.exec(content)) !== null) {
-      const captured = match[1];
-      if (captured !== undefined) uris.add(captured);
-    }
-  }
-  return [...uris].sort();
-}
-
 function hasCodeModeCall(
   tool: string,
   group: string,
@@ -290,6 +234,10 @@ function checkSuitesParity(
           wrappersByGroup.get(group)?.has(method) === true;
         if (!okCall) unresolvedCalls.push(`pg.${call}()`);
       }
+    } else if (foundCalls.size > 0) {
+      for (const call of foundCalls) {
+        unresolvedCalls.push(`pg.${call}()`);
+      }
     }
 
     suites[relDir] = {
@@ -331,9 +279,10 @@ function checkDocsParity(
 
 /**
  * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
- * duplicate tool (`duplicateTools`), broken alias, unresolved Code Mode call
- * (`unresolvedCalls`), missing source path, missing doc file (`missingFile: true`),
- * missing tool reference, or stale count across suites/docs.
+ * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
+ * suite file-count mismatch, unresolved Code Mode call (or Code Mode syntax leaked
+ * into `test-tool-groups/`), missing source path, missing doc file, missing tool
+ * reference, or stale count across suites/docs.
  */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const groupEntries = Object.entries(TOOL_GROUPS);
@@ -357,6 +306,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
 
   const { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup } = validateAliases(canonicalByGroup, groupNames);
   const wrappersByGroup = collectWrapperMethodsByGroup();
+  const brokenExamples = validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup);
   const suites = checkSuitesParity(
     rootDir,
     groupEntries,
@@ -377,6 +327,8 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   );
   const resourceUris = scanResources(rootDir, missingSourcePaths);
 
+  const suiteCounts = Object.values(suites).map((s) => s.fileCount);
+  const suiteFileCountMismatch = suiteCounts.some((c) => c === 0) || new Set(suiteCounts).size > 1;
   const hasSuiteDrift = Object.values(suites).some(
     (s) => s.missingTools.length > 0 || s.unresolvedCalls.length > 0 || s.staleCounts.length > 0,
   );
@@ -384,6 +336,8 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const ok =
     duplicateTools.length === 0 &&
     brokenAliases.length === 0 &&
+    brokenExamples.length === 0 &&
+    !suiteFileCountMismatch &&
     missingSourcePaths.length === 0 &&
     !hasSuiteDrift &&
     !hasDocDrift;
@@ -391,7 +345,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   return {
     ok, totalTools: allTools.size, groups: groupEntries.length, metaGroups: Object.keys(META_GROUPS).length,
     prompts: promptNames.length, resources: resourceUris.length, promptNames, resourceUris,
-    duplicateTools, brokenAliases, missingSourcePaths, suites, docs,
+    duplicateTools, brokenAliases, brokenExamples, suiteFileCountMismatch, missingSourcePaths, suites, docs,
   };
 }
 
@@ -430,6 +384,15 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     }
     if (report.brokenAliases.length > 0) {
       console.error(`  Broken aliases: ${report.brokenAliases.join(", ")}`);
+    }
+    if (report.brokenExamples.length > 0) {
+      console.error(`  Broken examples: ${report.brokenExamples.join(", ")}`);
+    }
+    if (report.suiteFileCountMismatch) {
+      const counts = Object.entries(report.suites)
+        .map(([suite, info]) => `${suite}=${String(info.fileCount)}`)
+        .join(", ");
+      console.error(`  Suite file count mismatch: ${counts}`);
     }
     if (report.missingSourcePaths.length > 0) {
       console.error(`  Missing source paths: ${report.missingSourcePaths.join(", ")}`);

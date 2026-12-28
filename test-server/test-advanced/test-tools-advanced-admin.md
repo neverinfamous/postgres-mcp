@@ -276,7 +276,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, `TABLE_NOT_FOUND`, etc
 19. `pg_reindex` → `{target: "index", name: "nonexistent_idx_xyz"}`. Must return structured `{success: false}`.
 20. `pg_set_config` → Test setting an unrecognized Postgres configuration parameter `{name: "fake_mem_limit_xyz", value: "1MB"}`. Verify structured error response.
 21. `pg_cluster` → Try to cluster a table using a non-existent index name.
-22. `pg_cluster` → Try to cluster `test_products` (which has no indexes). Expect structured error explaining an index is required for clustering.
+22. `pg_cluster` → Try to cluster `test_products` (which has no previously clustered index). Expect structured error explaining an index is required for clustering.
 
 ### Category 5: Cross-Schema Operations
 

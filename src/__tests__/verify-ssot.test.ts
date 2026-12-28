@@ -9,7 +9,12 @@ import {
   toolNameToMethodName,
   verifySsot,
 } from "../../scripts/verify-ssot.ts";
-import { sliceChecklistBody, validateAliases } from "../../scripts/verify-ssot-io.ts";
+import {
+  collectWrapperMethodsByGroup,
+  sliceChecklistBody,
+  validateAliases,
+  validateGroupExamples,
+} from "../../scripts/verify-ssot-io.ts";
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 
 describe("scripts/verify-ssot.ts", () => {
@@ -61,6 +66,8 @@ describe("scripts/verify-ssot.ts", () => {
       expect(report.groups).toBe(29);
       expect(report.duplicateTools).toEqual([]);
       expect(report.brokenAliases).toEqual([]);
+      expect(report.brokenExamples).toEqual([]);
+      expect(report.suiteFileCountMismatch).toBe(false);
 
       for (const suite of [
         "test-server/test-tool-groups",
@@ -119,6 +126,31 @@ describe("scripts/verify-ssot.ts", () => {
         "text.soundex collides with hand-wired method",
         "top-level dupAlias is duplicated",
       ]);
+
+      const { aliasNamesByGroup } = validateAliases(
+        canonicalByGroup,
+        new Set(Object.keys(TOOL_GROUPS)),
+      );
+      const wrappersByGroup = collectWrapperMethodsByGroup();
+      expect(
+        validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup),
+      ).toEqual([]);
+      const badExamples = validateGroupExamples(
+        canonicalByGroup,
+        aliasNamesByGroup,
+        wrappersByGroup,
+        {
+          groupExamples: {
+            core: ["pg.core.nonexistentExample()"],
+            bogus_group: ["pg.bogus_group.foo()"],
+          },
+        },
+      );
+      expect(badExamples).toContain("missing group examples: admin");
+      expect(badExamples).toContain("unknown example group: bogus_group");
+      expect(badExamples).toContain(
+        "example core: unresolved pg.core.nonexistentExample()",
+      );
 
       const tmpRoot = path.join(
         os.tmpdir(),
@@ -322,6 +354,67 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.missingSourcePaths).toContain("src/adapters/postgresql/resources");
         const md = formatSsotMarkdown(report);
         expect(md).toContain("`test-server/code-map.md`: missingFile=true");
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects Code Mode syntax in direct suite, suite file-count mismatch, and broadened stale counts", () => {
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-parity-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(
+          tmpRoot,
+          "test-server/test-tool-groups-codemode",
+        );
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+
+        fs.writeFileSync(
+          path.join(tgDir, "all.md"),
+          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.readQuery()\n28 underlying tool groups\n28 tool groups\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tgDir, "extra.md"),
+          "**Checklist:**\n",
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "all.md"),
+          `**Checklist:**\n${allNonCodemode.join("\n")}\n33 checklists\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "all.md"),
+          allNonCodemode.join("\n"),
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suiteFileCountMismatch).toBe(true);
+        expect(
+          report.suites["test-server/test-tool-groups"]?.unresolvedCalls,
+        ).toEqual(["pg.core.readQuery()"]);
+        expect(
+          report.suites["test-server/test-tool-groups"]?.staleCounts,
+        ).toEqual([{ file: "all.md", line: 323, match: "28 tool groups" }]);
+        expect(
+          report.suites["test-server/test-tool-groups-codemode"]?.staleCounts,
+        ).toEqual([{ file: "all.md", line: 321, match: "33 checklists" }]);
+        expect(formatSsotMarkdown(report)).toContain(
+          "- **Suite File Count Mismatch:** true",
+        );
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
