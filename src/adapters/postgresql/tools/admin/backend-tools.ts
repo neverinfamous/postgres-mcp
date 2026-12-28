@@ -55,7 +55,6 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 3, "Starting REINDEX...");
 
-        // Auto-default to current database when target is 'database' and name is not provided
         if (parsed.target === "database" && effectiveName === undefined) {
           const dbResult = await adapter.executeQuery(
             "SELECT current_database()",

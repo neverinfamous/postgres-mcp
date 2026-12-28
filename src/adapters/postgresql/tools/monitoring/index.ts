@@ -2,7 +2,7 @@
  * PostgreSQL Monitoring Tools
  *
  * Database health, sizes, connections, settings, and capacity planning.
- * 9 tools total (replication tools moved to `replication` group).
+ * 9 tools total.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

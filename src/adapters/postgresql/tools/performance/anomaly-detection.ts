@@ -3,8 +3,8 @@
  *
  * Lightweight anomaly detectors that compare current state against
  * historical baselines using PostgreSQL system views. `pg_detect_query_anomalies`
- * returns `riskLevel`; `pg_detect_bloat_risk` returns `riskScore`, `riskLevel`,
- * and actionable recommendations.
+ * returns `riskLevel`; `pg_detect_bloat_risk` returns per-table `riskScore`, `riskLevel`,
+ * and actionable recommendations inside `tables[]`.
  *
  * Tools:
  *   - pg_detect_query_anomalies: z-score analysis via pg_stat_statements

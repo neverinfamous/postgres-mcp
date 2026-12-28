@@ -21,7 +21,11 @@ import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { assertNoCopyProgram } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { logger } from "../../../../utils/logger.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   CronCreateExtensionSchema,
   CronCreateExtensionSchemaBase,
@@ -253,7 +257,6 @@ export function createCronUnscheduleTool(
           sql = "SELECT cron.unschedule($1::bigint) as removed";
           queryParams = [jobInfo.jobid];
         } else if (parsed.jobId !== undefined) {
-          // Fallback to jobId if name lookup fails or isn't used
           sql = "SELECT cron.unschedule($1::bigint) as removed";
           queryParams = [parsed.jobId];
         } else {
@@ -266,7 +269,10 @@ export function createCronUnscheduleTool(
         const removed = asBoolean(result.rows?.[0]?.["removed"]);
 
         const resolvedJobId = jobInfo?.jobid ?? parsed.jobId ?? null;
-        const resolvedJobName = jobInfo?.jobname ?? parsed.jobName ?? null;
+        const resolvedJobName =
+          !useJobName && jobInfo?.jobname !== null && jobInfo?.jobname !== undefined
+            ? fenceMetadataIdentifier(jobInfo.jobname, createResponseFenceNonce())
+            : (jobInfo?.jobname ?? parsed.jobName ?? null);
 
         return {
           success: removed,

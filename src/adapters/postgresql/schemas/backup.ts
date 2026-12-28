@@ -86,7 +86,7 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
         ? MAX_EXPORT_LIMIT
         : input.limit;
 
-  // Track whether we used the default limit (handler will check actual row count)
+  // Record whether limit defaulted to DEFAULT_EXPORT_LIMIT
   let usedDefaultLimit = false;
 
   if (!hasQuery && input.table !== undefined) {

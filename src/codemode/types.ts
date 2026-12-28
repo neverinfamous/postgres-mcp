@@ -24,7 +24,7 @@ export interface PoolOptions {
   minInstances?: number;
   /** Maximum instances in pool (default: 10) */
   maxInstances?: number;
-  /** Idle timeout before disposing instance (default: 60000ms) */
+  /** Cleanup interval in ms for pruning unhealthy and excess (> minInstances) pool instances (default: 60000ms) */
   idleTimeoutMs?: number;
 }
 

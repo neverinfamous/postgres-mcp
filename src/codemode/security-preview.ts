@@ -2,7 +2,7 @@
  * postgres-mcp - Code Mode Preview Serialization & Secret Redaction Helpers
  *
  * [BOUNDARY]: Bounded result preview serialization and secret redaction for
- * plain and JSON-escaped key-value strings extracted from `security.ts`.
+ * plain and JSON-escaped key-value strings.
  */
 
 import {

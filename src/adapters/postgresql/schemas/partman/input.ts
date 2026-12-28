@@ -203,7 +203,7 @@ export const PartmanCreateParentSchema = z
 
 /**
  * Schema for running partition maintenance.
- * Uses partman.run_maintenance() or run_maintenance_proc().
+ * Uses <partman>.run_maintenance().
  */
 export const PartmanRunMaintenanceSchemaBase = z.object({
   parentTable: z
@@ -300,7 +300,7 @@ export const PartmanShowConfigSchema = z
 
 /**
  * Schema for checking data in default partition.
- * Uses partman.check_default() function.
+ * Inspects pg_inherits/pg_class and queries the default partition directly.
  */
 export const PartmanCheckDefaultSchemaBase = z.object({
   parentTable: z
@@ -325,7 +325,7 @@ export const PartmanCheckDefaultSchema = z
 
 /**
  * Schema for moving data from default to child partitions.
- * Uses partman.partition_data_* functions.
+ * Uses CALL <partman>.partition_data_proc(...).
  */
 export const PartmanPartitionDataSchemaBase = z.object({
   parentTable: z

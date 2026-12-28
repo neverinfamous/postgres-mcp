@@ -11,6 +11,7 @@ import {
   createMockRequestContext,
 } from "../../../../__tests__/mocks/index.js";
 import { getPartmanTools } from "../partman/index.js";
+import { PartmanAnalyzeHealthOutputSchema } from "../../schemas/partman/output.js";
 
 describe("getPartmanTools", () => {
   let adapter: PostgresAdapter;
@@ -3471,5 +3472,45 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
     expect(configSql).not.toContain("retention_keep_table");
     expect(configSql).not.toContain("template_table");
     expect(configSql).not.toMatch(/\bcontrol\b/);
+  });
+
+  it("validates partial overallHealth and analyzedPartitionSets from analyze_partition_health handler", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ table_schema: "partman" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          premake: 4,
+          automatic_maintenance: "on",
+          _total_count: 10,
+        },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: true,
+          partition_count: 4,
+          default_schema: null,
+          default_partition: null,
+          default_live_tuples: 0,
+        },
+      ],
+    });
+
+    const tool = tools.find(
+      (t) => t.name === "pg_partman_analyze_partition_health",
+    )!;
+    const result = await tool.handler({ limit: 1 }, mockContext);
+    const parsed = PartmanAnalyzeHealthOutputSchema.safeParse(result);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.truncated).toBe(true);
+    expect(parsed.data.totalCount).toBe(10);
+    expect(parsed.data.summary?.analyzedPartitionSets).toBe(1);
+    expect(parsed.data.summary?.overallHealth).toBe("partial");
   });
 });

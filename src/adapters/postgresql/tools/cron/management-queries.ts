@@ -83,6 +83,7 @@ function redactAndFenceSqlPreview(
   compact: boolean,
   nonce: string,
 ): string {
+  // [INVARIANT]: Queries select 8448 chars (+256 lookahead); redact literals before sanitizeLogText and 8192-char slice.
   const redacted = sanitizeLogText(redactPgSqlLiterals(raw)).slice(0, 8192);
   const preview = compact ? truncateText(redacted) : redacted;
   return fenceUntrustedContent(preview, 4096, nonce);

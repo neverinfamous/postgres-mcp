@@ -19,7 +19,7 @@ const ERROR_SUGGESTIONS: {
   pattern: RegExp;
   suggestion: string;
   category?: ErrorCategory | undefined;
-  /** Specific error code override (takes precedence over category default code) */
+  /** Specific error code override for generic REFINABLE_CODES on PostgresMcpError */
   code?: string | undefined;
 }[] = [
   // Validation errors

@@ -190,7 +190,7 @@ function buildForValuesClause(result: Record<string, unknown>): void {
 }
 
 /**
- * Preprocess partition aliases (`parentTable`/`table` -> `parent`, `partitionName` <-> `name`/`partition`, `partitionTable` -> `partition`), build `forValues` (`rangeFrom`/`rangeTo`/`from`/`to`, `listValues`/`values`, `hashModulus`/`hashRemainder`/`modulus`/`remainder`, `default` -> `isDefault`), and lowercase `subpartitionBy`.
+ * Preprocess partition aliases (`parentTable`/`table` -> `parent`, `partitionName` <-> `name`, `partitionName`/`partitionTable` -> `partition`), build `forValues` (`rangeFrom`/`rangeTo`/`from`/`to`, `listValues`/`values`, `hashModulus`/`hashRemainder`/`modulus`/`remainder`, `default` -> `isDefault`), and lowercase `subpartitionBy`.
  */
 export function preprocessPartitionParams(input: unknown): unknown {
   if (!isRecord(input)) {

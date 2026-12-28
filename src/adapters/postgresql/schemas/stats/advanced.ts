@@ -32,7 +32,7 @@ export const StatsOutliersSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Maximum rows to scan (default: 10000)"),
+    .describe("Maximum outliers to return, capped with maxOutliers (default: 10000, max: 10000)"),
   maxOutliers: z
     .unknown()
     .optional()

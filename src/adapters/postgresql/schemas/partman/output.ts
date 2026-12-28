@@ -223,16 +223,20 @@ export const PartmanAnalyzeHealthOutputSchema = z
     summary: z
       .object({
         totalPartitionSets: z.number().describe("Total sets analyzed"),
+        analyzedPartitionSets: z
+          .number()
+          .optional()
+          .describe("Partition sets analyzed in this page"),
         totalIssues: z.number().describe("Total issues found"),
         totalWarnings: z.number().describe("Total warnings"),
         overallHealth: z
-          .enum(["healthy", "warnings", "issues_found"])
+          .enum(["healthy", "warnings", "issues_found", "partial"])
           .describe("Overall health status"),
       })
       .optional()
       .describe("Health summary"),
     overallHealth: z
-      .enum(["healthy", "warnings", "issues_found"])
+      .enum(["healthy", "warnings", "issues_found", "partial"])
       .optional()
       .describe("Overall health status"),
     message: z.string().optional().describe("Status message"),
