@@ -42,7 +42,7 @@
 | `test_categories`   | 6    | name, **path**                                                  | LTREE + GIST index                                   | Ltree (8 tools)           |
 | `test_secure_data`  | 0    | sensitive_data                                                  | BYTEA                                                | pgcrypto (9 tools)        |
 | `test_events`       | 100  | event_type, event_date, payload (JSONB)                         | **PARTITION BY RANGE** (4 quarterly)                 | Partitioning, Partman     |
-| `test_logs`         | 0    | log_level, message, created_at                                  | **PARTITION BY RANGE** (no partitions — for partman) | Partman                   |
+| `test_logs`         | 0 (50 w/ resources) | log_level, message, created_at                                  | **PARTITION BY RANGE** (no partitions — for partman) | Partman                   |
 | `test_departments`  | 3    | name, budget                                                    | —                                                    | Introspection             |
 | `test_employees`    | 5    | department_id FK CASCADE, manager_id FK self-ref SET NULL       | —                                                    | Introspection             |
 | `test_projects`     | 2    | lead_id FK SET NULL, department_id FK RESTRICT                  | —                                                    | Introspection             |
