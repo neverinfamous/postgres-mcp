@@ -110,19 +110,23 @@ const CascadeSimulatorInnerSchema = z.object({
   operation: z.enum(["DELETE", "DROP", "TRUNCATE"]).optional(),
 });
 
-// [INVARIANT]: Skip schema.table splitting when schema is already set or parts.length !== 2
+// [INVARIANT]: Skip schema.table splitting when schema is already set or table has multiple dots
 // so conflicting or multi-dot names pass through untouched for downstream fail-closed validation.
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
   const normalized = typeof input === "string" ? { table: input } : input;
   if (isRecord(normalized)) {
+    const rawTable = normalized["table"];
     if (
-      typeof normalized["table"] === "string" &&
-      normalized["table"].includes(".") &&
+      typeof rawTable === "string" &&
       typeof normalized["schema"] === "undefined"
     ) {
-      const parts = normalized["table"].split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...normalized, schema: parts[0], table: parts[1] };
+      const dotIdx = rawTable.indexOf(".");
+      if (dotIdx > 0 && dotIdx < rawTable.length - 1 && !rawTable.includes(".", dotIdx + 1)) {
+        return {
+          ...normalized,
+          schema: rawTable.slice(0, dotIdx),
+          table: rawTable.slice(dotIdx + 1),
+        };
       }
     }
   }
@@ -229,17 +233,23 @@ const ConstraintAnalysisInnerSchema = z.object({
   excludeExtensionSchemas: z.boolean().optional(),
 });
 
+// [INVARIANT]: Skip schema.table splitting when schema is already set or table has multiple dots
+// so conflicting or multi-dot names pass through untouched for downstream fail-closed validation.
 export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
   const normalized = typeof input === "string" ? { table: input } : input;
   if (isRecord(normalized)) {
+    const rawTable = normalized["table"];
     if (
-      typeof normalized["table"] === "string" &&
-      normalized["table"].includes(".") &&
+      typeof rawTable === "string" &&
       typeof normalized["schema"] === "undefined"
     ) {
-      const parts = normalized["table"].split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...normalized, schema: parts[0], table: parts[1] };
+      const dotIdx = rawTable.indexOf(".");
+      if (dotIdx > 0 && dotIdx < rawTable.length - 1 && !rawTable.includes(".", dotIdx + 1)) {
+        return {
+          ...normalized,
+          schema: rawTable.slice(0, dotIdx),
+          table: rawTable.slice(dotIdx + 1),
+        };
       }
     }
   }

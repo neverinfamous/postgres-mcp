@@ -1,8 +1,8 @@
 /**
  * postgres-mcp — Streamable HTTP Session Lifecycle Manager
  *
- * Enforces:
- * - Global session cap (`MAX_STREAMABLE_SESSIONS = 1000`) and per-principal cap (`50`)
+ * Enforces timeouts and exposes cap predicates:
+ * - Global (`MAX_STREAMABLE_SESSIONS = 1000`) and per-principal (`50`) caps via `isFull()`/`isPrincipalFull()` (enforced by callers)
  * - 30-minute idle timeout (`SESSION_IDLE_TIMEOUT_MS`)
  * - 24-hour absolute session TTL (`SESSION_ABSOLUTE_TTL_MS`)
  * - 1-minute unref'd background sweep (`SESSION_SWEEP_INTERVAL_MS`)
@@ -81,7 +81,7 @@ export class StreamableSessionManager {
     ownerPrincipal: string | null,
   ): void {
     const existingMeta = this.metadata.get(sessionId);
-    if (existingMeta?.ownerPrincipal) {
+    if (existingMeta !== undefined && existingMeta.ownerPrincipal !== null) {
       this.decrementOwnerCount(existingMeta.ownerPrincipal);
     }
 
@@ -144,7 +144,7 @@ export class StreamableSessionManager {
     const meta = this.metadata.get(sessionId);
     this.transports.delete(sessionId);
     this.metadata.delete(sessionId);
-    if (meta?.ownerPrincipal) {
+    if (meta !== undefined && meta.ownerPrincipal !== null) {
       this.decrementOwnerCount(meta.ownerPrincipal);
     }
     return transport;

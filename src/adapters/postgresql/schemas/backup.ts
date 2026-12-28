@@ -186,7 +186,12 @@ export const PhysicalBackupSchema = z.object({
 });
 
 export const DumpTableSchemaBase = z.object({
-  table: z.string().optional().describe("Table or sequence name"),
+  table: z
+    .string()
+    .optional()
+    .describe(
+      "Table, sequence, view, or materialized view name (supports 'schema.table' format)",
+    ),
   schema: z.string().optional().describe("Schema name (default: public)"),
   includeData: z
     .boolean()
@@ -225,7 +230,9 @@ export const CopyImportSchemaBase = z.object({
   filePath: z
     .string()
     .optional()
-    .describe("Path to import file (default: /path/to/file.csv)"),
+    .describe(
+      "Path to import file (default: /path/to/file.<csv|txt|bin> based on format)",
+    ),
   format: z.string().optional().describe("Format (csv, text, binary)"),
   header: z.boolean().optional(),
   delimiter: z.string().optional(),
@@ -271,7 +278,7 @@ export const AuditListBackupsSchemaBase = z.object({
     .boolean()
     .optional()
     .describe(
-      "If true, omits schema, requestId, and sizeBytes fields to save tokens (default: true)",
+      "If true, retains only filename, timestamp, tool, target, type, and non-negative rowCount to save tokens (default: true)",
     ),
 });
 

@@ -282,6 +282,10 @@ export function applyCodeMapSections(
   return { ok: true, content: outputContent, changed };
 }
 
+/**
+ * [SIDE-EFFECT]: Atomically rewrites `test-server/code-map.md` in place unless `--check` is passed.
+ * [BOUNDARY]: Rejects symlinked or non-regular parent/target paths and reads boundedly via `readRegularFileBounded`.
+ */
 export async function updateCodeMap(
   options?: UpdateCodeMapOptions,
 ): Promise<number> {

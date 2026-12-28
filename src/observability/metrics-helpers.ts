@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — MetricsRegistry Pure Helpers
+ * postgres-mcp — MetricsRegistry Stateless Helpers
  *
  * Summary assembly, pool snapshot normalization, and ref-counted local request-ID
  * deduplication helpers for `MetricsRegistry`.
