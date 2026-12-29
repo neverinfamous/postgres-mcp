@@ -372,7 +372,14 @@ describe("CodeModeSecurityManager", () => {
         'let k; k = "constructor"; return (() => {})[k];',
         'let k = "con"; k += "structor"; return (() => {})[k];',
         'let k = "constructor"; if (false) { k = "safe"; } return (() => {})[k];',
+        'let k = "constructor"; if (false) k = "safe"; return ({})[k];',
         'let k = "constructor"; for (k of []) {} return (() => {})[k];',
+        'for (let k = "constructor"; k === "constructor"; k = "safe") { ({})[k]; }',
+        'let k = "constructor"; const x = 1; return x ? (k = "safe") : ({})[k];',
+        'let k = "constructor"; const x = 1; (x ? (k = "safe") : 0); return ({})[k];',
+        'let k = "constructor"; const x = 2; switch (x) { case 1: k = "safe"; break; case 2: ({})[k]; }',
+        'var k = "constructor"; if (false) var k = "safe"; return ({})[k];',
+        'var k = "constructor"; switch (2) { case 1: var k = "safe"; break; case 2: ({})[k]; }',
         'let k = "a"; if (true) { k = "constructor"; } const { [k]: c } = ({}); return c;',
         'let k = "a"; function g() { k = "constructor"; } g(); const { [k]: c } = ({}); return c;',
       ];
@@ -380,6 +387,15 @@ describe("CodeModeSecurityManager", () => {
         const result = validateAstOrError(code);
         expect(result, `Expected block for: ${code}`).not.toBeNull();
         expect(result?.success).toBe(false);
+      }
+
+      const safeControlFlow = [
+        'let total = 0; for (let i = 0; i < 3; i = i + 1) { total += i; } return total;',
+        'let k = "name"; if (false) k = "id"; return ({ name: 1, id: 2 })[k];',
+        'const x = 1; let k = "name"; switch (x) { case 1: k = "id"; break; default: break; } return ({ id: 1 })[k];',
+      ];
+      for (const code of safeControlFlow) {
+        expect(validateAstOrError(code), `Expected allow for: ${code}`).toBeNull();
       }
 
       // Exponential string doubling via += must stay bounded and never throw RangeError

@@ -224,6 +224,79 @@ function validateAstChildren(
   return null;
 }
 
+function validateInBranchScope(
+  node: unknown,
+  env: Map<string, string>,
+  parentType: string,
+  parentKey: string,
+  depth: number,
+  scopes: ScopeUndoContext,
+): string | null {
+  const branchUndo: ScopeUndoMap = new Map<string, string | undefined>();
+  const branchScopes: ScopeUndoContext = {
+    fnScopeUndo: scopes.fnScopeUndo,
+    blockScopeUndo: branchUndo,
+  };
+  try {
+    return validateAstNode(node, env, parentType, parentKey, false, depth + 1, branchScopes);
+  } finally {
+    restoreScopeUndo(env, branchUndo);
+  }
+}
+
+function validateBranchingChildren(
+  node: Record<string, unknown>,
+  nodeType: string,
+  env: Map<string, string>,
+  depth: number,
+  scopes: ScopeUndoContext,
+): string | null {
+  if (nodeType === "ForStatement") {
+    // [INVARIANT]: Traverse `init -> test -> body -> update` in runtime order so `update` cannot mask iteration-1 bindings in `body`.
+    const initErr = validateAstNode(node["init"], env, nodeType, "init", false, depth + 1, scopes);
+    if (initErr !== null) return initErr;
+    const testErr = validateAstNode(node["test"], env, nodeType, "test", false, depth + 1, scopes);
+    if (testErr !== null) return testErr;
+    const bodyErr = validateAstNode(node["body"], env, nodeType, "body", false, depth + 1, scopes);
+    if (bodyErr !== null) return bodyErr;
+    return validateAstNode(node["update"], env, nodeType, "update", false, depth + 1, scopes);
+  }
+  if (nodeType === "IfStatement" || nodeType === "ConditionalExpression") {
+    const testErr = validateAstNode(node["test"], env, nodeType, "test", false, depth + 1, scopes);
+    if (testErr !== null) return testErr;
+    const consErr = validateInBranchScope(node["consequent"], env, nodeType, "consequent", depth, scopes);
+    if (consErr !== null) return consErr;
+    if (node["alternate"] !== undefined && node["alternate"] !== null) {
+      return validateInBranchScope(node["alternate"], env, nodeType, "alternate", depth, scopes);
+    }
+    return null;
+  }
+  if (nodeType === "SwitchCase") {
+    if (node["test"] !== undefined && node["test"] !== null) {
+      const testErr = validateAstNode(node["test"], env, nodeType, "test", false, depth + 1, scopes);
+      if (testErr !== null) return testErr;
+    }
+    const consequent = node["consequent"];
+    if (!Array.isArray(consequent)) return null;
+    const branchUndo: ScopeUndoMap = new Map<string, string | undefined>();
+    const branchScopes: ScopeUndoContext = {
+      fnScopeUndo: scopes.fnScopeUndo,
+      blockScopeUndo: branchUndo,
+    };
+    try {
+      for (const stmt of consequent) {
+        if (!isRecord(stmt)) continue;
+        const err = validateAstNode(stmt, env, nodeType, "consequent", false, depth + 1, branchScopes);
+        if (err !== null) return err;
+      }
+      return null;
+    } finally {
+      restoreScopeUndo(env, branchUndo);
+    }
+  }
+  return validateAstChildren(node, nodeType, env, depth, scopes);
+}
+
 function validateOrderedChildren(
   node: Record<string, unknown>,
   nodeType: string,
@@ -258,7 +331,7 @@ function validateOrderedChildren(
       }
       const idErr = validateAstNode(decl["id"], env, "VariableDeclarator", "id", false, depth + 2, scopes);
       if (idErr !== null) return idErr;
-      recordVarDeclarator(decl, kind, env, scopes);
+      recordVarDeclarator(decl, kind, env, scopes, isForbiddenPropName);
     }
     return null;
   }
@@ -280,7 +353,7 @@ function validateOrderedChildren(
     }
     return validateAstNode(node["body"], env, nodeType, "body", false, depth + 1, scopes);
   }
-  return validateAstChildren(node, nodeType, env, depth, scopes);
+  return validateBranchingChildren(node, nodeType, env, depth, scopes);
 }
 
 function validateAstNode(

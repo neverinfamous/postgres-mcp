@@ -13,7 +13,10 @@ import { ValidationError } from "../../../../types/errors.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   IndexStatsSchema,
@@ -41,16 +44,19 @@ function parseStatsTarget(parsed: {
 } {
   let table = parsed.table;
   let schema = parsed.schema;
+  if (schema?.trim() === "") {
+    throw new ValidationError("Schema name must not be blank");
+  }
   if (table?.includes(".")) {
     const parts = table.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
       throw new ValidationError(
-        `Invalid table identifier '${table}': expected 'table' or 'schema.table'`,
+        `Invalid table identifier '${sanitizeLogText(table)}': expected 'table' or 'schema.table'`,
       );
     }
     if (schema !== undefined && schema.trim() !== "" && schema.trim() !== parts[0]) {
       throw new ValidationError(
-        `Conflicting schema '${schema}' and embedded schema '${parts[0]}' in '${table}'`,
+        `Conflicting schema '${sanitizeLogText(schema)}' and embedded schema '${sanitizeLogText(parts[0])}' in '${sanitizeLogText(table)}'`,
       );
     }
     schema = parts[0];

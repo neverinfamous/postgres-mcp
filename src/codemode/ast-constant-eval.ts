@@ -134,6 +134,7 @@ export function recordVarDeclarator(
   kind: string,
   env: Map<string, string>,
   scopes: ScopeUndoContext,
+  preservePrev?: (value: string) => boolean,
 ): void {
   if (
     (kind !== "const" && kind !== "let" && kind !== "var") ||
@@ -149,15 +150,34 @@ export function recordVarDeclarator(
   if (!isRecord(id)) return;
   if (id["type"] !== "Identifier" || typeof id["name"] !== "string") {
     invalidatePatternBindings(id, env, targetUndo, scopes.fnScopeUndo);
+    if (
+      kind === "var" &&
+      scopes.blockScopeUndo !== undefined &&
+      scopes.blockScopeUndo !== scopes.fnScopeUndo
+    ) {
+      invalidatePatternBindings(id, env, scopes.blockScopeUndo, undefined, preservePrev);
+    }
     return;
   }
   const name = id["name"];
+  const prev = env.get(name);
   if (targetUndo !== undefined && !targetUndo.has(name)) {
-    targetUndo.set(name, env.get(name));
+    targetUndo.set(name, prev);
   }
   // [INVARIANT]: Also snapshot into fnScopeUndo so inner block-shadowed let/const reassignments cannot poison outer bindings after function exit.
   if (scopes.fnScopeUndo !== undefined && !scopes.fnScopeUndo.has(name)) {
-    scopes.fnScopeUndo.set(name, env.get(name));
+    scopes.fnScopeUndo.set(name, prev);
+  }
+  // [INVARIANT]: Restore outer forbidden `var` bindings on conditional/block exit so `if (cond) var x = "safe"` cannot mask outer forbidden values.
+  if (
+    kind === "var" &&
+    scopes.blockScopeUndo !== undefined &&
+    scopes.blockScopeUndo !== scopes.fnScopeUndo &&
+    !scopes.blockScopeUndo.has(name) &&
+    prev !== undefined &&
+    (preservePrev === undefined || preservePrev(prev))
+  ) {
+    scopes.blockScopeUndo.set(name, prev);
   }
   const val = resolveStaticStringExpr(decl["init"], env);
   if (val !== null) env.set(name, val);

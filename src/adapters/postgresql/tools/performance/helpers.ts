@@ -83,6 +83,9 @@ export async function validatePerformanceTableExists(
   table?: string,
   schema?: string,
 ): Promise<void> {
+  if (schema?.trim() === "") {
+    throw new ValidationError("Schema name must not be blank");
+  }
   if (!table && !schema) return;
 
   const targetSchema = schema !== undefined && schema !== "" ? schema : "public";

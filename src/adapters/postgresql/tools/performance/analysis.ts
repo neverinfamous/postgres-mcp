@@ -7,6 +7,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
+import { ValidationError } from "../../../../types/errors.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -58,19 +59,19 @@ export function createSeqScanTablesTool(
         // [BOUNDARY]: Non-positive `limit` values cap at 100 rather than returning 0 or unbounded rows.
         const limit = rawLimit <= 0 ? 100 : Math.min(rawLimit, 100);
 
-        let whereClause = `seq_scan > ${String(minScans)}`;
-        const queryParams: string[] = [];
-        if (parsed.schema !== undefined) {
-          queryParams.push(parsed.schema);
-          whereClause += ` AND schemaname = $${String(queryParams.length)}`;
-        }
-
         if (parsed.schema !== undefined) {
           await validatePerformanceTableExists(
             adapter,
             undefined,
             parsed.schema,
           );
+        }
+
+        let whereClause = `seq_scan > ${String(minScans)}`;
+        const queryParams: string[] = [];
+        if (parsed.schema !== undefined) {
+          queryParams.push(parsed.schema);
+          whereClause += ` AND schemaname = $${String(queryParams.length)}`;
         }
 
         const sql = `SELECT schemaname, relname as table_name,
@@ -194,10 +195,11 @@ async function handleIndexRecommendations(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = IndexRecommendationsInputSchema.parse(params);
+    if (parsed.schema?.trim() === "") {
+      throw new ValidationError("Schema name must not be blank");
+    }
     const schemaName =
-      typeof parsed.schema === "string" && parsed.schema.trim() !== ""
-        ? parsed.schema
-        : "public";
+      typeof parsed.schema === "string" ? parsed.schema : "public";
     const queryParams = Array.isArray(parsed.params) ? parsed.params : [];
 
     if (typeof parsed.sql === "string" && parsed.sql.trim() !== "") {

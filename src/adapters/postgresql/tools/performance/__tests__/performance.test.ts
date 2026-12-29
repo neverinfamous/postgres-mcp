@@ -3926,4 +3926,28 @@ describe("performance/stats.ts — uncovered branches", () => {
     expect(result.success).toBe(false);
     expect(result.code).toBe("VALIDATION_ERROR");
   });
+
+  it("rejects blank schema strings fail-closed across seq_scan_tables and catalog-stats tools", async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["pg_seq_scan_tables", { schema: "" }],
+      ["pg_seq_scan_tables", { schema: "   " }],
+      ["pg_index_stats", { schema: "" }],
+      ["pg_table_stats", { schema: "   " }],
+      ["pg_vacuum_stats", { schema: "" }],
+      ["pg_index_recommendations", { schema: "" }],
+      ["pg_index_recommendations", { schema: "   " }],
+    ];
+    for (const [toolName, args] of cases) {
+      const tool = findTool(toolName);
+      const result = (await tool.handler(args, mockContext)) as {
+        success: boolean;
+        code?: string;
+      };
+      expect(result.success, `${toolName}(${JSON.stringify(args)})`).toBe(false);
+      expect(result.code, `${toolName}(${JSON.stringify(args)})`).toBe(
+        "VALIDATION_ERROR",
+      );
+    }
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
 });

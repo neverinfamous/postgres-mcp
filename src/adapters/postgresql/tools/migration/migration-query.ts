@@ -123,18 +123,8 @@ async function findMigrationForRollback(
     );
   }
 
-  let coercedId: number | undefined;
-  if (parsed.id !== undefined) {
-    if (isNaN(parsed.id)) {
-      throw new ValidationError(
-        `Invalid migration id: expected a number, got "${String(parsed.id)}"`,
-      );
-    }
-    coercedId = parsed.id;
-  }
-
-  const whereClause = coercedId !== undefined ? "id = $1" : "version = $1";
-  const whereValue = coercedId ?? parsed.version;
+  const whereClause = parsed.id !== undefined ? "id = $1" : "version = $1";
+  const whereValue = parsed.id ?? parsed.version;
   const findResult = await adapter.executeQuery(
     `SELECT * FROM ${qualifiedTable} WHERE ${whereClause} ORDER BY id DESC LIMIT 1`,
     [whereValue],
@@ -143,8 +133,8 @@ async function findMigrationForRollback(
   const findRows = findResult.rows ?? [];
   if (findRows.length === 0) {
     const identifier =
-      coercedId !== undefined
-        ? `id ${String(coercedId)}`
+      parsed.id !== undefined
+        ? `id ${String(parsed.id)}`
         : `version "${parsed.version ?? ""}"`;
     return {
       found: false,
