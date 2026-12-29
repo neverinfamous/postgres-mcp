@@ -135,4 +135,15 @@ describe("SEP-2640 Bundled Agent Skills", () => {
     }
     expect(files).toContain("skills/README.md");
   });
+
+  it("includes non-empty MIT attribution LICENSE for vendored skills/datadog", async () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const license = await readFile(
+      path.join(repoRoot, "skills", "datadog", "LICENSE"),
+      "utf8",
+    );
+    expect(license.trim().length).toBeGreaterThan(0);
+    expect(license).toContain("MIT License");
+    expect(license).toContain("Datadog");
+  });
 });

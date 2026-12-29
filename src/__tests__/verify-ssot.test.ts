@@ -16,6 +16,7 @@ import {
 } from "../../scripts/verify-ssot-io.ts";
 import {
   collectDirectToolInvocations,
+  collectRelaxedCodeModeProbeDrift,
   collectStaleCounts,
   collectStrictDirectProbeDrift,
   collectUnknownToolInvocations,
@@ -91,6 +92,7 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites[suite]?.unresolvedCalls).toEqual([]);
         expect(report.suites[suite]?.staleCounts).toEqual([]);
         expect(report.suites[suite]?.strictDirectProbes).toEqual([]);
+        expect(report.suites[suite]?.relaxedCodeModeProbes).toEqual([]);
       }
 
       const md = formatSsotMarkdown(report);
@@ -125,6 +127,36 @@ describe("scripts/verify-ssot.ts", () => {
           file: "test-tool-group-sample.md",
           line: 5,
           match: "pg_connection_pool_optimize({unknownKey:",
+        },
+      ]);
+    });
+
+    it("flags relaxed unknown-key Code Mode probes unless strict validation is expected", () => {
+      const hits = collectRelaxedCodeModeProbeDrift([
+        {
+          name: "README.md",
+          text: "pg.admin.reloadConf({invalidParam: true}) -> verify handler returns {success: true}",
+        },
+        {
+          name: "test-tool-group-codemode-sample.md",
+          text: [
+            "1. 🔴 `pg.backup.scheduleOptimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys)",
+            '2. 🔴 `pg.monitoring.systemHealth({unexpectedKey: true})` → `{success: false, code: "VALIDATION_ERROR"}`',
+            "3. 🔴 `pg.admin.reloadConf({invalidParam: true})` → verify relaxed base schema ignores unknown keys",
+            "4. 🔴 `pg.admin.resetStats({invalidParam: true})` → verify clean structured response",
+          ].join("\n"),
+        },
+      ]);
+      expect(hits).toEqual([
+        {
+          file: "test-tool-group-codemode-sample.md",
+          line: 1,
+          match: "pg.backup.scheduleOptimize({unknownKey:",
+        },
+        {
+          file: "test-tool-group-codemode-sample.md",
+          line: 3,
+          match: "pg.admin.reloadConf({invalidParam:",
         },
       ]);
     });

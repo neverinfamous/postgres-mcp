@@ -3,7 +3,8 @@
  *
  * [INTENT]: Native-Node TypeScript type-stripping compatible helper module containing
  * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
- * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), source wrapper
+ * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), relaxed
+ * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), source wrapper
  * verification (`verifyWrapperDefinitionsInSource`), unknown-tool scanning
  * (`collectUnknownDocTools`, `collectUnknownToolInvocations`), direct-call scanning
  * in Code Mode suites (`collectDirectToolInvocations`), and per-group checklist
@@ -37,6 +38,10 @@ const STRICT_EXPECTATION_RE =
   /\.strict\(\)|code:\s*"VALIDATION_ERROR"|structured\s+`?VALIDATION_ERROR`?/;
 const ALLOWS_STRIPPED_SUCCESS_RE =
   /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
+const CODEMODE_UNKNOWN_KEY_PROBE_RE =
+  /\bpg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
+const RELAXED_CODEMODE_EXPECTATION_RE =
+  /\{\s*success:\s*true\s*\}|ignores (?:extra|unknown) keys|relaxed\b[^.\n]{0,40}schema/i;
 const DOC_TOOL_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/gm;
 const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*(?:\{|\))/g;
 const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
@@ -284,6 +289,32 @@ export function collectStrictDirectProbeDrift(
       const probeMatch = DIRECT_UNKNOWN_KEY_PROBE_RE.exec(line);
       if (probeMatch === null) continue;
       if (STRICT_EXPECTATION_RE.test(line) && !ALLOWS_STRIPPED_SUCCESS_RE.test(line)) {
+        hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Line-level regex scan (does not inspect handler schemas for `.strict()`) that flags
+ * Code Mode checklist lines probing `{unexpected*: ...}`, `{unknown*: ...}`,
+ * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}` when the line
+ * expects `{success: true}`, `ignores extra/unknown keys`, or a `relaxed ... schema`
+ * without also asserting `.strict()` or `VALIDATION_ERROR`.
+ */
+export function collectRelaxedCodeModeProbeDrift(
+  files: readonly { name: string; text: string }[],
+): StaleCountHit[] {
+  const hits: StaleCountHit[] = [];
+  for (const file of files) {
+    if (file.name.toLowerCase() === "readme.md") continue;
+    const lines = file.text.split(LINE_SPLIT_RE);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx] ?? "";
+      const probeMatch = CODEMODE_UNKNOWN_KEY_PROBE_RE.exec(line);
+      if (probeMatch === null) continue;
+      if (RELAXED_CODEMODE_EXPECTATION_RE.test(line) && !STRICT_EXPECTATION_RE.test(line)) {
         hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
       }
     }

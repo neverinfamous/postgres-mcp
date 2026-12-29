@@ -255,4 +255,4 @@ monitoring group (9 tools +1 for code mode)
 11. `pg.monitoring.capacityPlanning({projectionDays: 90})` → verify `{success: true}` with growth projection metrics
 12. 🔴 `pg.monitoring.capacityPlanning({projectionDays: -1})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (strict `.int().min(0).max(36500)` bound)
 13. `pg.monitoring.systemHealth()` → verify `{success: true}` with database health summary
-14. 🔴 `pg.monitoring.systemHealth({unexpectedKey: true})` → verify handler returns `{success: true}` (`SystemHealthSchemaBase` is `z.object({})`; no raw MCP error)
+14. 🔴 `pg.monitoring.systemHealth({unexpectedKey: true})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Code Mode invokes handler `z.object({}).strict()` directly)
