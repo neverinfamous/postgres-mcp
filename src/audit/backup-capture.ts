@@ -143,7 +143,7 @@ export async function captureVolumeMetadata(
       } catch (error: unknown) {
         // Count fallback is best-effort; log redacted diagnostic to stderr.
         const msg = error instanceof Error ? error.message : String(error);
-        process.stderr.write(`[audit] backup count fallback failed for ${qualifiedTable}: ${sanitizeLogText(msg)}\n`);
+        process.stderr.write(`[audit] backup count fallback failed for ${sanitizeLogText(qualifiedTable)}: ${sanitizeLogText(msg)}\n`);
       }
     }
 

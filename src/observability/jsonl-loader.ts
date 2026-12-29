@@ -7,7 +7,7 @@
  * `-shm` shared-memory files across OS kernels.
  * [BOUNDARY]: Enforces `assertSafeIoPath()` when `allowedIoRoots` is provided,
  * `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, `lstatSync`/`fstatSync` `{ bigint: true }`
- * regular-file checks (and `dev`/`ino` equality whenever `preStat.ino !== 0n`), and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
+ * regular-file checks (and `dev`/`ino` equality whenever `postStat.ino !== 0n`), and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
  * files never stall scrapes or leak symlinks.
  */
 
