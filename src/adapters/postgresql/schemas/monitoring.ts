@@ -184,7 +184,7 @@ export const SystemHealthSchemaBase = z.object({});
 
 export const SystemHealthSchema = z.preprocess(
   defaultToEmpty,
-  SystemHealthSchemaBase,
+  SystemHealthSchemaBase.strict(),
 );
 
 export * from "./monitoring-output.js";

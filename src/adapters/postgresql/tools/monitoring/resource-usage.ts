@@ -2,7 +2,6 @@
  * PostgreSQL Monitoring — Resource Usage Analysis
  */
 
-import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -13,6 +12,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { asNumber } from "../../../../utils/type-guards.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
+  SystemHealthSchema,
   SystemHealthSchemaBase,
   SystemHealthOutputSchema,
 } from "../../schemas/index.js";
@@ -179,7 +179,7 @@ export function createSystemHealthTool(
     icons: getToolIcons("monitoring", readOnly("Resource Usage Analysis")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        z.object({}).strict().parse(params ?? {});
+        SystemHealthSchema.parse(params);
         const versionResult = await adapter.executeQuery(
           `SELECT current_setting('server_version_num')::int as version_num`,
         );

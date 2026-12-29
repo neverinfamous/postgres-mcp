@@ -37,10 +37,12 @@ import {
   scanResources,
   validateAliases,
   validateGroupExamples,
+  validateParamMaps,
   writeReportSafely,
 } from "./verify-ssot-io.ts";
 import {
   CROSS_GROUP_WRAPPERS,
+  type ExpectedSsotCounts,
   collectDirectToolInvocations,
   collectRelaxedCodeModeProbeDrift,
   collectStaleCounts,
@@ -123,20 +125,26 @@ export interface VerifySsotReport {
   docs: Record<string, DocParityReport>;
 }
 
-function readMarkdownDir(dirPath: string): { name: string; text: string }[] {
+function readMarkdownDir(dirPath: string): { name: string; text: string; lines: string[] }[] {
   let entries: string[];
   try {
     entries = fs.readdirSync(dirPath).sort();
   } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      (err.code === "ENOENT" || err.code === "ENOTDIR")
+    ) {
+      return [];
+    }
     throw err;
   }
-  const files: { name: string; text: string }[] = [];
+  const files: { name: string; text: string; lines: string[] }[] = [];
   for (const entry of entries) {
     if (!entry.endsWith(".md")) continue;
     const text = readRegularFileNoFollow(path.join(dirPath, entry));
-    if (text !== undefined) files.push({ name: entry, text });
+    if (text !== undefined) files.push({ name: entry, text, lines: text.split(/\r?\n/) });
   }
   return files;
 }
@@ -250,6 +258,7 @@ function checkSuitesParity(
   aliasNamesByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   topLevelBindingNames: ReadonlySet<string>,
+  expectedCounts: ExpectedSsotCounts,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
   for (const { relDir, allowCodeModeSyntax, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
@@ -284,7 +293,7 @@ function checkSuitesParity(
         foundCalls, foundTopLevelCalls, unknownToolCalls, directCallsInCodeMode,
         allowCodeModeSyntax, canonicalByGroup, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames,
       ),
-      staleCounts: collectStaleCounts(files),
+      staleCounts: collectStaleCounts(files, expectedCounts),
       strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
       relaxedCodeModeProbes: allowCodeModeSyntax ? collectRelaxedCodeModeProbeDrift(files) : [],
     };
@@ -295,6 +304,7 @@ function checkSuitesParity(
 function checkDocsParity(
   rootDir: string,
   allTools: ReadonlySet<string>,
+  expectedCounts: ExpectedSsotCounts,
 ): Record<string, DocParityReport> {
   const docs: Record<string, DocParityReport> = {};
   for (const { relPath, requireAllTools } of DOC_FILES) {
@@ -318,7 +328,7 @@ function checkDocsParity(
       missingFile: false,
       missingTools,
       unknownTools,
-      staleCounts: collectStaleCounts([{ name: relPath, text }]),
+      staleCounts: collectStaleCounts([{ name: relPath, text }], expectedCounts),
     };
   }
   return docs;
@@ -358,28 +368,14 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup, topLevelBindingNames } = validateAliases(canonicalByGroup, groupNames);
   brokenAliases.push(...verifyWrapperDefinitionsInSource(rootDir));
   const wrappersByGroup = collectWrapperMethodsByGroup();
+  brokenAliases.push(...validateParamMaps(canonicalByGroup, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames));
   const brokenExamples = validateGroupExamples(canonicalByGroup, aliasNamesByGroup, wrappersByGroup);
-  const suites = checkSuitesParity(
-    rootDir,
-    allTools,
-    groupEntries,
-    canonicalByGroup,
-    aliasesByGroupAndTarget,
-    aliasNamesByGroup,
-    wrappersByGroup,
-    topLevelBindingNames,
-  );
-  const docs = checkDocsParity(rootDir, allTools);
-
   const missingSourcePaths: string[] = [];
-  const promptNames = scanRegexMatchesInDir(
-    path.join(rootDir, "src/adapters/postgresql/prompts"),
-    PROMPT_NAME_RE,
-    new Set(),
-    missingSourcePaths,
-    "src/adapters/postgresql/prompts",
-  );
+  const promptNames = scanRegexMatchesInDir(path.join(rootDir, "src/adapters/postgresql/prompts"), PROMPT_NAME_RE, new Set(), missingSourcePaths, "src/adapters/postgresql/prompts");
   const resourceUris = scanResources(rootDir, missingSourcePaths);
+  const expectedCounts: ExpectedSsotCounts = { totalTools: allTools.size, groups: groupEntries.length, metaGroups: Object.keys(META_GROUPS).length, prompts: promptNames.length, resources: resourceUris.length };
+  const suites = checkSuitesParity(rootDir, allTools, groupEntries, canonicalByGroup, aliasesByGroupAndTarget, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames, expectedCounts);
+  const docs = checkDocsParity(rootDir, allTools, expectedCounts);
 
   const suiteCounts = Object.values(suites).map((s) => s.fileCount);
   const suiteFileCountMismatch = suiteCounts.some((c) => c === 0) || new Set(suiteCounts).size > 1;

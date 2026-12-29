@@ -14,8 +14,22 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
+import { META_GROUPS, TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot.ts";
+
+export interface ExpectedSsotCounts {
+  totalTools?: number;
+  groups?: number;
+  metaGroups?: number;
+  prompts?: number;
+  resources?: number;
+  baselineTables?: number;
+  checklists?: number;
+}
+
+const DEFAULT_TOTAL_TOOLS = Object.values(TOOL_GROUPS).reduce((sum, list) => sum + list.length, 0);
+const DEFAULT_TOTAL_GROUPS = Object.keys(TOOL_GROUPS).length;
+const DEFAULT_TOTAL_META_GROUPS = Object.keys(META_GROUPS).length;
 
 const PG_PREFIX_RE = /^pg_/;
 const HYPHEN_RE = /-/g;
@@ -24,8 +38,8 @@ const PG_TOOL_TOKEN_RE = /\bpg_[a-z0-9_]+\b/g;
 const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
-const STALE_COUNT_RE =
-  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:1[012]|1[4-9])\s+meta-?groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+const COUNT_MENTION_RE =
+  /\b(\d+)\s+(?:(tools|specialized)|(tool\s+groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
 const GROUP_COUNT_RE =
   /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
@@ -175,16 +189,35 @@ export function collectDirectToolInvocations(
   return [...direct].sort();
 }
 
+function isStaleCountMatch(
+  match: RegExpExecArray,
+  exp: Required<ExpectedSsotCounts>,
+): boolean {
+  const n = Number.parseInt(match[1] ?? "", 10);
+  if (!Number.isSafeInteger(n)) return false;
+  if (match[2] !== undefined) return n >= 270 && n <= 399 && n !== exp.totalTools && n !== exp.totalTools - 1;
+  if (match[3] !== undefined) return n >= 20 && n <= 40 && n !== exp.groups;
+  if (match[4] !== undefined) return n >= 10 && n <= 25 && n !== exp.metaGroups;
+  if (match[5] !== undefined) return n >= 20 && n <= 35 && n !== exp.prompts;
+  if (match[6] !== undefined) return n >= 20 && n <= 40 && n !== exp.resources;
+  if (match[7] !== undefined) return n >= 10 && n <= 30 && n !== exp.baselineTables;
+  if (match[8] !== undefined) return n >= 25 && n <= 45 && n !== exp.checklists;
+  return false;
+}
+
 function collectStaleCountsInLine(
   fileName: string,
   lineNumber: number,
   line: string,
   hits: StaleCountHit[],
+  exp: Required<ExpectedSsotCounts>,
 ): void {
-  STALE_COUNT_RE.lastIndex = 0;
+  COUNT_MENTION_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = STALE_COUNT_RE.exec(line)) !== null) {
-    hits.push({ file: fileName, line: lineNumber, match: match[0] });
+  while ((match = COUNT_MENTION_RE.exec(line)) !== null) {
+    if (isStaleCountMatch(match, exp)) {
+      hits.push({ file: fileName, line: lineNumber, match: match[0] });
+    }
   }
   const hdr = GROUP_COUNT_RE.exec(line);
   const groupName = hdr?.[1] ?? hdr?.[2];
@@ -240,13 +273,23 @@ function collectStaleCountsInLine(
 }
 
 export function collectStaleCounts(
-  files: readonly { name: string; text: string }[],
+  files: readonly { name: string; text: string; lines?: readonly string[] }[],
+  expected?: ExpectedSsotCounts,
 ): StaleCountHit[] {
+  const exp: Required<ExpectedSsotCounts> = {
+    totalTools: expected?.totalTools ?? DEFAULT_TOTAL_TOOLS,
+    groups: expected?.groups ?? DEFAULT_TOTAL_GROUPS,
+    metaGroups: expected?.metaGroups ?? DEFAULT_TOTAL_META_GROUPS,
+    prompts: expected?.prompts ?? 25,
+    resources: expected?.resources ?? 27,
+    baselineTables: expected?.baselineTables ?? 18,
+    checklists: expected?.checklists ?? 34,
+  };
   const hits: StaleCountHit[] = [];
   for (const file of files) {
-    const lines = file.text.split(LINE_SPLIT_RE);
+    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
     for (let idx = 0; idx < lines.length; idx++) {
-      collectStaleCountsInLine(file.name, idx + 1, lines[idx] ?? "", hits);
+      collectStaleCountsInLine(file.name, idx + 1, lines[idx] ?? "", hits, exp);
     }
   }
   return hits;
@@ -300,12 +343,12 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
  * and assert `.strict()` or `VALIDATION_ERROR` without allowing stripped-key success.
  */
 export function collectStrictDirectProbeDrift(
-  files: readonly { name: string; text: string }[],
+  files: readonly { name: string; text: string; lines?: readonly string[] }[],
 ): StaleCountHit[] {
   const hits: StaleCountHit[] = [];
   for (const file of files) {
     if (file.name.toLowerCase() === "readme.md") continue;
-    const lines = file.text.split(LINE_SPLIT_RE);
+    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
     for (let idx = 0; idx < lines.length; idx++) {
       const line = lines[idx] ?? "";
       const probeMatch = DIRECT_UNKNOWN_KEY_PROBE_RE.exec(line);
@@ -326,12 +369,12 @@ export function collectStrictDirectProbeDrift(
  * without also asserting `.strict()` or `VALIDATION_ERROR`.
  */
 export function collectRelaxedCodeModeProbeDrift(
-  files: readonly { name: string; text: string }[],
+  files: readonly { name: string; text: string; lines?: readonly string[] }[],
 ): StaleCountHit[] {
   const hits: StaleCountHit[] = [];
   for (const file of files) {
     if (file.name.toLowerCase() === "readme.md") continue;
-    const lines = file.text.split(LINE_SPLIT_RE);
+    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
     for (let idx = 0; idx < lines.length; idx++) {
       const line = lines[idx] ?? "";
       const probeMatch = CODEMODE_UNKNOWN_KEY_PROBE_RE.exec(line);

@@ -13,6 +13,7 @@ import {
   collectWrapperMethodsByGroup,
   validateAliases,
   validateGroupExamples,
+  validateParamMaps,
 } from "../../scripts/verify-ssot-io.ts";
 import {
   collectDirectToolInvocations,
@@ -852,6 +853,91 @@ describe("scripts/verify-ssot.ts", () => {
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe("validateParamMaps", () => {
+    it("accepts live maps and flags unknown qualified/unqualified keys", () => {
+      const canonicalByGroup = new Map<string, Set<string>>();
+      const groupNames = new Set(Object.keys(TOOL_GROUPS));
+      for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+        if (group === "codemode") continue;
+        canonicalByGroup.set(
+          group,
+          new Set(tools.map((t) => toolNameToMethodName(t, group))),
+        );
+      }
+      const { aliasNamesByGroup, topLevelBindingNames } = validateAliases(
+        canonicalByGroup,
+        groupNames,
+      );
+      const wrappersByGroup = collectWrapperMethodsByGroup();
+
+      expect(
+        validateParamMaps(
+          canonicalByGroup,
+          aliasNamesByGroup,
+          wrappersByGroup,
+          topLevelBindingNames,
+        ),
+      ).toEqual([]);
+
+      const issues = validateParamMaps(
+        canonicalByGroup,
+        aliasNamesByGroup,
+        wrappersByGroup,
+        topLevelBindingNames,
+        {
+          positionalParamMap: {
+            "core.nonexistent": "sql",
+            "admin.readQuery": "sql",
+            "core.": "sql",
+            bogusMethod: "x",
+          },
+          arrayWrapMap: { "bad.method": "values", "a.b.c": "values" },
+          objectWrapMap: { ".leading": { wrapKey: "data", skipKeys: [] } },
+        },
+      );
+      expect(issues).toEqual([
+        "POSITIONAL_PARAM_MAP: core.nonexistent (unknown method)",
+        "POSITIONAL_PARAM_MAP: admin.readQuery (unknown method)",
+        "POSITIONAL_PARAM_MAP: core. (unknown method)",
+        "POSITIONAL_PARAM_MAP: bogusMethod (unknown method)",
+        "ARRAY_WRAP_MAP: bad.method (unknown method)",
+        "ARRAY_WRAP_MAP: a.b.c (unknown method)",
+        "OBJECT_WRAP_MAP: .leading (unknown method)",
+      ]);
+    });
+  });
+
+  describe("dynamic collectStaleCounts", () => {
+    it("flags both under-counts and over-counts while accepting canonical counts", () => {
+      const hits = collectStaleCounts([
+        {
+          name: "sample.md",
+          text: [
+            "320 tools, 319 tools, 29 tool groups, 13 meta-groups, 25 prompts, 27 resources, 18 baseline test_* tables, 34 checklists",
+            "318 tools, 28 tool groups, 12 meta-groups, 24 prompts, 26 resources, 17 baseline test_* tables, 33 checklists",
+            "321 tools, 30 tool groups, 14 meta-groups, 26 prompts, 28 resources, 35 checklists, 19 baseline test_* tables",
+          ].join("\n"),
+        },
+      ]);
+      expect(hits.map((h) => `${String(h.line)}:${h.match}`)).toEqual([
+        "2:318 tools",
+        "2:28 tool groups",
+        "2:12 meta-groups",
+        "2:24 prompts",
+        "2:26 resources",
+        "2:17 baseline test_* tables",
+        "2:33 checklists",
+        "3:321 tools",
+        "3:30 tool groups",
+        "3:14 meta-groups",
+        "3:26 prompts",
+        "3:28 resources",
+        "3:35 checklists",
+        "3:19 baseline test_* tables",
+      ]);
     });
   });
 });

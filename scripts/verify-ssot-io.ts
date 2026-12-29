@@ -2,9 +2,10 @@
  * postgres-mcp - SSoT Verifier Markdown Formatter & Safe Report Writer
  *
  * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
- * `GROUP_EXAMPLES` callable-method validation (`validateGroupExamples`),
- * prompt/resource source scanning (`scanRegexMatchesInDir` / `scanResources`),
- * and symlink/TOCTOU-safe output helpers for `scripts/verify-ssot.ts`.
+ * param-map validation (`validateParamMaps`), `GROUP_EXAMPLES` callable-method validation
+ * (`validateGroupExamples`), prompt/resource source scanning (`scanRegexMatchesInDir` /
+ * `scanResources`), and symlink/TOCTOU-safe read/write helpers (`readRegularFileNoFollow`,
+ * `writeReportSafely`) for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
  */
 
@@ -13,6 +14,11 @@ import * as path from "node:path";
 import { TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 import { METHOD_ALIASES } from "../src/codemode/api/maps-aliases.ts";
 import { GROUP_EXAMPLES } from "../src/codemode/api/maps-examples.ts";
+import {
+  ARRAY_WRAP_MAP,
+  OBJECT_WRAP_MAP,
+  POSITIONAL_PARAM_MAP,
+} from "../src/codemode/api/maps-params.ts";
 import { TOP_LEVEL_ALIASES_PART_1 } from "../src/codemode/api/aliases-part1.ts";
 import { TOP_LEVEL_ALIASES_PART_2 } from "../src/codemode/api/aliases-part2.ts";
 import {
@@ -118,6 +124,60 @@ export function validateAliases(
   }
 
   return { brokenAliases, aliasesByGroupAndTarget, aliasNamesByGroup, topLevelBindingNames: seenTopLevelBindings };
+}
+
+/**
+ * Validate `POSITIONAL_PARAM_MAP`, `ARRAY_WRAP_MAP`, and `OBJECT_WRAP_MAP` keys
+ * resolve to a canonical method, `METHOD_ALIASES` entry, hand-wired/cross-group wrapper,
+ * or `TOP_LEVEL_ALIASES` binding. Qualified `group.method` keys must belong to `group`.
+ */
+export function validateParamMaps(
+  canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  aliasNamesByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  topLevelBindingNames: ReadonlySet<string>,
+  overrides?: {
+    positionalParamMap?: Readonly<Record<string, unknown>>;
+    arrayWrapMap?: Readonly<Record<string, unknown>>;
+    objectWrapMap?: Readonly<Record<string, unknown>>;
+  },
+): string[] {
+  const allCallableMethods = new Set<string>(topLevelBindingNames);
+  for (const map of [canonicalByGroup, aliasNamesByGroup, wrappersByGroup]) {
+    for (const methods of map.values()) {
+      for (const method of methods) allCallableMethods.add(method);
+    }
+  }
+  const issues: string[] = [];
+  const entries: readonly [string, Readonly<Record<string, unknown>>][] = [
+    ["POSITIONAL_PARAM_MAP", overrides?.positionalParamMap ?? POSITIONAL_PARAM_MAP],
+    ["ARRAY_WRAP_MAP", overrides?.arrayWrapMap ?? ARRAY_WRAP_MAP],
+    ["OBJECT_WRAP_MAP", overrides?.objectWrapMap ?? OBJECT_WRAP_MAP],
+  ];
+  for (const [mapName, map] of entries) {
+    for (const key of Object.keys(map)) {
+      const dot = key.indexOf(".");
+      if (dot === -1) {
+        if (!allCallableMethods.has(key)) {
+          issues.push(`${mapName}: ${key} (unknown method)`);
+        }
+        continue;
+      }
+      if (dot === 0 || dot === key.length - 1 || key.indexOf(".", dot + 1) !== -1) {
+        issues.push(`${mapName}: ${key} (unknown method)`);
+        continue;
+      }
+      const group = key.slice(0, dot);
+      const method = key.slice(dot + 1);
+      const valid =
+        canonicalByGroup.has(group) &&
+        (canonicalByGroup.get(group)?.has(method) === true ||
+          aliasNamesByGroup.get(group)?.has(method) === true ||
+          wrappersByGroup.get(group)?.has(method) === true);
+      if (!valid) issues.push(`${mapName}: ${key} (unknown method)`);
+    }
+  }
+  return issues;
 }
 
 /**
@@ -277,6 +337,12 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
 const isEnoent = (err: unknown): boolean =>
   typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
 
+const isMissingPathErr = (err: unknown): boolean =>
+  typeof err === "object" &&
+  err !== null &&
+  "code" in err &&
+  (err.code === "ENOENT" || err.code === "ENOTDIR");
+
 function assertNoSymlinkAncestors(dir: string): void {
   const parsed = path.parse(dir);
   let cur = parsed.root;
@@ -304,7 +370,7 @@ export function readRegularFileNoFollow(filePath: string): string | undefined {
   try {
     pre = fs.lstatSync(filePath, { bigint: true });
   } catch (err: unknown) {
-    if (isEnoent(err)) return undefined;
+    if (isMissingPathErr(err)) return undefined;
     throw err;
   }
   if (pre.isSymbolicLink() || !pre.isFile()) {
