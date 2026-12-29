@@ -263,7 +263,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 9. `pg_ltree_query` → Point to a nonexistent column on an existing table. Assert typing throws exactly `COLUMN_NOT_FOUND`.
 10. `pg_ltree_match` → Target `table: "missing_hierarchies_123"`. Ensure `TABLE_NOT_FOUND` wraps seamlessly.
 11. Environment Mock -> Manually drop the `ltree` extension directly using pure SQL within Code Mode. Then execute `pg_ltree_lca`. Validate error returned is typed `EXTENSION_MISSING` (or a cleanly handled syntax wrapper).
-12. Restore the extension via `pg_ltree_create_extension()` directly afterwards.
+12. Restore the extension via `pg.ltree.createExtension()` directly afterwards.
 
 ### Category 5: Mathematical Ancestry Matrices
 
@@ -274,7 +274,7 @@ Verify that complex native functions calculate topological positions precisely.
 
 ### Category 6: Code Mode Parity
 
-15. Serialization IPC Check: Pull `pg_ltree_list_columns()` via Code Mode. Verify the resultant column mapping accurately isolates tables explicitly defined as hierarchical versus standard properties safely without JS coercion string anomalies.
+15. Serialization IPC Check: Pull `pg.ltree.listColumns()` via Code Mode. Verify the resultant column mapping accurately isolates tables explicitly defined as hierarchical versus standard properties safely without JS coercion string anomalies.
 
 ### Final Cleanup
 

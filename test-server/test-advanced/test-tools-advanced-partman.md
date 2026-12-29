@@ -255,16 +255,16 @@ Ensure tools execute safely when repeated identically multiple times.
 Test parametric fallback modes and configuration matrices.
 
 6. `pg_partman_run_maintenance` → Test parameter omission: execute immediately with no arguments versus executing strictly focused via `{parentTable: "stress_partman_parent"}`. Validate behavior parity.
-7. `pg_partman_show_partitions` → Validate query bounds mapping limits: verify `pg_partman_show_partitions({limit: 0})` returns structured `VALIDATION_ERROR` (`PartmanLimitSchema` enforces `1..10000`) and compare `{limit: 1}` versus `{limit: 5}`.
+7. `pg_partman_show_partitions` → Validate query bounds mapping limits: verify `pg.partman.showPartitions({limit: 0})` returns structured `VALIDATION_ERROR` (`PartmanLimitSchema` enforces `1..10000`) and compare `{limit: 1}` versus `{limit: 5}`.
 
 ### Category 4: Error Message Quality
 
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
-8. Target unmanaged partitions -> Attempt `pg_partman_show_config({table: "test_articles"})`. Ensure `TABLE_NOT_FOUND` wraps cleanly indicating the table is simply not tracked by partman.
-9. Target non-existent table -> Attempt `pg_partman_show_config({table: "nonexistent_ghost_table"})`.
+8. Target unmanaged partitions -> Attempt `pg.partman.showConfig({table: "test_articles"})`. Ensure `TABLE_NOT_FOUND` wraps cleanly indicating the table is simply not tracked by partman.
+9. Target non-existent table -> Attempt `pg.partman.showConfig({table: "nonexistent_ghost_table"})`.
 10. Environment Mock -> Manually drop the `pg_partman` extension directly using pure SQL within Code Mode. Then execute `pg_partman_analyze_partition_health`. Validate error returned is typed `EXTENSION_MISSING`.
-11. Restore the extension via `pg_partman_create_extension()` directly afterwards.
+11. Restore the extension via `pg.partman.createExtension()` directly afterwards.
 
 ### Category 5: Mathematical Edge Sets
 

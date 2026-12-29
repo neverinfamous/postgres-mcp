@@ -323,14 +323,14 @@ First-level tests already cover: `pg_count` with `tableName`/`condition`, `pg_re
 
 Test `schema.table` parsing on these tools (use `public.test_products`):
 
-26. `pg_count({table: "public.test_products"})` → expect `{count: 15}`
-27. `pg_exists({table: "public.test_products"})` → expect `{exists: true}`
-28. `pg_describe_table({table: "public.test_products"})` → expect column info
-29. `pg_stats_descriptive({table: "public.test_products", column: "price"})` → expect stats
-30. `pg_dump_table({table: "public.test_products"})` → expect DDL
-31. `pg_copy_export({table: "public.test_products", limit: 5})` → expect 5 rows
+26. `pg.core.count({table: "public.test_products"})` → expect `{count: 15}`
+27. `pg.core.exists({table: "public.test_products"})` → expect `{exists: true}`
+28. `pg.core.describeTable({table: "public.test_products"})` → expect column info
+29. `pg.stats.descriptive({table: "public.test_products", column: "price"})` → expect stats
+30. `pg.backup.dumpTable({table: "public.test_products"})` → expect DDL
+31. `pg.backup.copyExport({table: "public.test_products", limit: 5})` → expect 5 rows
 
-Also test with `test_schema.order_seq`: 32. `pg_list_sequences({schema: "test_schema"})` → expect `order_seq`
+Also test with `test_schema.order_seq`: 32. `pg.schema.listSequences({schema: "test_schema"})` → expect `order_seq`
 33. OCC stress lifecycle (`pg_enable_versioning`, `pg_check_version`, `pg_conditional_update`, `pg_disable_versioning`) on `stress_occ_table` including concurrent version conflict detection.
 
 ### Final Cleanup

@@ -271,7 +271,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Zod validation error paths (🔴 — verify `"Validation error: ..."` format, NOT raw JSON array):**
 
-36. 🔴 `pg_count({params: ["not_a_number"]})` → `{success: false, error: "..."}` structured error for bad param type
+36. 🔴 `pg_count({table: "test_products", params: "not_an_array"})` → `{success: false, error: "..."}` structured error for bad param type
 
 **Alias acceptance (verify aliases produce identical results to primary parameter name):**
 

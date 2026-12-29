@@ -255,7 +255,7 @@ Ensure administrative tools execute safely multiple times.
 6. `pg_analyze` → Run explicitly three consecutive times on `test_orders`.
 7. `pg_vacuum_analyze` → Run twice consecutively on the same table.
 8. `pg_set_config` → Set `statement_timeout` to `30000`, then immediately set it to `30000` again.
-9. `pg_append_insight` → Call with identical text twice: `pg_append_insight({text: "Idempotent insight check"})`. Verify the `insightCount` increments both times (insights are additive telemetry).
+9. `pg_append_insight` → Call with identical text twice: `pg.admin.appendInsight({text: "Idempotent insight check"})`. Verify the `insightCount` increments both times (insights are additive telemetry).
 10. `pg_cluster` → Cluster a table using a specific index. Then cluster it again. Verify idempotency.
 
 ### Category 3: Alias & Parameter Combinations

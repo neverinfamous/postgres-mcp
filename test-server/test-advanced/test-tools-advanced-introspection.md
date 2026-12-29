@@ -235,59 +235,59 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 1: Dependency Graph Filtering
 
-1. `pg_dependency_graph({excludeExtensionSchemas: false})` → expect more nodes than default (default excludes cron/topology/tiger). Count nodes and compare
-2. `pg_dependency_graph({excludeExtensionSchemas: true})` → count nodes, verify < test 1
-3. `pg_dependency_graph({includeRowCounts: false})` → verify node objects do NOT have `rowCount` field
-4. `pg_dependency_graph({includeRowCounts: true})` → verify node objects HAVE `rowCount` field with numeric values
-5. `pg_dependency_graph({schema: "test_schema"})` → verify only `test_schema` objects in graph (or empty if no FKs in that schema)
+1. `pg.introspection.dependencyGraph({excludeExtensionSchemas: false})` → expect more nodes than default (default excludes cron/topology/tiger). Count nodes and compare
+2. `pg.introspection.dependencyGraph({excludeExtensionSchemas: true})` → count nodes, verify < test 1
+3. `pg.introspection.dependencyGraph({includeRowCounts: false})` → verify node objects do NOT have `rowCount` field
+4. `pg.introspection.dependencyGraph({includeRowCounts: true})` → verify node objects HAVE `rowCount` field with numeric values
+5. `pg.introspection.dependencyGraph({schema: "test_schema"})` → verify only `test_schema` objects in graph (or empty if no FKs in that schema)
 
 ### Category 2: Topological Sort Completeness
 
-6. `pg_topological_sort({direction: "create"})` → verify isolated tables (no FK, e.g., `test_articles`, `test_measurements`) appear in order at level 0 and structurally omit their `dependencies` array (for token efficiency)
-7. `pg_topological_sort({direction: "drop"})` → verify same isolated tables still appear (direction shouldn't lose tables)
+6. `pg.introspection.topologicalSort({direction: "create"})` → verify isolated tables (no FK, e.g., `test_articles`, `test_measurements`) appear in order at level 0 and structurally omit their `dependencies` array (for token efficiency)
+7. `pg.introspection.topologicalSort({direction: "drop"})` → verify same isolated tables still appear (direction shouldn't lose tables)
 8. Compare create vs drop: count of tables should be identical in both directions
-9. `pg_topological_sort({excludeExtensionSchemas: false})` → verify more tables than with `true`
+9. `pg.introspection.topologicalSort({excludeExtensionSchemas: false})` → verify more tables than with `true`
 
 ### Category 3: Cascade Simulator Comparative
 
 Run all three operation types on `test_departments` and compare:
 
-10. `pg_cascade_simulator({table: "test_departments", operation: "DELETE"})` → capture `severity` and `affectedTables` count. Expect RESTRICT block from `test_projects` and NO ACTION block from `test_audit_log` (via employees)
-11. `pg_cascade_simulator({table: "test_departments", operation: "DROP"})` → expect higher severity than DELETE (DROP force-cascades regardless of FK rules). All dependent tables affected
-12. `pg_cascade_simulator({table: "test_departments", operation: "TRUNCATE"})` → expect similar severity to DROP (TRUNCATE also force-cascades)
+10. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "DELETE"})` → capture `severity` and `affectedTables` count. Expect RESTRICT block from `test_projects` and NO ACTION block from `test_audit_log` (via employees)
+11. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "DROP"})` → expect higher severity than DELETE (DROP force-cascades regardless of FK rules). All dependent tables affected
+12. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "TRUNCATE"})` → expect similar severity to DROP (TRUNCATE also force-cascades)
 13. Verify: DROP and TRUNCATE `severity` should be `"critical"` when dependent tables exist
 14. Verify: DELETE should show `blockingActions` in stats (NO ACTION + RESTRICT FKs)
 
 ### Category 4: Cascade Simulator Self-Reference
 
-15. `pg_cascade_simulator({table: "test_employees", operation: "DELETE"})` → verify self-referencing FK (`manager_id → id`, SET NULL) is handled without infinite recursion
+15. `pg.introspection.cascadeSimulator({table: "test_employees", operation: "DELETE"})` → verify self-referencing FK (`manager_id → id`, SET NULL) is handled without infinite recursion
 16. Verify `test_employees` appears in affected tables (from `test_assignments` CASCADE and `test_audit_log` NO ACTION), but self-reference doesn't cause circular explosion
 17. Verify `test_departments` does NOT appear in affected tables (employees→departments FK is "from" employees, not "to")
 
 ### Category 5: Constraint Analysis Selective Checks
 
-18. `pg_constraint_analysis({checks: ["missing_pk"]})` → verify ONLY missing PK findings returned (should find `test_audit_log`). No unindexed FK findings in results
-19. `pg_constraint_analysis({checks: ["unindexed_fk"]})` → verify ONLY unindexed FK findings returned (should find `test_audit_log.employee_id`). No missing PK findings
-20. `pg_constraint_analysis({checks: ["missing_pk", "unindexed_fk"]})` → verify both types present
-21. `pg_constraint_analysis({checks: ["redundant"]})` → verify only redundant constraint findings (may be empty in test DB)
+18. `pg.introspection.constraintAnalysis({checks: ["missing_pk"]})` → verify ONLY missing PK findings returned (should find `test_audit_log`). No unindexed FK findings in results
+19. `pg.introspection.constraintAnalysis({checks: ["unindexed_fk"]})` → verify ONLY unindexed FK findings returned (should find `test_audit_log.employee_id`). No missing PK findings
+20. `pg.introspection.constraintAnalysis({checks: ["missing_pk", "unindexed_fk"]})` → verify both types present
+21. `pg.introspection.constraintAnalysis({checks: ["redundant"]})` → verify only redundant constraint findings (may be empty in test DB)
 
 ### Category 6: Migration Risks Multi-Statement
 
-22. `pg_migration_risks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date", "ALTER TABLE test_orders ADD COLUMN notes TEXT", "DROP TABLE test_assignments CASCADE"]})` → verify each statement gets its own risk entry. DROP COLUMN and DROP TABLE CASCADE should be higher risk than ADD COLUMN
+22. `pg.introspection.migrationRisks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date", "ALTER TABLE test_orders ADD COLUMN notes TEXT", "DROP TABLE test_assignments CASCADE"]})` → verify each statement gets its own risk entry. DROP COLUMN and DROP TABLE CASCADE should be higher risk than ADD COLUMN
 23. Verify response `risks` array has 3 entries (one per statement)
 24. Verify `summary` aggregates all risks
 
 ### Category 7: Migration Risks Idempotent DDL
 
-25. `pg_migration_risks({statements: ["DROP TABLE IF EXISTS test_assignments"]})` → compare risk to unconditional `DROP TABLE test_assignments CASCADE`
-26. `pg_migration_risks({statements: ["CREATE TABLE IF NOT EXISTS test_new (id INT)"]})` → verify lower risk than unconditional CREATE (IF NOT EXISTS is safer)
-27. `pg_migration_risks({statements: ["SELECT 1"]})` → verify no risk or minimal risk for read-only statement
+25. `pg.introspection.migrationRisks({statements: ["DROP TABLE IF EXISTS test_assignments"]})` → compare risk to unconditional `DROP TABLE test_assignments CASCADE`
+26. `pg.introspection.migrationRisks({statements: ["CREATE TABLE IF NOT EXISTS test_new (id INT)"]})` → verify lower risk than unconditional CREATE (IF NOT EXISTS is safer)
+27. `pg.introspection.migrationRisks({statements: ["SELECT 1"]})` → verify no risk or minimal risk for read-only statement
 
 ### Category 8: Schema Snapshot Cross-Schema
 
-28. `pg_schema_snapshot({schema: "test_schema"})` → verify returns only `test_schema` objects. Should include `order_seq` sequence
-29. `pg_schema_snapshot({schema: "test_schema", sections: ["sequences"]})` → verify only sequences section, containing `order_seq`
-30. `pg_schema_snapshot({schema: "nonexistent_schema_xyz"})` → expect structured error or empty snapshot (not crash)
+28. `pg.introspection.schemaSnapshot({schema: "test_schema"})` → verify returns only `test_schema` objects. Should include `order_seq` sequence
+29. `pg.introspection.schemaSnapshot({schema: "test_schema", sections: ["sequences"]})` → verify only sequences section, containing `order_seq`
+30. `pg.introspection.schemaSnapshot({schema: "nonexistent_schema_xyz"})` → expect structured error or empty snapshot (not crash)
 
 ### Final Cleanup
 

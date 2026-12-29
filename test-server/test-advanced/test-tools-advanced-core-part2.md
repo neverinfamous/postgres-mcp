@@ -227,17 +227,17 @@ For each test, verify the error returns a **structured response** (`{success: fa
 
 **4.1 Cross-Group Nonexistent Objects (not covered in first-level)**
 
-33. `pg_get_indexes({table: "nonexistent_table_xyz"})` → report behavior
-34. `pg_object_details({name: "nonexistent_table_xyz"})` → structured error
+33. `pg.core.getIndexes({table: "nonexistent_table_xyz"})` → report behavior
+34. `pg.core.objectDetails({name: "nonexistent_table_xyz"})` → structured error
 
 **4.2 Invalid Columns**
 
-35. `pg_count({table: "test_products", column: "nonexistent_col"})` → report behavior
-36. `pg_create_index({table: "test_products", columns: ["nonexistent_col"]})` → report behavior
+35. `pg.core.count({table: "test_products", column: "nonexistent_col"})` → report behavior
+36. `pg.core.createIndex({table: "test_products", columns: ["nonexistent_col"]})` → report behavior
 
 **4.3 Invalid Parameter Values**
 
-37. `pg_batch_insert({table: "test_products", rows: []})` (empty array) → report behavior
+37. `pg.core.batchInsert({table: "test_products", rows: []})` (empty array) → report behavior
 
 ### Category 5: Large Payload & Truncation Verification
 
@@ -245,25 +245,25 @@ For each test, verify the error returns a **structured response** (`{success: fa
 
 Verify that tools returning `truncated` and `totalCount` fields work correctly:
 
-38. `pg_list_tables({limit: 2})` → expect `truncated: true` and `totalCount` > 2
-39. `pg_get_indexes({limit: 1})` → expect `truncated: true` and `totalCount` > 1
-40. `pg_index_stats({limit: 1})` → expect `truncated: true` and `totalCount` > 1
-41. `pg_table_stats({limit: 1})` → expect `truncated: true` and `totalCount` > 1
-42. `pg_copy_export({table: "test_measurements", limit: 5})` → expect 5 rows
-43. `pg_list_partitions({table: "test_events", limit: 1})` → expect `truncated: true` and remaining partitions in `totalCount`
-44. `pg_show_settings({limit: 2})` (Note: this is in the `monitoring` group) → expect `truncated: true`
+38. `pg.core.listTables({limit: 2})` → expect `truncated: true` and `totalCount` > 2
+39. `pg.core.getIndexes({limit: 1})` → expect `truncated: true` and `totalCount` > 1
+40. `pg.performance.indexStats({limit: 1})` → expect `truncated: true` and `totalCount` > 1
+41. `pg.performance.tableStats({limit: 1})` → expect `truncated: true` and `totalCount` > 1
+42. `pg.backup.copyExport({table: "test_measurements", limit: 5})` → expect 5 rows
+43. `pg.partitioning.listPartitions({table: "test_events", limit: 1})` → expect `truncated: true` and remaining partitions in `totalCount`
+44. `pg.monitoring.showSettings({limit: 2})` (Note: this is in the `monitoring` group) → expect `truncated: true`
 
 **5.2 Limit Zero (Unlimited)**
 
-45. `pg_list_tables({limit: 0})` → count should match actual table count
-46. `pg_copy_export({table: "test_measurements", limit: 0})` → expect all 640 rows
-47. `pg_index_stats({limit: 0})` → verify `truncated: false` or absent
+45. `pg.core.listTables({limit: 0})` → count should match actual table count
+46. `pg.backup.copyExport({table: "test_measurements", limit: 0})` → expect all 640 rows
+47. `pg.performance.indexStats({limit: 0})` → verify `truncated: false` or absent
 
 **5.3 Schema Snapshot Compact Mode**
 
-48. `pg_schema_snapshot({compact: false})` (full mode) → note payload size
-49. `pg_schema_snapshot()` (default is compact: true) → verify tables section omits `columns` key, note payload size reduction
-50. `pg_schema_snapshot({sections: ["tables", "indexes"]})` → verify only those sections present
+48. `pg.introspection.schemaSnapshot({compact: false})` (full mode) → note payload size
+49. `pg.introspection.schemaSnapshot()` (default is compact: true) → verify tables section omits `columns` key, note payload size reduction
+50. `pg.introspection.schemaSnapshot({sections: ["tables", "indexes"]})` → verify only those sections present
 
 ### Category 6: Code Mode Parity
 

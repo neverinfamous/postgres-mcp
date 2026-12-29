@@ -258,7 +258,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 5: Large Payload & Truncation Verification
 
-**5.1 High Volume Health Dumps** 10. `pg_system_health` inherently hits many internal dynamic views. Monitor `metrics.tokenEstimate`. It must not exceed 4,000 tokens during worst-case outputs. 11. `pg_show_settings({ limit: 5 })` vs `pg_show_settings({ limit: 100 })` (and verify `pg_show_settings({ limit: 0 })` returns `VALIDATION_ERROR`). Note the drastic token divergence and flag it if missing explicit size boundaries triggers unmanageable output.
+**5.1 High Volume Health Dumps** 10. `pg_system_health` inherently hits many internal dynamic views. Monitor `metrics.tokenEstimate`. It must not exceed 4,000 tokens during worst-case outputs. 11. `pg.monitoring.showSettings({ limit: 5 })` vs `pg.monitoring.showSettings({ limit: 100 })` (and verify `pg.monitoring.showSettings({ limit: 0 })` returns `VALIDATION_ERROR`). Note the drastic token divergence and flag it if missing explicit size boundaries triggers unmanageable output.
 
 ### Category 6: Code Mode Parity
 

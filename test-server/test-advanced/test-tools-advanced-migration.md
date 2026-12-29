@@ -237,49 +237,49 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 1: Record vs Apply Distinction
 
-1. `pg_migration_init()` → initialize tracking table
-2. `pg_migration_record({version: "stress-record-1.0", migrationSql: "CREATE TABLE stress_record_only (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_record_only;", sourceSystem: "stress-test"})` → verify `success: true` with SHA-256 hash and `record.status = "recorded"` (NOT `"applied"`)
-3. Verify `stress_record_only` does NOT exist: `pg_read_query({sql: "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'stress_record_only') AS e"})` → `false`
-4. `pg_migration_apply({version: "stress-apply-1.0", migrationSql: "CREATE TABLE stress_apply_test (id SERIAL PRIMARY KEY, name TEXT);", rollbackSql: "DROP TABLE IF EXISTS stress_apply_test;", sourceSystem: "stress-test"})` → verify `success: true` and `record.status = "applied"`
+1. `pg.migration.init()` → initialize tracking table
+2. `pg.migration.record({version: "stress-record-1.0", migrationSql: "CREATE TABLE stress_record_only (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_record_only;", sourceSystem: "stress-test"})` → verify `success: true` with SHA-256 hash and `record.status = "recorded"` (NOT `"applied"`)
+3. Verify `stress_record_only` does NOT exist: `pg.core.readQuery({sql: "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'stress_record_only') AS e"})` → `false`
+4. `pg.migration.apply({version: "stress-apply-1.0", migrationSql: "CREATE TABLE stress_apply_test (id SERIAL PRIMARY KEY, name TEXT);", rollbackSql: "DROP TABLE IF EXISTS stress_apply_test;", sourceSystem: "stress-test"})` → verify `success: true` and `record.status = "applied"`
 5. Verify `stress_apply_test` DOES exist via `pg_read_query`
 
 ### Category 2: Failed Migration Persistence
 
-6. `pg_migration_apply({version: "stress-fail-1.0", migrationSql: "ALTER TABLE nonexistent_table_xyz ADD COLUMN bad_col INT;", sourceSystem: "stress-test"})` → verify `success: false`
-7. `pg_migration_history({status: "failed"})` → verify entry with version `"stress-fail-1.0"` appears with error details
+6. `pg.migration.apply({version: "stress-fail-1.0", migrationSql: "ALTER TABLE nonexistent_table_xyz ADD COLUMN bad_col INT;", sourceSystem: "stress-test"})` → verify `success: false`
+7. `pg.migration.history({status: "failed"})` → verify entry with version `"stress-fail-1.0"` appears with error details
 8. Verify failed entry has `status: "failed"` and non-null error information
 
 ### Category 3: History Filtering Combinatorics
 
-9. `pg_migration_history()` → capture total count (should be ≥3 from steps above: record, apply, fail)
-10. `pg_migration_history({status: "applied"})` → verify only applied entries
-11. `pg_migration_history({status: "recorded"})` → verify only record-only entries (from step 1.2)
-12. `pg_migration_history({sourceSystem: "stress-test"})` → verify only entries with `sourceSystem: "stress-test"`
-13. `pg_migration_history({limit: 1})` → verify exactly 1 record returned
-14. `pg_migration_history({limit: 1, offset: 1})` → verify returns different record than limit-only call
-15. `pg_migration_history({status: "applied", sourceSystem: "stress-test"})` → verify combined filter
+9. `pg.migration.history()` → capture total count (should be ≥3 from steps above: record, apply, fail)
+10. `pg.migration.history({status: "applied"})` → verify only applied entries
+11. `pg.migration.history({status: "recorded"})` → verify only record-only entries (from step 1.2)
+12. `pg.migration.history({sourceSystem: "stress-test"})` → verify only entries with `sourceSystem: "stress-test"`
+13. `pg.migration.history({limit: 1})` → verify exactly 1 record returned
+14. `pg.migration.history({limit: 1, offset: 1})` → verify returns different record than limit-only call
+15. `pg.migration.history({status: "applied", sourceSystem: "stress-test"})` → verify combined filter
 
 ### Category 4: Status Dashboard Alignment
 
-16. `pg_migration_status()` → capture counts (`applied`, `recorded`, `rolledBack`, `failed`)
-17. Cross-verify: `applied` count should match `pg_migration_history({status: "applied"})` total
-18. Cross-verify: `recorded` count should match `pg_migration_history({status: "recorded"})` total
-19. Cross-verify: `failed` count should match `pg_migration_history({status: "failed"})` total
+16. `pg.migration.status()` → capture counts (`applied`, `recorded`, `rolledBack`, `failed`)
+17. Cross-verify: `applied` count should match `pg.migration.history({status: "applied"})` total
+18. Cross-verify: `recorded` count should match `pg.migration.history({status: "recorded"})` total
+19. Cross-verify: `failed` count should match `pg.migration.history({status: "failed"})` total
 20. Verify `latestVersion` is the most recently applied version
 21. Verify `sourceSystems` includes `"stress-test"`
 
 ### Category 5: Rollback Edge Cases
 
-22. `pg_migration_rollback({version: "nonexistent-version-xyz"})` → expect structured error (version not found)
-23. `pg_migration_rollback({version: "stress-apply-1.0", dryRun: true})` → verify rollback SQL returned without execution, `stress_apply_test` still exists
-24. `pg_migration_rollback({version: "stress-apply-1.0"})` → execute rollback, verify `stress_apply_test` dropped
-25. `pg_migration_rollback({version: "stress-apply-1.0"})` → attempt rollback again on already rolled-back version → expect structured error or graceful handling
+22. `pg.migration.rollback({version: "nonexistent-version-xyz"})` → expect structured error (version not found)
+23. `pg.migration.rollback({version: "stress-apply-1.0", dryRun: true})` → verify rollback SQL returned without execution, `stress_apply_test` still exists
+24. `pg.migration.rollback({version: "stress-apply-1.0"})` → execute rollback, verify `stress_apply_test` dropped
+25. `pg.migration.rollback({version: "stress-apply-1.0"})` → attempt rollback again on already rolled-back version → expect structured error or graceful handling
 
 ### Category 6: Multi-Migration Hash Independence
 
-26. `pg_migration_apply({version: "stress-multi-1", migrationSql: "CREATE TABLE stress_multi_a (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_a;", sourceSystem: "stress-test"})` → capture `record.migrationHash`
-27. `pg_migration_apply({version: "stress-multi-2", migrationSql: "CREATE TABLE stress_multi_b (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_b;", sourceSystem: "stress-test"})` → capture `record.migrationHash`, verify different from step 26
-28. `pg_migration_apply({version: "stress-multi-3", migrationSql: "CREATE TABLE stress_multi_c (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_c;", sourceSystem: "stress-test"})` → capture `record.migrationHash`, verify unique
+26. `pg.migration.apply({version: "stress-multi-1", migrationSql: "CREATE TABLE stress_multi_a (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_a;", sourceSystem: "stress-test"})` → capture `record.migrationHash`
+27. `pg.migration.apply({version: "stress-multi-2", migrationSql: "CREATE TABLE stress_multi_b (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_b;", sourceSystem: "stress-test"})` → capture `record.migrationHash`, verify different from step 26
+28. `pg.migration.apply({version: "stress-multi-3", migrationSql: "CREATE TABLE stress_multi_c (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_multi_c;", sourceSystem: "stress-test"})` → capture `record.migrationHash`, verify unique
 29. Rollback `stress-multi-2` only → verify `stress_multi_a` and `stress_multi_c` still exist but `stress_multi_b` is dropped
 30. Verify `pg_migration_history` shows: stress-multi-1 applied, stress-multi-2 rolled_back, stress-multi-3 applied
 

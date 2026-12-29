@@ -252,8 +252,8 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 Create `stress_empty_table(id serial primary key, value numeric)` (if not already present) and insert 1 row before item 4:
 
-1. `pg_stats_correlation({table: "test_products", column1: "id", column2: "id"})` → self-correlation ≈ 1.0
-2. `pg_stats_hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 999})` → should reject null hypothesis (very different from actual mean)
+1. `pg.stats.correlation({table: "test_products", column1: "id", column2: "id"})` → self-correlation ≈ 1.0
+2. `pg.stats.hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 999})` → should reject null hypothesis (very different from actual mean)
 3. `pg_stats_regression` on single row (use `xColumn`/`yColumn` params, NOT `columnX`/`columnY`) → expect graceful handling (regression undefined for n=1)
 4. `pg_stats_correlation` — on `stress_empty_table` with single row, use `id` and `value` → expect null or degenerate correlation (single point)
 5. `pg_stats_hypothesis` with `hypothesizedMean: 40` on single row → expect degenerate test result (n=1)
@@ -264,21 +264,21 @@ Create `stress_empty_table(id serial primary key, value numeric)` (if not alread
 
 **2.1 Single-Row Window Functions**
 
-6. `pg_stats_row_number({table: "stress_empty_table", orderBy: "id", limit: 5})` → with 1 row: verify `row_number: 1` returned
-7. `pg_stats_lag_lead({table: "stress_empty_table", column: "value", orderBy: "id", direction: "lag", limit: 5})` → with 1 row: verify `lag_value: null` (no previous row)
-8. `pg_stats_running_total({table: "stress_empty_table", column: "value", orderBy: "id", limit: 5})` → with 1 row: verify `running_total` equals the value itself
+6. `pg.stats.rowNumber({table: "stress_empty_table", orderBy: "id", limit: 5})` → with 1 row: verify `row_number: 1` returned
+7. `pg.stats.lagLead({table: "stress_empty_table", column: "value", orderBy: "id", direction: "lag", limit: 5})` → with 1 row: verify `lag_value: null` (no previous row)
+8. `pg.stats.runningTotal({table: "stress_empty_table", column: "value", orderBy: "id", limit: 5})` → with 1 row: verify `running_total` equals the value itself
 
 **2.2 Identical Values (Ranking Edge Cases)**
 
 Insert 5 rows into `stress_empty_table` all with `value: 42.00`, then:
 
-9. `pg_stats_rank({table: "stress_empty_table", orderBy: "value", limit: 10})` → verify all rows get `rank: 1` (all tied)
-10. `pg_stats_rank({table: "stress_empty_table", orderBy: "value", method: "dense_rank", limit: 10})` → verify all rows get `dense_rank: 1`
-11. `pg_stats_ntile({table: "stress_empty_table", orderBy: "value", buckets: 10, limit: 10})` → with 5 rows and 10 buckets: verify bucket assignment (some buckets empty, rows distributed across buckets 1-5)
+9. `pg.stats.rank({table: "stress_empty_table", orderBy: "value", limit: 10})` → verify all rows get `rank: 1` (all tied)
+10. `pg.stats.rank({table: "stress_empty_table", orderBy: "value", method: "dense_rank", limit: 10})` → verify all rows get `dense_rank: 1`
+11. `pg.stats.ntile({table: "stress_empty_table", orderBy: "value", buckets: 10, limit: 10})` → with 5 rows and 10 buckets: verify bucket assignment (some buckets empty, rows distributed across buckets 1-5)
 
 **2.3 Window Size Exceeds Data**
 
-12. `pg_stats_moving_avg({table: "stress_empty_table", column: "value", orderBy: "id", windowSize: 100, limit: 10})` → with 5 rows: verify graceful handling (window > data), moving averages still computed
+12. `pg.stats.movingAvg({table: "stress_empty_table", column: "value", orderBy: "id", windowSize: 100, limit: 10})` → with 5 rows: verify graceful handling (window > data), moving averages still computed
 
 ### Final Cleanup
 

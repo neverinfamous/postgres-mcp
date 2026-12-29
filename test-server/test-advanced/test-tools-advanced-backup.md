@@ -242,27 +242,27 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Category 1: Snapshot Lifecycle (Audit Backup)
 
 1. Create `stress_backup_lifecycle (id SERIAL PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active')`, insert 3 rows via `pg_batch_insert`
-2. `pg_truncate({table: "stress_backup_lifecycle"})` → triggers pre-mutation snapshot capture
-3. `pg_audit_list_backups({target: "stress_backup_lifecycle"})` → verify snapshot exists with `filename`, `timestamp`, `tool: "pg_execute_code"`, `target: "stress_backup_lifecycle"`
-4. `pg_write_query({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN drift_col INT DEFAULT 0"})` → introduce schema drift post-snapshot
-5. `pg_audit_diff_backup({filename: <from step 3>})` → verify diff detects the `drift_col` addition
-6. `pg_audit_restore_backup({filename: <from step 3>, dryRun: true})` → verify DDL preview returned; `drift_col` still present on live table after dry run
-7. `pg_audit_restore_backup({filename: <from step 3>, confirm: true})` → verify restore executes successfully
-8. `pg_describe_table({table: "stress_backup_lifecycle"})` → confirm `drift_col` no longer exists (restored to pre-truncate schema)
+2. `pg.core.truncate({table: "stress_backup_lifecycle"})` → triggers pre-mutation snapshot capture
+3. `pg.backup.auditListBackups({target: "stress_backup_lifecycle"})` → verify snapshot exists with `filename`, `timestamp`, `tool: "pg_execute_code"`, `target: "stress_backup_lifecycle"`
+4. `pg.core.writeQuery({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN drift_col INT DEFAULT 0"})` → introduce schema drift post-snapshot
+5. `pg.backup.auditDiffBackup({filename: <from step 3>})` → verify diff detects the `drift_col` addition
+6. `pg.backup.auditRestoreBackup({filename: <from step 3>, dryRun: true})` → verify DDL preview returned; `drift_col` still present on live table after dry run
+7. `pg.backup.auditRestoreBackup({filename: <from step 3>, confirm: true})` → verify restore executes successfully
+8. `pg.core.describeTable({table: "stress_backup_lifecycle"})` → confirm `drift_col` no longer exists (restored to pre-truncate schema)
 
 ### Category 2: Multiple Snapshots, Filtering, and volumeDrift
 
 9. Create `stress_backup_multi (id INT PRIMARY KEY, val TEXT)`, insert 2 rows
-10. `pg_truncate({table: "stress_backup_multi"})` → first snapshot; verify `{success: true}`
-11. Insert 1 row, then `pg_truncate({table: "stress_backup_multi"})` → second snapshot
-12. `pg_audit_list_backups({target: "stress_backup_multi"})` → verify `count >= 2` (multiple snapshots for same table)
-13. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify tool filter returns `pg_execute_code` snapshots (since `pg_truncate` inherits the Code Mode identity)
-14. `pg_audit_list_backups()` → verify all snapshots across all tables returned; note snapshot filenames end in `.snapshot.json.gz`
+10. `pg.core.truncate({table: "stress_backup_multi"})` → first snapshot; verify `{success: true}`
+11. Insert 1 row, then `pg.core.truncate({table: "stress_backup_multi"})` → second snapshot
+12. `pg.backup.auditListBackups({target: "stress_backup_multi"})` → verify `count >= 2` (multiple snapshots for same table)
+13. `pg.backup.auditListBackups({tool: "pg_execute_code"})` → verify tool filter returns `pg_execute_code` snapshots (since `pg_truncate` inherits the Code Mode identity)
+14. `pg.backup.auditListBackups()` → verify all snapshots across all tables returned; note snapshot filenames end in `.snapshot.json.gz`
 
 **volumeDrift verification:**
 
 15. Capture the filename for the _first_ `stress_backup_multi` snapshot (before 2nd truncate); at that point it had 2 rows
-16. `pg_audit_diff_backup({filename: <first snapshot>})` → verify `volumeDrift` object present:
+16. `pg.backup.auditDiffBackup({filename: <first snapshot>})` → verify `volumeDrift` object present:
     - `rowCountSnapshot: 2` (row count at snapshot time; omitted if `-1` at snapshot time)
     - `rowCountCurrent: 0` (table was truncated twice, now 0 rows or 1 depending on test state)
     - `summary` string describes the row count change
@@ -273,18 +273,18 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 > Uses `stress_backup_lifecycle` snapshots from Category 1 above. Requires the table to have schema drift introduced (drift_col still present, or re-add it).
 
-18. `pg_write_query({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN has_drifted BOOLEAN DEFAULT false"})` → introduce fresh drift for restoreAs test
-19. Capture any snapshot filename from `pg_audit_list_backups({target: "stress_backup_lifecycle"})`
-20. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", dryRun: true})` → verify:
+18. `pg.core.writeQuery({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN has_drifted BOOLEAN DEFAULT false"})` → introduce fresh drift for restoreAs test
+19. Capture any snapshot filename from `pg.backup.auditListBackups({target: "stress_backup_lifecycle"})`
+20. `pg.backup.auditRestoreBackup({filename: <captured>, restoreAs: "stress_backup_restored", dryRun: true})` → verify:
     - Response `{success: true}` or dry-run preview returned
     - `stress_backup_lifecycle` still exists with `has_drifted` column (original unmodified)
     - `stress_backup_restored` does NOT yet exist (dry-run only previews)
-21. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → verify:
+21. `pg.backup.auditRestoreBackup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → verify:
     - Response `{success: true}`
     - `stress_backup_lifecycle` still has `has_drifted` column (unmodified)
-    - `pg_describe_table({table: "stress_backup_restored"})` → verify `has_drifted` column is NOT present (restored to snapshot's structure)
-    - `pg_count({table: "stress_backup_restored"})` → `{count: 0}` (DDL-only restore, no data copy)
-22. 🔴 `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → report behavior when `restoreAs` target already exists (conflicting table)
+    - `pg.core.describeTable({table: "stress_backup_restored"})` → verify `has_drifted` column is NOT present (restored to snapshot's structure)
+    - `pg.core.count({table: "stress_backup_restored"})` → `{count: 0}` (DDL-only restore, no data copy)
+22. 🔴 `pg.backup.auditRestoreBackup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → report behavior when `restoreAs` target already exists (conflicting table)
 
 ### Category 4: Code Mode Audit Interceptor Coverage
 
@@ -307,16 +307,16 @@ DROP TABLE IF EXISTS stress_my_test_table;
     await pg.core.dropTable({ table: "stress_codemode_audit", ifExists: true });
     return "done";
     ```
-24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify:
+24. `pg.backup.auditListBackups({tool: "pg_execute_code"})` → verify:
     - `count >= 1` — the `pg_drop_table` call inside Code Mode was intercepted
     - Snapshot has `tool: "pg_execute_code"` and `target` containing `stress_codemode_audit`
-25. `pg_audit_diff_backup({filename: <from step 24>})` → verify diff reports the DDL of the dropped table
+25. `pg.backup.auditDiffBackup({filename: <from step 24>})` → verify diff reports the DDL of the dropped table
 
 ### Category 5: Error Message Quality
 
-26. `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → structured error with `filename` context, NOT raw MCP error
-27. `pg_audit_restore_backup({filename: "valid.json"})` without `confirm` → structured error mentioning `confirm` is required
-28. `pg_audit_restore_backup({filename: "nonexistent_xyz.json", confirm: true})` → structured error for missing file
+26. `pg.backup.auditDiffBackup({filename: "nonexistent_snapshot_xyz.json"})` → structured error with `filename` context, NOT raw MCP error
+27. `pg.backup.auditRestoreBackup({filename: "valid.json"})` without `confirm` → structured error mentioning `confirm` is required
+28. `pg.backup.auditRestoreBackup({filename: "nonexistent_xyz.json", confirm: true})` → structured error for missing file
 29. All 3 audit tools called with `--audit-backup` **disabled**: verify each returns `{success: false, error: "..."}` structured error, NOT MCP error
 
 ### Category 6: Code Mode Parity
