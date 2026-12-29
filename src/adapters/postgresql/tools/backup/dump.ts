@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
+  DumpSchemaSchemaBase,
   DumpSchemaSchema,
   DumpTableSchemaBase,
   DumpTableSchema,
@@ -179,7 +180,7 @@ export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_dump_schema",
     description: "Get the pg_dump command for a schema or database.",
     group: "backup",
-    inputSchema: DumpSchemaSchema,
+    inputSchema: DumpSchemaSchemaBase,
     outputSchema: DumpSchemaOutputSchema,
     annotations: readOnly("Dump Schema"),
     icons: getToolIcons("backup", readOnly("Dump Schema")),

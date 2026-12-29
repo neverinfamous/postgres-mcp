@@ -127,16 +127,18 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
   };
 });
 
+export const DumpSchemaSchemaBase = z.object({
+  table: z.string().optional().describe("Table name"),
+  schema: z.string().optional().describe("Schema name"),
+  filename: z
+    .string()
+    .optional()
+    .describe("Output filename (default: backup.dump)"),
+});
+
 export const DumpSchemaSchema = z.preprocess(
   (val: unknown) => val ?? {},
-  z.object({
-    table: z.string().optional().describe("Table name"),
-    schema: z.string().optional().describe("Schema name"),
-    filename: z
-      .string()
-      .optional()
-      .describe("Output filename (default: backup.dump)"),
-  }),
+  DumpSchemaSchemaBase,
 );
 
 export const CreateBackupPlanSchemaBase = z.object({

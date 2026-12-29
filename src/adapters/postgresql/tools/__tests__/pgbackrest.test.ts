@@ -272,4 +272,19 @@ describe("pgBackRest tools", () => {
       "pgBackRest info exited with code 2: stdout detail",
     );
   });
+
+  it("rejects deeply nested JSON exceeding depth 64 in pg_backrest_info", async () => {
+    const deeplyNested = "[".repeat(70) + "]".repeat(70);
+    setPgBackRestExecutorForTesting(async () => ({
+      stdout: deeplyNested,
+      stderr: "",
+      exitCode: 0,
+    }));
+    const res = (await findTool("pg_backrest_info").handler({}, ctx)) as {
+      success: boolean;
+      error?: string;
+    };
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/maximum nesting depth \(64\)/i);
+  });
 });

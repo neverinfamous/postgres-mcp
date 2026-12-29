@@ -22,7 +22,11 @@ import {
 import { logger } from "../../../../utils/logger.js";
 import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
-import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
+import {
+  asNullableIsoString,
+  exceedsJsonBracketDepth,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -71,6 +75,12 @@ function parsePgBackRestJson(
   action: string,
   nonce = createResponseFenceNonce(),
 ): unknown {
+  // [BOUNDARY]: Pre-JSON.parse bracket depth cap (64) prevents stack exhaustion from deeply nested pgBackRest output.
+  if (exceedsJsonBracketDepth(raw, 64)) {
+    throw new QueryError(
+      `pgBackRest ${action} returned JSON exceeding maximum nesting depth (64).`,
+    );
+  }
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
     const redacted = redactSensitiveValue(parsed);

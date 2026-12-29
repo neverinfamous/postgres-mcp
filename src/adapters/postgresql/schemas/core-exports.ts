@@ -175,6 +175,7 @@ export {
   CreateBackupPlanSchema,
   PhysicalBackupSchemaBase,
   PhysicalBackupSchema,
+  DumpSchemaSchemaBase,
   DumpSchemaSchema,
   AuditListBackupsSchemaBase,
   AuditListBackupsSchema,
