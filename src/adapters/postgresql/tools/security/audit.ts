@@ -377,12 +377,13 @@ async function handleFirewallRules(
     const { user, type } = FirewallRulesSchema.parse(params);
 
     if (type && !VALID_HBA_TYPES.includes(type)) {
-      return formatHandlerErrorResponse(
-        new Error(
-          `Invalid type: '${type}' — expected one of: ${VALID_HBA_TYPES.join(", ")}`,
-        ),
-        { tool: "pg_security_firewall_rules" },
-      );
+      return {
+        success: false,
+        error: `Invalid type: '${type}' — expected one of: ${VALID_HBA_TYPES.join(", ")}`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      };
     }
 
     try {
