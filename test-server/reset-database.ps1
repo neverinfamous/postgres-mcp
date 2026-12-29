@@ -135,12 +135,16 @@ BEGIN
     LOOP
         EXECUTE 'DROP TRIGGER IF EXISTS ' || quote_ident(r.trigger_name) || ' ON ' || quote_ident(r.event_object_table) || ' CASCADE';
     END LOOP;
-    -- Drop test sequences (not in test_schema, which was already dropped)
+    -- Drop test and orphaned temp sequences (not in test_schema, which was already dropped)
     FOR r IN SELECT schemaname, sequencename FROM pg_sequences
-             WHERE sequencename LIKE 'test_seq_%' AND schemaname = 'public'
+             WHERE (sequencename LIKE 'test_seq_%' OR sequencename LIKE 'temp_%') AND schemaname = 'public'
     LOOP
         EXECUTE 'DROP SEQUENCE IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.sequencename) || ' CASCADE';
     END LOOP;
+    -- Drop inactive test_resource_slot so stale retained WAL is cleared on reset
+    IF EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = 'test_resource_slot' AND NOT active) THEN
+        PERFORM pg_drop_replication_slot('test_resource_slot');
+    END IF;
 END`$`$;
 "@
 $result = $sql3a | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
