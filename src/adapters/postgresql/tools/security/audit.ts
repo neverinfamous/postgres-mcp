@@ -49,15 +49,15 @@ async function checkSecurityGucFindings(
       FROM pg_settings
       WHERE name IN ('ssl', 'password_encryption', 'log_connections', 'log_disconnections')
     `);
-    const settings: Record<string, string> = {};
+    const settings = new Map<string, string>();
     for (const r of res.rows ?? []) {
-      settings[asString(r["name"])] = asString(r["setting"]);
+      settings.set(asString(r["name"]), asString(r["setting"]));
     }
-    const sslEnabled = settings["ssl"] === "on";
-    const method = settings["password_encryption"] ?? "unknown";
+    const sslEnabled = settings.get("ssl") === "on";
+    const method = settings.get("password_encryption") ?? "unknown";
     const isScram = method === "scram-sha-256";
-    const logConn = settings["log_connections"] === "on";
-    const logDisconn = settings["log_disconnections"] === "on";
+    const logConn = settings.get("log_connections") === "on";
+    const logDisconn = settings.get("log_disconnections") === "on";
     return [
       {
         check: "SSL/TLS",
@@ -188,19 +188,12 @@ async function checkHbaTrustFinding(
 ): Promise<AuditFinding> {
   try {
     const hbaResult = await adapter.executeQuery(`
-      SELECT type, auth_method, count(*) as cnt
+      SELECT count(*) as cnt
       FROM pg_hba_file_rules
       WHERE error IS NULL
-      GROUP BY type, auth_method
-      ORDER BY type, auth_method
+        AND auth_method = 'trust'
     `);
-    const trustRules = (hbaResult.rows ?? []).filter(
-      (r: Record<string, unknown>) => r["auth_method"] === "trust",
-    );
-    const trustCount = trustRules.reduce(
-      (sum: number, r: Record<string, unknown>) => sum + Number(r["cnt"] ?? 0),
-      0,
-    );
+    const trustCount = Number(hbaResult.rows?.[0]?.["cnt"] ?? 0);
     if (trustCount > 0) {
       return {
         check: "HBA Trust Authentication",
@@ -320,8 +313,8 @@ export function createSecurityFirewallStatusTool(
 
           const rows = hbaResult.rows ?? [];
 
-          const rulesByType: Record<string, number> = {};
-          const authMethods: Record<string, number> = {};
+          const rulesByTypeMap = new Map<string, number>();
+          const authMethodsMap = new Map<string, number>();
           let totalRules = 0;
 
           for (const row of rows) {
@@ -329,14 +322,14 @@ export function createSecurityFirewallStatusTool(
             const method = asString(row["auth_method"]);
             const cnt = Number(row["cnt"] ?? 0);
 
-            rulesByType[type] = (rulesByType[type] ?? 0) + cnt;
-            authMethods[method] = (authMethods[method] ?? 0) + cnt;
+            rulesByTypeMap.set(type, (rulesByTypeMap.get(type) ?? 0) + cnt);
+            authMethodsMap.set(method, (authMethodsMap.get(method) ?? 0) + cnt);
             totalRules += cnt;
           }
 
-          const hostRules = rulesByType["host"] ?? 0;
-          const hostnosslRules = rulesByType["hostnossl"] ?? 0;
-          const hostsslRules = rulesByType["hostssl"] ?? 0;
+          const hostRules = rulesByTypeMap.get("host") ?? 0;
+          const hostnosslRules = rulesByTypeMap.get("hostnossl") ?? 0;
+          const hostsslRules = rulesByTypeMap.get("hostssl") ?? 0;
           const hostsslEnforced =
             hostRules === 0 && hostnosslRules === 0 && hostsslRules > 0;
 
@@ -344,8 +337,8 @@ export function createSecurityFirewallStatusTool(
             success: true,
             available: true,
             totalRules,
-            rulesByType,
-            authMethods,
+            rulesByType: Object.fromEntries(rulesByTypeMap),
+            authMethods: Object.fromEntries(authMethodsMap),
             hostsslEnforced,
           };
         } catch (err: unknown) {

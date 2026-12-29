@@ -156,20 +156,20 @@ export function createDescribeTableTool(
 
         if (relkind === "S") {
           throw new Error(
-            `'${schemaName}.${table}' is a sequence, not a table. Use pg_read_query with "SELECT * FROM ${schemaName}.${table}" to see sequence state, or pg_list_objects to discover objects.`,
+            `'${schemaName}.${table}' is a sequence, not a table. Use pg_read_query with "SELECT * FROM ${sanitizeTableName(table, schemaName)}" to see sequence state, or pg_list_objects to discover objects.`,
           );
         }
 
         // Only allow tables, views, materialized views, foreign tables, partitioned tables
         const validKinds = ["r", "v", "m", "f", "p"];
         if (!validKinds.includes(relkind)) {
-          const kindNames: Record<string, string> = {
-            i: "index",
-            I: "partitioned index",
-            t: "TOAST table",
-            c: "composite type",
-          };
-          const typeName = kindNames[relkind] ?? `unknown type (${relkind})`;
+          const kindNames = new Map<string, string>([
+            ["i", "index"],
+            ["I", "partitioned index"],
+            ["t", "TOAST table"],
+            ["c", "composite type"],
+          ]);
+          const typeName = kindNames.get(relkind) ?? `unknown type (${relkind})`;
           throw new Error(
             `'${schemaName}.${table}' is a ${typeName}, not a table. Use pg_list_objects to discover database objects.`,
           );
@@ -254,7 +254,9 @@ export function createCreateTableTool(
         return await handleCreateTable(adapter, params);
       } catch (error: unknown) {
         const rawTable = isRecord(params)
-          ? asOptionalString(params["name"])
+          ? (asOptionalString(params["table"]) ??
+            asOptionalString(params["tableName"]) ??
+            asOptionalString(params["name"]))
           : undefined;
         const rawSchema = isRecord(params)
           ? asOptionalString(params["schema"])
@@ -293,7 +295,7 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
 
         // Check if table exists before dropping (for existed property)
         const existsCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+          `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p')`,
           [schemaName, table],
         );
         const existed = (existsCheck.rows?.length ?? 0) > 0;

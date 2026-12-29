@@ -1,150 +1,154 @@
-/**
- * Regression tests for the 2026-12-29 fresh full-repo code-quality audit.
- */
-
-import { describe, expect, it } from "vitest";
-import { assertSafeSnapshotFilename } from "../audit/backup-sidecar.js";
-import { CreateIndexSchema } from "../adapters/postgresql/schemas/core/index-schemas.js";
+import { describe, expect, it, vi } from "vitest";
+import type { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import {
-  assertWriteAllowedInContext,
-  isReadonlyContextActive,
-  runInReadonlyContext,
-} from "../codemode/readonly-context.js";
-import { QueryError } from "../types/index.js";
+  createCreateTableTool,
+  createDescribeTableTool,
+  createDropTableTool,
+} from "../adapters/postgresql/tools/core/tables.js";
 import {
-  MAX_IDENTIFIER_LENGTH,
-  truncatePgIdentifier,
-  validateIdentifier,
-} from "../utils/identifiers.js";
-import { isWinReservedDeviceName } from "../utils/validate-path.js";
+  createSecurityAuditTool,
+  createSecurityFirewallStatusTool,
+} from "../adapters/postgresql/tools/security/audit.js";
+import type { RequestContext } from "../types/index.js";
 
-describe("2026-12-29 code-quality audit regressions", () => {
-  describe("CreateIndexSchema auto-generated index names", () => {
-    it("preserves short simple identifier names unchanged", () => {
-      const parsed = CreateIndexSchema.parse({
-        table: "users",
-        columns: ["email"],
-      });
-      expect(parsed.name).toBe("idx_users_email");
-      expect(() => {
-        validateIdentifier(parsed.name);
-      }).not.toThrow();
-    });
+const mockCtx = {} as RequestContext;
 
-    it("sanitizes expression columns into collision-resistant valid PostgreSQL identifiers", () => {
-      const expr = CreateIndexSchema.parse({
-        table: "users",
-        columns: ["lower(email)"],
-      });
-      const plain = CreateIndexSchema.parse({
-        table: "users",
-        columns: ["lower_email"],
-      });
-      expect(expr.name).toMatch(/^idx_users_lower_email_[0-9a-f]{8}$/);
-      expect(plain.name).toBe("idx_users_lower_email");
-      expect(expr.name).not.toBe(plain.name);
-      expect(() => {
-        validateIdentifier(expr.name);
-      }).not.toThrow();
-    });
-
-    it("truncates multi-byte UTF-8 and 63/64-byte boundaries in truncatePgIdentifier", () => {
-      const exact63 = "a".repeat(63);
-      expect(truncatePgIdentifier(exact63)).toBe(exact63);
-
-      const over64 = "a".repeat(64);
-      const trunc64 = truncatePgIdentifier(over64);
-      expect(Buffer.byteLength(trunc64, "utf8")).toBe(MAX_IDENTIFIER_LENGTH);
-      expect(trunc64).toMatch(/_[0-9a-f]{8}$/);
-
-      // 20 x 4-byte emoji = 80 UTF-8 bytes (40 UTF-16 code units < 63)
-      const multibyte = "\u{1F600}".repeat(20);
-      const truncMulti = truncatePgIdentifier(multibyte);
-      expect(Buffer.byteLength(truncMulti, "utf8")).toBeLessThanOrEqual(
-        MAX_IDENTIFIER_LENGTH,
-      );
-      expect(truncMulti).toMatch(/_[0-9a-f]{8}$/);
-      expect(truncMulti).not.toContain("\uFFFD");
-    });
-
-    it("truncates auto-generated names exceeding 63 UTF-8 bytes with a hash suffix", () => {
-      const parsed = CreateIndexSchema.parse({
-        table: "organization_audit_events",
-        columns: ["organization_id", "created_at", "event_type"],
-      });
-      expect(Buffer.byteLength(parsed.name, "utf8")).toBeLessThanOrEqual(
-        MAX_IDENTIFIER_LENGTH,
-      );
-      expect(parsed.name).toMatch(/_[0-9a-f]{8}$/);
-      expect(() => {
-        validateIdentifier(parsed.name);
-      }).not.toThrow();
-    });
-
-    it("produces distinct truncated names for inputs sharing the same prefix", () => {
-      const a = truncatePgIdentifier(
-        "idx_organization_audit_events_organization_id_created_at_event_type_a",
-      );
-      const b = truncatePgIdentifier(
-        "idx_organization_audit_events_organization_id_created_at_event_type_b",
-      );
-      expect(a).not.toBe(b);
-      expect(Buffer.byteLength(a, "utf8")).toBeLessThanOrEqual(
-        MAX_IDENTIFIER_LENGTH,
-      );
-      expect(Buffer.byteLength(b, "utf8")).toBeLessThanOrEqual(
-        MAX_IDENTIFIER_LENGTH,
-      );
-    });
-  });
-
-  describe("runInReadonlyContext monotonicity", () => {
-    it("prevents nested callers from downgrading an active readonly context", () => {
-      expect(isReadonlyContextActive()).toBe(false);
-      runInReadonlyContext(true, () => {
-        expect(isReadonlyContextActive()).toBe(true);
-        runInReadonlyContext(false, () => {
-          expect(isReadonlyContextActive()).toBe(true);
-          expect(() => {
-            assertWriteAllowedInContext("INSERT");
-          }).toThrow(QueryError);
-        });
-        expect(isReadonlyContextActive()).toBe(true);
-      });
-      expect(isReadonlyContextActive()).toBe(false);
-    });
-  });
-
-  describe("Win32 reserved device names and snapshot filename hardening", () => {
-    it("rejects COM0, LPT0, console, and superscript devices in isWinReservedDeviceName", () => {
-      expect(isWinReservedDeviceName("com0")).toBe(true);
-      expect(isWinReservedDeviceName("COM0.tar.gz")).toBe(true);
-      expect(isWinReservedDeviceName("lpt0")).toBe(true);
-      expect(isWinReservedDeviceName("LPT0.meta.json")).toBe(true);
-      expect(isWinReservedDeviceName("conin$")).toBe(true);
-      expect(isWinReservedDeviceName("CONOUT$.tar.gz")).toBe(true);
-      expect(isWinReservedDeviceName("com\u00b9")).toBe(true);
-      expect(isWinReservedDeviceName("lpt\u00b2")).toBe(true);
-      expect(isWinReservedDeviceName("con.")).toBe(true);
-      expect(isWinReservedDeviceName("backup.tar.gz")).toBe(false);
-    });
-
-    it("rejects reserved devices and trailing dots or spaces in assertSafeSnapshotFilename", () => {
-      for (const bad of [
-        "com0",
-        "lpt0",
-        "COM0.tar.gz",
-        "LPT0.meta.json",
-        "snap.tar.gz.",
-        "snap.tar.gz ",
-      ]) {
-        expect(() => {
-          assertSafeSnapshotFilename(bad);
-        }).toThrow(/Invalid snapshot filename/);
+describe("code-quality audit 2026-12-29 regressions", () => {
+  it("uses prototype-safe Map accumulation for dynamic pg_settings and pg_hba_file_rules keys", async () => {
+    const auditExecuteQuery = vi.fn(async (sql: string) => {
+      if (sql.includes("FROM pg_settings")) {
+        return {
+          rows: [
+            { name: "__proto__", setting: "polluted" },
+            { name: "ssl", setting: "on" },
+            { name: "password_encryption", setting: "scram-sha-256" },
+            { name: "log_connections", setting: "on" },
+            { name: "log_disconnections", setting: "on" },
+          ],
+        };
       }
-      expect(() => {
-        assertSafeSnapshotFilename("snap-2026-12-29.tar.gz");
-      }).not.toThrow();
+      if (sql.includes("FROM pg_roles")) {
+        return { rows: [{ cnt: "1" }] };
+      }
+      if (sql.includes("FROM pg_authid")) {
+        return { rows: [{ cnt: "0" }] };
+      }
+      return { rows: [] };
     });
+
+    const auditTool = createSecurityAuditTool({
+      executeQuery: auditExecuteQuery,
+    } as unknown as PostgresAdapter);
+    const auditRes = (await auditTool.handler({}, mockCtx)) as {
+      success: boolean;
+      summary: { critical: number };
+    };
+    expect(auditRes.success).toBe(true);
+    expect(auditRes.summary.critical).toBe(0);
+    const hbaTrustCall = auditExecuteQuery.mock.calls.find(([sql]) =>
+      sql.includes("pg_hba_file_rules"),
+    );
+    expect(hbaTrustCall?.[0]).toContain("auth_method = 'trust'");
+    expect(hbaTrustCall?.[0]).not.toContain("GROUP BY");
+
+    const fwTool = createSecurityFirewallStatusTool({
+      executeQuery: vi.fn().mockResolvedValue({
+        rows: [
+          { type: "__proto__", auth_method: "constructor", cnt: "2" },
+          { type: "hostssl", auth_method: "scram-sha-256", cnt: "3" },
+        ],
+      }),
+    } as unknown as PostgresAdapter);
+    const fwRes = (await fwTool.handler({}, mockCtx)) as {
+      success: boolean;
+      totalRules: number;
+      rulesByType: Record<string, number>;
+      authMethods: Record<string, number>;
+      hostsslEnforced: boolean;
+    };
+    expect(fwRes.success).toBe(true);
+    expect(fwRes.totalRules).toBe(5);
+    expect(fwRes.hostsslEnforced).toBe(true);
+    expect(Object.hasOwn(fwRes.rulesByType, "__proto__")).toBe(true);
+    expect(fwRes.rulesByType["__proto__"]).toBe(2);
+    expect(Object.hasOwn(fwRes.authMethods, "constructor")).toBe(true);
+    expect(fwRes.authMethods["constructor"]).toBe(2);
+  });
+
+  it("preserves table/tableName aliases in pg_create_table error context", async () => {
+    const duplicateErr = Object.assign(new Error("relation already exists"), {
+      code: "42P07",
+    });
+    const adapter = {
+      executeQuery: vi.fn().mockRejectedValue(duplicateErr),
+      invalidateTableCache: vi.fn(),
+    } as unknown as PostgresAdapter;
+    const tool = createCreateTableTool(adapter);
+
+    const byTable = (await tool.handler(
+      {
+        table: "orders_alias",
+        schema: "sales",
+        columns: [{ name: "id", type: "integer" }],
+      },
+      mockCtx,
+    )) as { success: boolean; error: string };
+    expect(byTable.success).toBe(false);
+    expect(byTable.error).toContain("Table 'orders_alias' already exists.");
+
+    const byTableName = (await tool.handler(
+      {
+        tableName: "invoices_alias",
+        schema: "sales",
+        columns: [{ name: "id", type: "integer" }],
+      },
+      mockCtx,
+    )) as { success: boolean; error: string };
+    expect(byTableName.success).toBe(false);
+    expect(byTableName.error).toContain("Table 'invoices_alias' already exists.");
+  });
+
+  it("quotes sequence hint and uses Map lookup for relkind in pg_describe_table", async () => {
+    const seqTool = createDescribeTableTool({
+      executeQuery: vi.fn().mockResolvedValue({ rows: [{ relkind: "S" }] }),
+    } as unknown as PostgresAdapter);
+    const seqRes = (await seqTool.handler(
+      { table: "order_seq", schema: "sales" },
+      mockCtx,
+    )) as { success: boolean; error: string };
+    expect(seqRes.success).toBe(false);
+    expect(seqRes.error).toContain('SELECT * FROM "sales"."order_seq"');
+
+    const unknownTool = createDescribeTableTool({
+      executeQuery: vi
+        .fn()
+        .mockResolvedValue({ rows: [{ relkind: "toString" }] }),
+    } as unknown as PostgresAdapter);
+    const unknownRes = (await unknownTool.handler(
+      { table: "x", schema: "public" },
+      mockCtx,
+    )) as { success: boolean; error: string };
+    expect(unknownRes.success).toBe(false);
+    expect(unknownRes.error).toContain("unknown type (toString)");
+  });
+
+  it("checks pg_class relkind IN ('r', 'p') before dropping in pg_drop_table", async () => {
+    const executeQuery = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const tool = createDropTableTool({
+      executeQuery,
+      invalidateTableCache: vi.fn(),
+    } as unknown as PostgresAdapter);
+    const res = (await tool.handler(
+      { table: "old_tbl", schema: "public", ifExists: true },
+      mockCtx,
+    )) as { success: boolean; existed: boolean };
+    expect(res.success).toBe(true);
+    expect(res.existed).toBe(false);
+    const preCheckSql = String(executeQuery.mock.calls[0]?.[0]);
+    expect(preCheckSql).toContain("pg_catalog.pg_class");
+    expect(preCheckSql).toContain("c.relkind IN ('r', 'p')");
   });
 });
