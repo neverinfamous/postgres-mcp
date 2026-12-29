@@ -32,6 +32,24 @@ export function resolveMigrationSchema(schema?: string): string {
 }
 
 /**
+ * Verify a non-public target schema exists in pg_namespace.
+ * Throws ValidationError so formatHandlerErrorResponse maps it to SCHEMA_NOT_FOUND.
+ */
+export async function assertMigrationSchemaExists(
+  adapter: PostgresAdapter,
+  targetSchema: string,
+): Promise<void> {
+  if (targetSchema === "public") return;
+  const schemaCheck = await adapter.executeQuery(
+    `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS "schema_exists"`,
+    [targetSchema],
+  );
+  if (schemaCheck.rows && schemaCheck.rows[0]?.["schema_exists"] === false) {
+    throw new ValidationError(`schema "${targetSchema}" does not exist`);
+  }
+}
+
+/**
  * Build the CREATE TABLE DDL for the tracking table.
  * Accepts a pre-computed qualified table name (e.g. `_mcp_schema_versions`
  * or `"custom_schema"."_mcp_schema_versions"`) so the caller controls

@@ -258,6 +258,7 @@ async function executeMigrationApplyTx(
       }
     }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
+    const trimmedMsg = message.endsWith(".") ? message.slice(0, -1) : message;
     // [INVARIANT]: Must run after rollbackTransaction so the 'failed' audit row persists outside the aborted tx.
     const recorded = await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
     const rollbackNote = rolledBack
@@ -267,7 +268,7 @@ async function executeMigrationApplyTx(
       ? ""
       : " Failed to persist the 'failed' migration tracking record.";
     throw new QueryError(
-      `Migration "${parsed.version}" failed: ${message}.${rollbackNote}${recordNote}`,
+      `Migration "${parsed.version}" failed: ${trimmedMsg}.${rollbackNote}${recordNote}`,
     );
   }
 

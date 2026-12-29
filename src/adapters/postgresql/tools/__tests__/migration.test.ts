@@ -167,4 +167,53 @@ describe("migration tracking table relkind guard", () => {
       ]);
     },
   );
+
+  it("pg_migration_history returns SCHEMA_NOT_FOUND for nonexistent non-public schema", async () => {
+    const adapter = createMockPostgresAdapter();
+    adapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: false }],
+    });
+    const historyTool = getMigrationTools(
+      adapter as unknown as PostgresAdapter,
+    ).find((t) => t.name === "pg_migration_history")!;
+
+    const res = (await historyTool.handler(
+      { schema: "nonexistent_schema_xyz" },
+      createMockRequestContext(),
+    )) as { success: boolean; code?: string; error?: string };
+
+    expect(res.success).toBe(false);
+    expect(res.code).toBe("SCHEMA_NOT_FOUND");
+    expect(res.error).toContain("nonexistent_schema_xyz");
+  });
+
+  it("pg_migration_apply avoids double period when formatted error ends with a period", async () => {
+    const adapter = createMockPostgresAdapter();
+    const mockClient = {};
+    adapter.beginTransaction.mockResolvedValueOnce("tx-1");
+    adapter.getTransactionConnection.mockReturnValueOnce(mockClient);
+    adapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ relkind: "r" }] }) // ensureTrackingTable
+      .mockResolvedValueOnce({ rows: [] }) // checkDuplicateHash
+      .mockResolvedValueOnce({ rows: [] }); // recordMigrationFailure
+    adapter.executeOnConnection.mockRejectedValueOnce(
+      new Error('relation "nonexistent_table_xyz" does not exist.'),
+    );
+
+    const applyTool = getMigrationTools(
+      adapter as unknown as PostgresAdapter,
+    ).find((t) => t.name === "pg_migration_apply")!;
+
+    const res = (await applyTool.handler(
+      {
+        version: "test-apply-fail",
+        migrationSql: "ALTER TABLE nonexistent_table_xyz ADD COLUMN c INT;",
+      },
+      createMockRequestContext(),
+    )) as { success: boolean; error?: string };
+
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("Transaction was rolled back.");
+    expect(res.error).not.toContain("..");
+  });
 });

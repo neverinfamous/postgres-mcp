@@ -45,6 +45,7 @@ import {
 } from "../../../../utils/type-guards.js";
 import {
   TRACKING_TABLE,
+  assertMigrationSchemaExists,
   fenceMigrationField,
   fenceRollbackSql,
   formatRecord,
@@ -93,9 +94,10 @@ async function executeRollbackTransaction(
       }
     }
     const formatted = formatPostgresError(err, { tool: "pg_migration_rollback" });
+    const trimmedMsg = formatted.endsWith(".") ? formatted.slice(0, -1) : formatted;
     const fencedVer = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
     throw new ValidationError(
-      `Rollback failed for migration "${fencedVer}" (id: ${String(rowId)}): ${formatted}.${rolledBack ? " Transaction was rolled back." : " Rollback outcome could not be confirmed."}`,
+      `Rollback failed for migration "${fencedVer}" (id: ${String(rowId)}): ${trimmedMsg}.${rolledBack ? " Transaction was rolled back." : " Rollback outcome could not be confirmed."}`,
     );
   }
 
@@ -266,6 +268,8 @@ async function handleMigrationHistory(
   const limit = parsed.limit ?? 50;
   const offset = parsed.offset ?? 0;
 
+  await assertMigrationSchemaExists(adapter, targetSchema);
+
   const tableCheck = await adapter.executeQuery(
     `SELECT EXISTS (
       SELECT 1 FROM pg_tables
@@ -416,18 +420,7 @@ async function handleMigrationStatus(
   const targetSchema = resolveMigrationSchema(parsed.schema);
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
-  if (targetSchema !== "public") {
-    const schemaCheck = await adapter.executeQuery(
-      `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS "schema_exists"`,
-      [targetSchema],
-    );
-    if (
-      schemaCheck.rows &&
-      schemaCheck.rows[0]?.["schema_exists"] === false
-    ) {
-      throw new ValidationError(`schema "${targetSchema}" does not exist`);
-    }
-  }
+  await assertMigrationSchemaExists(adapter, targetSchema);
 
   const check = await adapter.executeQuery(
     `SELECT EXISTS (
