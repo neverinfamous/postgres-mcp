@@ -61,6 +61,8 @@ if ($containerCheck -notmatch "true") {
 }
 Write-Host "`nContainer: " -NoNewline; Write-Host "postgres-server" -ForegroundColor Green -NoNewline; Write-Host " is running"
 
+$failedSteps = 0
+
 # ============================================================================
 # Step 1: Drop test schemas
 # ============================================================================
@@ -85,6 +87,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test_schema and test_vector_schema"
 } else {
     Write-Error "Failed to drop schemas: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -110,6 +113,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test views"
 } else {
     Write-Error "Failed to drop test views: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -152,6 +156,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test functions, triggers, and sequences"
 } else {
     Write-Error "Failed to drop test functions/triggers/sequences: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -175,6 +180,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all temp_* tables"
 } else {
     Write-Error "Failed to drop temp_* tables: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -255,6 +261,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all test_* tables"
 } else {
     Write-Error "Failed to drop test_* tables: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -278,6 +285,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all ai_test_* tables"
 } else {
     Write-Error "Failed to drop ai_test_* tables: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -323,6 +331,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all accumulated artifact tables"
 } else {
     Write-Error "Failed to drop artifact tables: $result"
+    $failedSteps++
 }
 
 # ============================================================================
@@ -402,6 +411,13 @@ if (-not $SkipVerify) {
         $tableName = $entry.Key
         $expectedCount = $entry.Value
         $countResult = docker exec -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres -t -c "SELECT COUNT(*) FROM public.$tableName;" 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "    [fail] " -ForegroundColor Red -NoNewline
+            Write-Host "$tableName" -NoNewline
+            Write-Host " (query failed: $countResult)" -ForegroundColor Red
+            $allPassed = $false
+            continue
+        }
         $countStr = if ($countResult -is [array]) { $countResult -join "" } else { $countResult }
         $actualCount = [int]($countStr -replace '\s','')
 
@@ -435,12 +451,17 @@ if (-not $SkipVerify) {
     } else {
         Write-Host "`n  WARN " -ForegroundColor Yellow -NoNewline
         Write-Host "Some tables have unexpected row counts" -ForegroundColor Yellow
+        $failedSteps++
     }
 
     # Check for unexpected non-seed tables
     Write-Host "`n  Artifact check:" -ForegroundColor Yellow
     $allTablesResult = docker exec -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres -t -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;" 2>&1
-    $tableLines = if ($allTablesResult -is [array]) { $allTablesResult } else { $allTablesResult -split "`n" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to list public tables for artifact check: $allTablesResult"
+        $failedSteps++
+    }
+    $tableLines = if ($LASTEXITCODE -eq 0) { if ($allTablesResult -is [array]) { $allTablesResult } else { $allTablesResult -split "`n" } } else { @() }
     $unexpectedTables = @()
     foreach ($line in $tableLines) {
         $name = $line.Trim()
@@ -467,6 +488,13 @@ if (-not $SkipVerify) {
         Write-Host "    [OK] " -ForegroundColor Green -NoNewline
         Write-Host "No stale test artifacts found"
     }
+}
+
+if ($failedSteps -gt 0) {
+    Write-Host "`n+============================================================+" -ForegroundColor Red
+    Write-Host "|        Reset Completed with $failedSteps Failed Step(s) [ERR]        |" -ForegroundColor Red
+    Write-Host "+============================================================+`n" -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "`n+============================================================+" -ForegroundColor Green
