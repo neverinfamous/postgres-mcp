@@ -181,7 +181,20 @@ async function handleRoleRlsPolicies(
         ? parsed.schema
         : "public";
 
+    if (!isValidRoleOrTableIdent(schema)) {
+      return formatHandlerErrorResponse(
+        new ValidationError(`Invalid schema name: '${schema}'`),
+        { tool: "pg_role_rls_policies" },
+      );
+    }
+
     if (parsed.table) {
+      if (!isValidRoleOrTableIdent(parsed.table)) {
+        return formatHandlerErrorResponse(
+          new ValidationError(`Invalid table name: '${parsed.table}'`),
+          { tool: "pg_role_rls_policies" },
+        );
+      }
       const tableCheck = await adapter.executeQuery(
         `SELECT 1 FROM information_schema.tables
             WHERE table_schema = $1 AND table_name = $2`,
