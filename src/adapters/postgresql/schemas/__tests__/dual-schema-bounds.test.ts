@@ -503,11 +503,11 @@ describe("dual-schema registration vs. handler bounds", () => {
     ).toBe(false);
   });
 
-  it("enforces zero strict constraints (.int/.min/.max/.refine/.strict/z.preprocess) on all exported *SchemaBase definitions", () => {
+  let cachedSchemaBaseFiles: { rel: string; sf: ts.SourceFile }[] | undefined;
+  const loadSchemaBaseSourceFiles = (): { rel: string; sf: ts.SourceFile }[] => {
+    if (cachedSchemaBaseFiles) return cachedSchemaBaseFiles;
     const schemasRoot = join(process.cwd(), "src", "adapters", "postgresql", "schemas");
-    const violations: string[] = [];
-    const constraintRe = /\.(?:int|min|max|refine|strict)\(|z\.preprocess\(/;
-
+    const files: { rel: string; sf: ts.SourceFile }[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (entry.name === "__tests__") continue;
@@ -521,21 +521,32 @@ describe("dual-schema registration vs. handler bounds", () => {
         if (!sourceText.includes("SchemaBase")) continue;
         const sf = ts.createSourceFile(fullPath, sourceText, ts.ScriptTarget.Latest, false);
         const rel = relative(process.cwd(), fullPath).replace(/\\/g, "/");
-        for (const stmt of sf.statements) {
-          if (!ts.isVariableStatement(stmt)) continue;
-          for (const decl of stmt.declarationList.declarations) {
-            if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
-            if (!decl.initializer) continue;
-            const body = decl.initializer.getText(sf);
-            if (constraintRe.test(body)) {
-              violations.push(`${rel} :: ${decl.name.text}`);
-            }
+        files.push({ rel, sf });
+      }
+    };
+    walk(schemasRoot);
+    cachedSchemaBaseFiles = files;
+    return files;
+  };
+
+  it("enforces zero strict constraints (.int/.min/.max/.refine/.strict/z.preprocess) on all exported *SchemaBase definitions", () => {
+    const violations: string[] = [];
+    const constraintRe = /\.(?:int|min|max|refine|strict)\(|z\.preprocess\(/;
+
+    for (const { rel, sf } of loadSchemaBaseSourceFiles()) {
+      for (const stmt of sf.statements) {
+        if (!ts.isVariableStatement(stmt)) continue;
+        for (const decl of stmt.declarationList.declarations) {
+          if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
+          if (!decl.initializer) continue;
+          const body = decl.initializer.getText(sf);
+          if (constraintRe.test(body)) {
+            violations.push(`${rel} :: ${decl.name.text}`);
           }
         }
       }
-    };
+    }
 
-    walk(schemasRoot);
     expect(violations).toEqual([]);
   }, 15_000);
 
@@ -623,7 +634,6 @@ describe("dual-schema registration vs. handler bounds", () => {
   });
 
   it("keeps all window *SchemaBase fields optional and enforces schema on table-targeting *SchemaBase", () => {
-    const schemasRoot = join(process.cwd(), "src/adapters/postgresql/schemas");
     const windowRequiredViolations: string[] = [];
     const missingSchemaViolations: string[] = [];
     const exemptedNoSchema = new Set([
@@ -643,56 +653,39 @@ describe("dual-schema registration vs. handler bounds", () => {
       "SchemaDiffSchemaBase",
     ]);
 
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === "__tests__") continue;
-        const fullPath = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(fullPath);
-          continue;
-        }
-        if (!entry.name.endsWith(".ts")) continue;
-        const sf = ts.createSourceFile(
-          fullPath,
-          readFileSync(fullPath, "utf-8"),
-          ts.ScriptTarget.Latest,
-          true,
-        );
-        const rel = relative(process.cwd(), fullPath).replace(/\\/g, "/");
-        for (const stmt of sf.statements) {
-          if (!ts.isVariableStatement(stmt)) continue;
-          for (const decl of stmt.declarationList.declarations) {
-            if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
-            const name = decl.name.text;
-            const init = decl.initializer;
-            if (!init || !ts.isCallExpression(init)) continue;
-            if (init.expression.getText(sf) !== "z.object") continue;
-            const arg0 = init.arguments[0];
-            if (!arg0 || !ts.isObjectLiteralExpression(arg0)) continue;
-            let hasTableKey = false;
-            let hasSchemaKey = false;
-            for (const prop of arg0.properties) {
-              if (!ts.isPropertyAssignment(prop)) continue;
-              const propName = prop.name.getText(sf).replace(/['"]/g, "");
-              if (propName === "table" || propName === "tableName") hasTableKey = true;
-              if (propName === "schema") hasSchemaKey = true;
-              if (
-                rel.endsWith("stats/window.ts") &&
-                !prop.initializer.getText(sf).includes(".optional()")
-              ) {
-                windowRequiredViolations.push(`${rel} :: ${name}.${propName}`);
-              }
+    for (const { rel, sf } of loadSchemaBaseSourceFiles()) {
+      for (const stmt of sf.statements) {
+        if (!ts.isVariableStatement(stmt)) continue;
+        for (const decl of stmt.declarationList.declarations) {
+          if (!ts.isIdentifier(decl.name) || !decl.name.text.endsWith("SchemaBase")) continue;
+          const name = decl.name.text;
+          const init = decl.initializer;
+          if (!init || !ts.isCallExpression(init)) continue;
+          if (init.expression.getText(sf) !== "z.object") continue;
+          const arg0 = init.arguments[0];
+          if (!arg0 || !ts.isObjectLiteralExpression(arg0)) continue;
+          let hasTableKey = false;
+          let hasSchemaKey = false;
+          for (const prop of arg0.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const propName = prop.name.getText(sf).replace(/['"]/g, "");
+            if (propName === "table" || propName === "tableName") hasTableKey = true;
+            if (propName === "schema") hasSchemaKey = true;
+            if (
+              rel.endsWith("stats/window.ts") &&
+              !prop.initializer.getText(sf).includes(".optional()")
+            ) {
+              windowRequiredViolations.push(`${rel} :: ${name}.${propName}`);
             }
-            if (hasTableKey && !hasSchemaKey && !exemptedNoSchema.has(name)) {
-              missingSchemaViolations.push(`${rel} :: ${name}`);
-            }
+          }
+          if (hasTableKey && !hasSchemaKey && !exemptedNoSchema.has(name)) {
+            missingSchemaViolations.push(`${rel} :: ${name}`);
           }
         }
       }
-    };
+    }
 
-    walk(schemasRoot);
     expect(windowRequiredViolations).toEqual([]);
     expect(missingSchemaViolations).toEqual([]);
-  });
+  }, 15_000);
 });
