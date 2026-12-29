@@ -46,8 +46,10 @@ describe("SEP-2640 Bundled Agent Skills", () => {
     const catalog = await loadBundledSkillCatalog();
     expect(catalog).toBeDefined();
 
-    const server = new McpServer({ name: "test-pg-skills", version: "4.0.0" });
-    catalog?.attach(server);
+    const server = new McpServer(
+      { name: "test-pg-skills", version: "4.0.0" },
+      catalog !== undefined ? { extensions: [catalog] } : undefined,
+    );
 
     const client = new Client({ name: "test-skills-client", version: "1.0.0" });
     const [clientTransport, serverTransport] =

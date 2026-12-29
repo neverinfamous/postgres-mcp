@@ -19,7 +19,13 @@ const WIN32_RESERVED_DEVICE_RE =
   /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
 
 export function isWinReservedDeviceName(segment: string): boolean {
-  return WIN32_RESERVED_DEVICE_RE.test(segment.replace(/[. ]+$/, ""));
+  let end = segment.length;
+  while (end > 0) {
+    const ch = segment.charCodeAt(end - 1);
+    if (ch !== 46 && ch !== 32) break;
+    end--;
+  }
+  return WIN32_RESERVED_DEVICE_RE.test(segment.slice(0, end));
 }
 
 function getUnsafeWin32SegmentReason(pathStr: string): string | undefined {

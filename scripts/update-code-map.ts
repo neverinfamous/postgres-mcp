@@ -21,7 +21,7 @@ const BACKSLASH_RE = /\\/g;
 const PIPE_RE = /\|/g;
 const BACKTICK_RE = /`/g;
 const HTML_COMMENT_OPEN_RE = /<!--/g;
-const HTML_COMMENT_CLOSE_RE = /-->/g;
+const HTML_COMMENT_CLOSE_RE = /--!?>/g;
 const STR_COLLATOR = new Intl.Collator("en");
 const DYNAMIC_TABLE_RESOURCE = {
   uri: "postgres://table/{name}",

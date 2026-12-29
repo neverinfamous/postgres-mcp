@@ -273,8 +273,8 @@ function createMetricsRateLimiter(hostConfig: HttpTransportConfig): {
       const bearerToken = extractBearerToken(req.headers.authorization);
       const hasValidBearer =
         authToken !== undefined &&
-        bearerToken !== null &&
-        verifyBearerTokenConstantTime(bearerToken, authToken);
+        verifyBearerTokenConstantTime(bearerToken ?? "", authToken) &&
+        bearerToken !== null;
       if (hasValidBearer) return true;
       const limit = checkRateLimit(req, rateLimitConfig, rateLimitMap);
       if (limit.allowed) return true;

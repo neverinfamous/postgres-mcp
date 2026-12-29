@@ -79,7 +79,7 @@ function mapReadError(err: unknown, label: string, displayPath: string): never {
   if (code === "ENOENT") {
     throw new ConfigurationError(`${label} file not found: ${displayPath}`);
   }
-  if (code === "ELOOP") {
+  if (code === "ELOOP" || code === "EISDIR") {
     throw new ConfigurationError(
       `${label} must be a regular non-symlink file: ${displayPath}`,
     );
@@ -128,15 +128,6 @@ export function readBoundedRegularFile(
   let fd: number | undefined;
   try {
     assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
-    const preStat = lstatSync(resolved, { bigint: true, throwIfNoEntry: false });
-    if (!preStat) {
-      throw new ConfigurationError(`${label} file not found: ${safeDisplayPath}`);
-    }
-    if (preStat.isSymbolicLink() || !preStat.isFile()) {
-      throw new ConfigurationError(
-        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
-      );
-    }
 
     fd = openSync(
       resolved,
@@ -148,9 +139,15 @@ export function readBoundedRegularFile(
         `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
       );
     }
+    const postStat = lstatSync(resolved, { bigint: true, throwIfNoEntry: false });
+    if (!postStat || postStat.isSymbolicLink() || !postStat.isFile()) {
+      throw new ConfigurationError(
+        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
+      );
+    }
     if (
-      preStat.ino !== 0n &&
-      (st.dev !== preStat.dev || st.ino !== preStat.ino)
+      postStat.ino !== 0n &&
+      (st.dev !== postStat.dev || st.ino !== postStat.ino)
     ) {
       throw new ConfigurationError(
         `${label} changed during read (TOCTOU mismatch): ${safeDisplayPath}`,

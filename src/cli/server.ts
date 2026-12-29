@@ -57,6 +57,7 @@ export async function startStdioServer(
       "SECURITY WARNING: ALLOWED_IO_ROOTS is empty. Set ALLOWED_IO_ROOTS or --allowed-io-roots to confine host filesystem paths.",
     );
   }
+  const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
   const server = new PostgresMcpServer({
     name: "postgres-mcp",
     version: VERSION,
@@ -64,6 +65,7 @@ export async function startStdioServer(
     toolFilter,
     auditConfig,
     openTelemetry,
+    sharedSkillCatalog,
     ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
     ...(metricsOptions?.metricsExport !== undefined
       ? { metricsExport: metricsOptions.metricsExport }

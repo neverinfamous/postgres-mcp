@@ -64,26 +64,38 @@ function checkSkillsRpcScope(
   return true;
 }
 
-function checkSingleRpcMessage(
-  msg: Record<string, unknown>,
-  res: ServerResponse,
-  authCtx: ReturnType<typeof getAuthContext>,
-  databaseName?: string,
-): boolean {
-  if (!authCtx?.authenticated) {
-    return true;
-  }
+type RpcMethodScopeCategory = "skills" | "prompt" | "resource" | "other";
 
-  const method = msg["method"];
-  if (typeof method !== "string") {
-    return true;
-  }
+const RPC_METHOD_SCOPE_MAP: ReadonlyMap<string, RpcMethodScopeCategory> =
+  new Map<string, RpcMethodScopeCategory>([
+    ["prompts/get", "prompt"],
+    ["resources/read", "resource"],
+    ["resources/directory/read", "resource"],
+    ["resources/subscribe", "resource"],
+    ["resources/unsubscribe", "resource"],
+  ]);
 
-  if (method.startsWith("skills/")) {
-    return checkSkillsRpcScope(res, authCtx, databaseName);
-  }
+function classifyRpcMethod(method: string): RpcMethodScopeCategory {
+  if (method.startsWith("skills/")) return "skills";
+  return RPC_METHOD_SCOPE_MAP.get(method) ?? "other";
+}
 
-  if (method === "prompts/get") {
+type AuthenticatedAuthCtx = NonNullable<ReturnType<typeof getAuthContext>>;
+
+const RPC_SCOPE_HANDLERS: Readonly<
+  Record<
+    RpcMethodScopeCategory,
+    (
+      msg: Record<string, unknown>,
+      res: ServerResponse,
+      authCtx: AuthenticatedAuthCtx,
+      databaseName?: string,
+    ) => boolean
+  >
+> = {
+  skills: (_msg, res, authCtx, databaseName) =>
+    checkSkillsRpcScope(res, authCtx, databaseName),
+  prompt: (_msg, res, authCtx) => {
     try {
       authorizePromptRead(authCtx);
       return true;
@@ -91,14 +103,8 @@ function checkSingleRpcMessage(
       writeOAuthForbidden(res, err);
       return false;
     }
-  }
-
-  if (
-    method === "resources/read" ||
-    method === "resources/directory/read" ||
-    method === "resources/subscribe" ||
-    method === "resources/unsubscribe"
-  ) {
+  },
+  resource: (msg, res, authCtx, databaseName) => {
     const params = isRecord(msg["params"]) ? msg["params"] : undefined;
     const uri = typeof params?.["uri"] === "string" ? params["uri"] : "";
     // [BOUNDARY]: Pre-SDK checks `SCOPES.READ`; `readDynamicTablePayload` and `enforceSubscriptionScope` enforce `pg_describe_table` (`db:{name}` & granular scopes).
@@ -116,9 +122,27 @@ function checkSingleRpcMessage(
       writeOAuthForbidden(res, err);
       return false;
     }
+  },
+  other: () => true,
+};
+
+function checkSingleRpcMessage(
+  msg: Record<string, unknown>,
+  res: ServerResponse,
+  authCtx: ReturnType<typeof getAuthContext>,
+  databaseName?: string,
+): boolean {
+  if (!authCtx?.authenticated) {
+    return true;
   }
 
-  return true;
+  const method = msg["method"];
+  if (typeof method !== "string") {
+    return true;
+  }
+
+  const category = classifyRpcMethod(method);
+  return RPC_SCOPE_HANDLERS[category](msg, res, authCtx, databaseName);
 }
 
 /**

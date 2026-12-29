@@ -245,10 +245,18 @@ function buildPinnedRequestOptions(
   return { isHttps, reqOpts };
 }
 
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) {
+    end--;
+  }
+  return url.slice(0, end);
+}
+
 export async function executePatroniPinnedRequest(
   opts: PatroniHttpRequestOptions,
 ): Promise<PatroniHttpResponse> {
-  const fullUrl = `${opts.baseUrl.replace(/\/+$/, "")}${opts.path}`;
+  const fullUrl = `${stripTrailingSlashes(opts.baseUrl)}${opts.path}`;
   let dnsTimer: NodeJS.Timeout | undefined;
   let raceSettled = false;
   const dnsPromise = resolveAndValidatePatroniTarget(

@@ -24,7 +24,6 @@ import {
   rollbackPartialServerInit,
   runStopStep,
 } from "./mcp-server-lifecycle.js";
-import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import type { SubscriptionManager } from "./subscription-manager.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import {
@@ -107,7 +106,6 @@ export class PostgresMcpServer {
   private readonly metricsAuthToken: string | undefined;
   private readonly metricsAllowUnauthenticatedNetwork: boolean | undefined;
   private skillCatalog: SkillCatalog | null = null;
-  private skillsAttached = false;
   private ownsAuditLifecycle = false;
   private ownsSubscriptionLifecycle = false;
   private stopHealthPoller: (() => void) | null = null;
@@ -144,14 +142,19 @@ export class PostgresMcpServer {
       buildServerInstructions(this.filterConfig.enabledTools);
     const stateless = config.stateless === true;
 
-    this.mcpServer = new McpServer(
-      { name: config.name, version: config.version },
-      buildSdkServerOptions({ instructions, stateless, openTelemetry: config.openTelemetry }),
-    );
-
     if (config.sharedSkillCatalog !== undefined) {
       this.skillCatalog = config.sharedSkillCatalog;
     }
+
+    this.mcpServer = new McpServer(
+      { name: config.name, version: config.version },
+      buildSdkServerOptions({
+        instructions,
+        stateless,
+        openTelemetry: config.openTelemetry,
+        skillCatalog: this.skillCatalog,
+      }),
+    );
 
     const subInit = initSubscriptionSubsystem({
       mcpServer: this.mcpServer,
@@ -218,13 +221,6 @@ export class PostgresMcpServer {
     }
   }
 
-  private attachSkillsIfReady(): void {
-    if (!this.skillsAttached && this.skillCatalog !== null) {
-      this.skillCatalog.attach(this.mcpServer);
-      this.skillsAttached = true;
-    }
-  }
-
   /**
    * Register all tools, resources, prompts, and bundled SEP-2640 skills
    */
@@ -256,7 +252,6 @@ export class PostgresMcpServer {
     );
 
     this.adapter.registerPrompts(this.mcpServer);
-    this.attachSkillsIfReady();
 
     if (!this.quietRegistration) {
       logger.info("Components registered", {
@@ -273,7 +268,6 @@ export class PostgresMcpServer {
    */
   async start(): Promise<void> {
     try {
-      this.skillCatalog ??= (await loadBundledSkillCatalog()) ?? null;
       if (this.stopped) return;
       this.registerComponents();
 

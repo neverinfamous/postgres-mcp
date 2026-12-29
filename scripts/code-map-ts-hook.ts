@@ -64,10 +64,6 @@ function tryParseLocalFileUrl(rawUrl: string): string | null {
 export function readRegularFileBounded(
   filePath: string,
 ): { content: string; mode: number } {
-    const preStat = fs.lstatSync(filePath, { bigint: true });
-    if (preStat.isSymbolicLink() || !preStat.isFile()) {
-      throw new Error(`Refusing symlink or non-regular file: ${filePath}`);
-    }
     const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
     const fd = fs.openSync(filePath, openFlags);
     try {
@@ -75,8 +71,13 @@ export function readRegularFileBounded(
       if (!stat.isFile()) {
         throw new Error(`Refusing non-regular file: ${filePath}`);
       }
-      if (!fs.constants.O_NOFOLLOW && (stat.dev !== preStat.dev || stat.ino !== preStat.ino)) {
-        throw new Error(`Refusing file replaced during open (TOCTOU): ${filePath}`);
+      const postStat = fs.lstatSync(filePath, { bigint: true });
+      if (
+        postStat.isSymbolicLink() ||
+        !postStat.isFile() ||
+        (postStat.ino !== 0n && (stat.dev !== postStat.dev || stat.ino !== postStat.ino))
+      ) {
+        throw new Error(`Refusing symlink or replaced file during open (TOCTOU): ${filePath}`);
       }
       if (stat.size > BigInt(MAX_CODE_MAP_BYTES)) {
         throw new Error(`File exceeds ${String(MAX_CODE_MAP_BYTES)}-byte safety cap: ${filePath}`);

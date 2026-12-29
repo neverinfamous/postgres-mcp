@@ -7,6 +7,7 @@
  */
 
 import type { McpServerOptions, SdkLogger } from "@modelcontextprotocol/server";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { MAX_TOOL_INPUT_ELEMENTS } from "../adapters/mcp-registry.js";
 import { logger } from "../utils/logger.js";
 import {
@@ -94,6 +95,7 @@ export interface BuildSdkServerOptionsParams {
   instructions: string;
   stateless?: boolean | undefined;
   openTelemetry?: boolean | undefined;
+  skillCatalog?: SkillCatalog | null | undefined;
 }
 
 /**
@@ -120,5 +122,8 @@ export function buildSdkServerOptions(
     },
     maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
     ...(params.openTelemetry === true ? { openTelemetry: true } : {}),
+    ...(params.skillCatalog != null
+      ? { extensions: [params.skillCatalog] }
+      : {}),
   };
 }

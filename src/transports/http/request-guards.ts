@@ -115,8 +115,8 @@ export function shouldEnforceRequestLimits(
   const hasValidStaticBearer =
     config.authToken !== undefined &&
     config.resourceServer === undefined &&
-    bearerToken !== null &&
-    verifyBearerTokenConstantTime(bearerToken, config.authToken);
+    verifyBearerTokenConstantTime(bearerToken ?? "", config.authToken) &&
+    bearerToken !== null;
   return {
     enforce: !hasValidStaticBearer,
     staticBearerVerified: hasValidStaticBearer,

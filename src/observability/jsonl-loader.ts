@@ -105,22 +105,13 @@ export class JsonlDeltaLoader {
   private openVerifiedFile(): { fd: number; stat: BigIntStats } | null {
     const noFollow = fsConstants.O_NOFOLLOW ?? 0;
     const nonBlock = fsConstants.O_NONBLOCK ?? 0;
-    let preStat: BigIntStats;
-    try {
-      preStat = lstatSync(this.filePath, { bigint: true });
-      if (preStat.isSymbolicLink() || !preStat.isFile()) return null;
-    } catch (err: unknown) {
-      const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
-      if (code === "ENOENT") return null;
-      throw err;
-    }
     const openFlags = fsConstants.O_RDONLY | noFollow | nonBlock;
     let fd: number;
     try {
       fd = openSync(this.filePath, openFlags);
     } catch (err: unknown) {
       const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
-      if (code === "ENOENT") return null;
+      if (code === "ENOENT" || code === "ELOOP" || code === "EISDIR") return null;
       throw err;
     }
     try {
@@ -129,10 +120,15 @@ export class JsonlDeltaLoader {
         closeSync(fd);
         return null;
       }
-      // [BOUNDARY]: Skip dev/ino equality only on filesystems reporting synthetic zero inodes (preStat.ino === 0n).
+      const postStat = lstatSync(this.filePath, { bigint: true });
+      if (postStat.isSymbolicLink() || !postStat.isFile()) {
+        closeSync(fd);
+        return null;
+      }
+      // [BOUNDARY]: Skip dev/ino equality only on filesystems reporting synthetic zero inodes (postStat.ino === 0n).
       if (
-        preStat.ino !== 0n &&
-        (stat.dev !== preStat.dev || stat.ino !== preStat.ino)
+        postStat.ino !== 0n &&
+        (stat.dev !== postStat.dev || stat.ino !== postStat.ino)
       ) {
         closeSync(fd);
         return null;
@@ -140,6 +136,8 @@ export class JsonlDeltaLoader {
       return { fd, stat };
     } catch (err: unknown) {
       closeSync(fd);
+      const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
+      if (code === "ENOENT") return null;
       throw err;
     }
   }

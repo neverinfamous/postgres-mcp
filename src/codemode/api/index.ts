@@ -77,8 +77,7 @@ export class PgApi {
     // surface as a 1-tool wrapper for all 319 underlying tools; selective filters
     // (e.g. `core,codemode`, `readonly,+codemode`, `-admin`) still restrict `pg.*`.
     const effectiveAllowed =
-      rawAllowed !== null &&
-      rawAllowed.size === 1 &&
+      rawAllowed?.size === 1 &&
       rawAllowed.has("pg_execute_code")
         ? null
         : rawAllowed;

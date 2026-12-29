@@ -366,24 +366,28 @@ function assertNoSymlinkAncestors(dir: string): void {
  * on `ENOENT` or `ENOTDIR`; throws on symlinks, non-regular files, or identity swaps.
  */
 export function readRegularFileNoFollow(filePath: string): string | undefined {
-  let pre: fs.BigIntStats;
+  let fd: number;
   try {
-    pre = fs.lstatSync(filePath, { bigint: true });
+    fd = fs.openSync(
+      filePath,
+      fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0),
+    );
   } catch (err: unknown) {
     if (isMissingPathErr(err)) return undefined;
     throw err;
   }
-  if (pre.isSymbolicLink() || !pre.isFile()) {
-    throw new Error(`Refusing to read symlink or non-regular file: ${filePath}`);
-  }
-  const fd = fs.openSync(
-    filePath,
-    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0),
-  );
   try {
     const st = fs.fstatSync(fd, { bigint: true });
-    if (!st.isFile() || st.dev !== pre.dev || st.ino !== pre.ino) {
-      throw new Error(`Refusing to read file after identity changed: ${filePath}`);
+    if (!st.isFile()) {
+      throw new Error(`Refusing to read symlink or non-regular file: ${filePath}`);
+    }
+    const post = fs.lstatSync(filePath, { bigint: true });
+    if (
+      post.isSymbolicLink() ||
+      !post.isFile() ||
+      (post.ino !== 0n && (st.dev !== post.dev || st.ino !== post.ino))
+    ) {
+      throw new Error(`Refusing to read symlink or file after identity changed: ${filePath}`);
     }
     return fs.readFileSync(fd, "utf8");
   } finally {

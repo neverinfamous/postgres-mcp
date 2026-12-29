@@ -13,7 +13,7 @@ RUN apk upgrade --no-cache && \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Install pnpm and all dependencies (including devDependencies for build)
-RUN npm install -g pnpm@12.29.0 && \
+RUN npm install -g pnpm@12.31.0 && \
     pnpm install --frozen-lockfile
 
 # Copy source code
@@ -33,7 +33,7 @@ WORKDIR /app
 
 # Security Notes:
 # - Alpine OS packages are upgraded via `apk upgrade --no-cache` plus `zlib>=1.3.2-r0` and `musl>=1.2.6-r6` from Alpine edge.
-# - Runtime vs bundled: production dependencies are installed via `pnpm@12.29.0` in the builder stage and pruned with `pnpm prune --prod`.
+# - Runtime vs bundled: production dependencies are installed via `pnpm@12.31.0` in the builder stage and pruned with `pnpm prune --prod`.
 #   `npm`, `npx`, and `corepack` are removed from the production image to eliminate bundled npm CVEs (tar, diff, minimatch, picomatch, brace-expansion).
 # - Transitive runtime packages are pinned via `pnpm-workspace.yaml` `overrides` (`cross-spawn`, `minimatch`).
 

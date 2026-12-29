@@ -348,11 +348,11 @@ export function tryConsumeRegtypeCoercion(
     const single = matchRegtypeOrNamespaceAt(tokens, typeEnd - 1);
     const qual = matchRegtypeOrNamespaceAt(tokens, typeEnd - 3);
     const asSingle =
-      single !== null && single.endIdx === typeEnd && tokens[typeEnd - 2]?.kind === "word" && tokens[typeEnd - 2]?.lower === "as";
+      single?.endIdx === typeEnd && tokens[typeEnd - 2]?.kind === "word" && tokens[typeEnd - 2]?.lower === "as";
     const asQual =
-      qual !== null && qual.endIdx === typeEnd && tokens[typeEnd - 4]?.kind === "word" && tokens[typeEnd - 4]?.lower === "as";
+      qual?.endIdx === typeEnd && tokens[typeEnd - 4]?.kind === "word" && tokens[typeEnd - 4]?.lower === "as";
     if (!asSingle && !asQual) return { matched: false, ok: true, endIdx: i };
-    const kind = asSingle ? single.kind : qual?.kind;
+    const kind = asSingle ? single?.kind : qual?.kind;
     if (kind === undefined || kind === "regfail" || isArray) {
       return { matched: true, ok: false, endIdx: rparenIdx };
     }
