@@ -86,7 +86,7 @@ export function createListCollectionsTool(
         const query = `
           SELECT
             c.relname AS name,
-            pg_stat_get_live_tuples(c.oid)::int AS "rowCount",
+            COALESCE(NULLIF(pg_stat_get_live_tuples(c.oid), 0), GREATEST(c.reltuples::bigint, 0))::int AS "rowCount",
             pg_size_pretty(pg_total_relation_size(c.oid)) AS size
           FROM pg_catalog.pg_class c
           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

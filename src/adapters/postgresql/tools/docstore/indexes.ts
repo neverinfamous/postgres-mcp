@@ -13,7 +13,11 @@ import type {
 } from "../../../../types/index.js";
 import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import {
+  MAX_IDENTIFIER_LENGTH,
+  sanitizeIdentifier,
+  truncateUtf8Bytes,
+} from "../../../../utils/identifiers.js";
 import {
   isValidSqlIdentifier,
   checkCollectionExists,
@@ -92,7 +96,13 @@ async function handleCreateDocIndex(
         tool: "pg_doc_create_index",
       });
     }
-    if (!isValidSqlIdentifier(name)) {
+    const indexName =
+      name ??
+      truncateUtf8Bytes(
+        `idx_${collection}_${(fields[0]?.path ?? "unknown").replace(/[^a-zA-Z0-9]/g, "_")}`,
+        MAX_IDENTIFIER_LENGTH,
+      );
+    if (!isValidSqlIdentifier(indexName)) {
       return formatHandlerErrorResponse(new Error("Invalid index name"), {
         tool: "pg_doc_create_index",
       });
@@ -124,10 +134,10 @@ async function handleCreateDocIndex(
     const cols = fields.map(buildIndexExpression).join(", ");
 
     await adapter.executeQuery(
-      `CREATE ${uniqueClause}INDEX ${sanitizeIdentifier(name)} ON ${tableRef} (${cols})`,
+      `CREATE ${uniqueClause}INDEX ${sanitizeIdentifier(indexName)} ON ${tableRef} (${cols})`,
     );
     adapter.invalidateSchemaCache();
-    return { success: true, index: name };
+    return { success: true, index: indexName };
   } catch (err) {
     return formatHandlerErrorResponse(err, { tool: "pg_doc_create_index" });
   }

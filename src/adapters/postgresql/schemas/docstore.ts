@@ -90,7 +90,10 @@ export const CreateCollectionSchema = z.preprocess(
 export const DropCollectionSchemaBase = z.object({
   name: z.string().optional().describe("Collection name to drop"),
   collection: z.string().optional().describe("Alias for name"),
-  schema: z.unknown().optional(),
+  schema: z
+    .unknown()
+    .optional()
+    .describe("Schema name (defaults to 'public')"),
   ifExists: z
     .unknown()
     .optional()
@@ -181,7 +184,10 @@ export const FindSchema = z.object({
  */
 export const AddDocSchemaBase = z.object({
   collection: z.string().optional().describe("Collection name"),
-  schema: z.unknown().optional(),
+  schema: z
+    .unknown()
+    .optional()
+    .describe("Schema name (defaults to 'public')"),
   documents: z.unknown().optional().describe("Documents to add"),
 });
 
@@ -301,7 +307,7 @@ export const CreateDocIndexSchema = z.preprocess(
   z.object({
     collection: z.string(),
     schema: z.string().optional(),
-    name: z.string(),
+    name: z.string().optional(),
     fields: z.array(
       z.object({
         path: z.string(),
