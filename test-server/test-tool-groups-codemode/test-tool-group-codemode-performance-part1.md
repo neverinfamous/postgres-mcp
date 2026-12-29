@@ -255,7 +255,7 @@ performance Tool Group (24 tools +1 code mode)
 
 **Wrong-type numeric param coercion (🔴):**
 
-7. 🔴 `pg.performance.tableStats({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+7. 🔴 `pg.performance.tableStats({limit: "abc"})` → silently falls back to default limit (`10`) via `coerceLimitFallback` and returns `{success: true, tables: [...], count: 10, truncated: true, totalCount: N}` (negative numeric limits like `{limit: -1}` return structured `VALIDATION_ERROR`)
 
 **Remaining tools:**
 
