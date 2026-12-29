@@ -216,4 +216,34 @@ describe("migration tracking table relkind guard", () => {
     expect(res.error).toContain("Transaction was rolled back.");
     expect(res.error).not.toContain("..");
   });
+
+  it.each([
+    ["pg_migration_record", { version: "   ", migrationSql: "SELECT 1" }],
+    ["pg_migration_record", { version: "1.0.0", migrationSql: "   " }],
+    ["pg_migration_apply", { version: "", migrationSql: "SELECT 1" }],
+    ["pg_migration_apply", { version: "1.0.0", migrationSql: "\t\n" }],
+  ])(
+    "%s rejects blank/whitespace-only version or migrationSql with VALIDATION_ERROR",
+    async (toolName, args) => {
+      const adapter = createMockPostgresAdapter();
+      const tool = getMigrationTools(
+        adapter as unknown as PostgresAdapter,
+      ).find((t) => t.name === toolName)!;
+
+      const res = (await tool.handler(args, createMockRequestContext())) as {
+        success: boolean;
+        error?: string;
+        code?: string;
+        category?: string;
+        recoverable?: boolean;
+      };
+
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("VALIDATION_ERROR");
+      expect(res.category).toBe("validation");
+      expect(res.recoverable).toBe(false);
+      expect(res.error).toContain("must not be empty or whitespace-only");
+      expect(adapter.executeQuery).not.toHaveBeenCalled();
+    },
+  );
 });

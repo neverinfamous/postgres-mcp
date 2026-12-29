@@ -58,12 +58,20 @@ const MigrationRecordParseSchema = z.object({
   schema: z.string().optional(),
   version: z
     .string()
+    .refine((v) => v.trim().length > 0, {
+      error: "version must not be empty or whitespace-only",
+    })
     .describe("Version identifier (e.g., '1.0.0', '2024-01-15-add-users')"),
   description: z
     .string()
     .optional()
     .describe("Human-readable description of the migration"),
-  migrationSql: z.string().describe("The DDL/SQL statements applied"),
+  migrationSql: z
+    .string()
+    .refine((v) => v.trim().length > 0, {
+      error: "migrationSql must not be empty or whitespace-only",
+    })
+    .describe("The DDL/SQL statements applied"),
   rollbackSql: z.string().optional().describe("SQL to reverse this migration"),
   sourceSystem: z
     .string()
