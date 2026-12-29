@@ -10,12 +10,13 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { ValidationError } from "../../../../types/index.js";
+import { TransactionError, ValidationError } from "../../../../types/index.js";
 import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   formatHandlerErrorResponse,
   formatPostgresError,
+  getPgSqlState,
 } from "../core/error-helpers.js";
 import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
@@ -62,16 +63,12 @@ async function executeRollbackTransaction(
 ): Promise<Record<string, unknown>> {
   const progress = buildProgressContext(context);
   const transactionId = await adapter.beginTransaction();
+  let commitAttempted = false;
   try {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) throw new Error("Could not acquire transaction connection");
 
-    await sendProgress(
-      progress,
-      1,
-      3,
-      `Rolling back migration ${rowVersion}...`,
-    );
+    await sendProgress(progress, 1, 3, `Rolling back migration ${rowVersion}...`);
     await adapter.executeOnConnection(client, rollbackSql);
     await sendProgress(progress, 2, 3, "Updating migration status...");
     await adapter.executeOnConnection(
@@ -79,14 +76,19 @@ async function executeRollbackTransaction(
       `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = $1`,
       [rowId],
     );
+    commitAttempted = true;
     await adapter.commitTransaction(transactionId);
   } catch (err: unknown) {
     let rolledBack = false;
-    try {
-      await adapter.rollbackTransaction(transactionId);
-      rolledBack = true;
-    } catch (rollbackErr: unknown) {
-      logger.warn("Best-effort migration rollback failed", { module: "ADAPTER" as const, transactionId, error: sanitizeLogText(rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)) });
+    if (commitAttempted) {
+      rolledBack = err instanceof TransactionError || getPgSqlState(err) !== undefined;
+    } else {
+      try {
+        await adapter.rollbackTransaction(transactionId);
+        rolledBack = true;
+      } catch (rollbackErr: unknown) {
+        logger.warn("Best-effort migration rollback failed", { module: "ADAPTER" as const, transactionId, error: sanitizeLogText(rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)) });
+      }
     }
     const formatted = formatPostgresError(err, { tool: "pg_migration_rollback" });
     const fencedVer = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
@@ -95,12 +97,7 @@ async function executeRollbackTransaction(
     );
   }
 
-  await sendProgress(
-    progress,
-    3,
-    3,
-    `Migration ${rowVersion} rolled back`,
-  );
+  await sendProgress(progress, 3, 3, `Migration ${rowVersion} rolled back`);
   adapter.invalidateSchemaCache();
 
   const nonce = createResponseFenceNonce();

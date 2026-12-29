@@ -144,6 +144,7 @@ async function recreateViewAtomically(
     );
   }
   const txId = await adapter.beginTransaction();
+  let commitAttempted = false;
   try {
     const client = adapter.getTransactionConnection(txId);
     if (!client) {
@@ -151,15 +152,18 @@ async function recreateViewAtomically(
     }
     await adapter.executeOnConnection(client, dropSql);
     await adapter.executeOnConnection(client, retrySql);
+    commitAttempted = true;
     await adapter.commitTransaction(txId);
   } catch (txErr: unknown) {
-    await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
-      const msg =
-        rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
-      logger.warning(
-        `Failed to roll back view replacement transaction ${sanitizeLogText(txId)}: ${sanitizeLogText(msg)}`,
-      );
-    });
+    if (!commitAttempted) {
+      await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
+        const msg =
+          rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+        logger.warning(
+          `Failed to roll back view replacement transaction ${sanitizeLogText(txId)}: ${sanitizeLogText(msg)}`,
+        );
+      });
+    }
     throw txErr;
   }
 }

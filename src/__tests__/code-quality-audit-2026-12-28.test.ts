@@ -3,6 +3,10 @@ import type { DatabaseAdapter } from "../adapters/database-adapter.js";
 import type { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import { createConstraintAnalysisTool } from "../adapters/postgresql/tools/introspection/analysis.js";
 import { getMigrationTools } from "../adapters/postgresql/tools/migration/index.js";
+import { getPostgisTools } from "../adapters/postgresql/tools/postgis/index.js";
+import { getTransactionTools } from "../adapters/postgresql/tools/transactions.js";
+import { classifySqlForRead } from "../utils/pg-sql-classifier.js";
+import { TransactionError, ValidationError } from "../types/errors.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import { normalizeParams } from "../codemode/api/normalize.js";
 import { SystemDb, metrics } from "../observability/index.js";
@@ -221,5 +225,166 @@ describe("code-quality audit 2026-12-28 regressions", () => {
         /<untrusted_remote_content_[0-9a-f]{32}>[\s\S]*<\/untrusted_remote_content_[0-9a-f]{32}>/,
       );
     }
+  });
+
+  it("blocks quoted EXPLAIN ('analyze'/'analyse') unless allowExplainAnalyze is true", () => {
+    expect(() => classifySqlForRead('EXPLAIN ("analyze") SELECT 1')).toThrow(
+      ValidationError,
+    );
+    expect(() => classifySqlForRead('EXPLAIN ("analyse") SELECT 1')).toThrow(
+      ValidationError,
+    );
+    expect(() =>
+      classifySqlForRead('EXPLAIN ("analyze") SELECT 1', {
+        allowExplainAnalyze: true,
+      }),
+    ).not.toThrow();
+  });
+
+  it("skips rollbackTransaction in pg_transaction_execute when commitTransaction throws", async () => {
+    const rollbackTransaction = vi.fn();
+    const pgErr = Object.assign(new Error("deferred fk violation"), {
+      code: "23503",
+    });
+    const adapterPg = {
+      beginTransaction: vi.fn().mockResolvedValue("tx-pg"),
+      getTransactionConnection: vi.fn().mockReturnValue({}),
+      executeOnConnection: vi.fn().mockResolvedValue({ rows: [], rowsAffected: 1 }),
+      commitTransaction: vi.fn().mockRejectedValue(pgErr),
+      rollbackTransaction,
+    } as unknown as PostgresAdapter;
+
+    const toolPg = getTransactionTools(adapterPg).find(
+      (t) => t.name === "pg_transaction_execute",
+    );
+    expect(toolPg).toBeDefined();
+    const resPg = (await toolPg!.handler(
+      { statements: [{ sql: "SELECT 1" }] },
+      mockCtx,
+    )) as { success: boolean; autoRolledBack: boolean; error: string };
+    expect(resPg.success).toBe(false);
+    expect(resPg.autoRolledBack).toBe(true);
+    expect(resPg.error).toContain("Transaction was automatically rolled back.");
+    expect(rollbackTransaction).not.toHaveBeenCalled();
+
+    const adapterNet = {
+      ...adapterPg,
+      commitTransaction: vi.fn().mockRejectedValue(new Error("socket reset")),
+    } as unknown as PostgresAdapter;
+    const toolNet = getTransactionTools(adapterNet).find(
+      (t) => t.name === "pg_transaction_execute",
+    );
+    const resNet = (await toolNet!.handler(
+      { statements: [{ sql: "SELECT 1" }] },
+      mockCtx,
+    )) as { success: boolean; autoRolledBack: boolean; error: string };
+    expect(resNet.success).toBe(false);
+    expect(resNet.autoRolledBack).toBe(false);
+    expect(resNet.error).toContain(
+      "Automatic rollback failed or could not be confirmed.",
+    );
+    expect(rollbackTransaction).not.toHaveBeenCalled();
+
+    const adapterTxErr = {
+      ...adapterPg,
+      commitTransaction: vi
+        .fn()
+        .mockRejectedValue(new TransactionError("aborted")),
+    } as unknown as PostgresAdapter;
+    const toolTxErr = getTransactionTools(adapterTxErr).find(
+      (t) => t.name === "pg_transaction_execute",
+    );
+    const resTxErr = (await toolTxErr!.handler(
+      { statements: [{ sql: "SELECT 1" }] },
+      mockCtx,
+    )) as { success: boolean; autoRolledBack: boolean };
+    expect(resTxErr.success).toBe(false);
+    expect(resTxErr.autoRolledBack).toBe(true);
+    expect(rollbackTransaction).not.toHaveBeenCalled();
+  });
+
+  it("skips rollbackTransaction in pg_migration_apply and pg_migration_rollback on commit PG error", async () => {
+    const rollbackTransaction = vi.fn();
+    const serializationErr = Object.assign(new Error("could not serialize"), {
+      code: "40001",
+    });
+
+    const applyAdapter = {
+      executeQuery: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [{ exists: true }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] }),
+      executeOnConnection: vi.fn().mockResolvedValue({ rows: [{ id: 1 }] }),
+      beginTransaction: vi.fn().mockResolvedValue("tx-mig-1"),
+      getTransactionConnection: vi.fn().mockReturnValue({}),
+      commitTransaction: vi.fn().mockRejectedValue(serializationErr),
+      rollbackTransaction,
+      invalidateSchemaCache: vi.fn(),
+    } as unknown as PostgresAdapter;
+
+    const applyTool = getMigrationTools(applyAdapter).find(
+      (t) => t.name === "pg_migration_apply",
+    );
+    const applyRes = (await applyTool!.handler(
+      { version: "20261229_commit_err", migrationSql: "SELECT 1;" },
+      mockCtx,
+    )) as { success: boolean; error: string };
+    expect(applyRes.success).toBe(false);
+    expect(applyRes.error).toContain("Transaction was rolled back.");
+    expect(applyRes.error).not.toContain("Rollback outcome could not be confirmed.");
+    expect(rollbackTransaction).not.toHaveBeenCalled();
+
+    const rollbackAdapter = {
+      executeQuery: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [{ table_exists: true }] })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 9,
+              version: "v9",
+              status: "applied",
+              rollback_sql: "SELECT 1;",
+            },
+          ],
+        }),
+      executeOnConnection: vi.fn().mockResolvedValue({ rows: [] }),
+      beginTransaction: vi.fn().mockResolvedValue("tx-mig-2"),
+      getTransactionConnection: vi.fn().mockReturnValue({}),
+      commitTransaction: vi.fn().mockRejectedValue(serializationErr),
+      rollbackTransaction,
+      invalidateSchemaCache: vi.fn(),
+    } as unknown as PostgresAdapter;
+
+    const rollbackTool = getMigrationTools(rollbackAdapter).find(
+      (t) => t.name === "pg_migration_rollback",
+    );
+    const rbRes = (await rollbackTool!.handler({ id: 9 }, mockCtx)) as {
+      success: boolean;
+      error: string;
+    };
+    expect(rbRes.success).toBe(false);
+    expect(rbRes.error).toContain("Transaction was rolled back.");
+    expect(rbRes.error).not.toContain("Rollback outcome could not be confirmed.");
+    expect(rollbackTransaction).not.toHaveBeenCalled();
+  });
+
+  it("slices pg_index.indkey to key attributes in pg_geo_index_optimize", async () => {
+    const executeQuery = vi.fn().mockResolvedValue({ rows: [] });
+    const adapter = { executeQuery } as unknown as PostgresAdapter;
+    const tool = getPostgisTools(adapter).find(
+      (t) => t.name === "pg_geo_index_optimize",
+    );
+    expect(tool).toBeDefined();
+    await tool!.handler({}, mockCtx);
+    const indexSql = executeQuery.mock.calls
+      .map((call) => String(call[0]))
+      .find((sql) => sql.includes("pg_index x"));
+    expect(indexSql).toBeDefined();
+    expect(indexSql).toContain(
+      "a.attnum = ANY((x.indkey::int2[])[0 : x.indnkeyatts - 1])",
+    );
+    expect(indexSql).not.toContain("a.attnum = ANY(x.indkey)");
   });
 });

@@ -60,6 +60,7 @@ async function executeEnableVersioningDdl(
   quotedTrg: string,
 ): Promise<void> {
   const txId = await adapter.beginTransaction();
+  let commitAttempted = false;
   try {
     const client = adapter.getTransactionConnection(txId);
     if (!client) {
@@ -88,13 +89,16 @@ ${occTag}`,
       client,
       `CREATE TRIGGER ${quotedTrg} BEFORE UPDATE ON ${qualifiedTable} FOR EACH ROW EXECUTE FUNCTION ${quotedFn}()`,
     );
+    commitAttempted = true;
     await adapter.commitTransaction(txId);
   } catch (ddlErr: unknown) {
-    await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
-      logger.debug("Failed to roll back enable_versioning transaction", {
-        error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+    if (!commitAttempted) {
+      await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
+        logger.debug("Failed to roll back enable_versioning transaction", {
+          error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+        });
       });
-    });
+    }
     throw ddlErr;
   }
 }
@@ -186,6 +190,7 @@ export function createDisableVersioningTool(
         const quotedTrg = sanitizeIdentifier(triggerName);
 
         const txId = await adapter.beginTransaction();
+        let commitAttempted = false;
         try {
           const client = adapter.getTransactionConnection(txId);
           if (!client) {
@@ -205,16 +210,19 @@ export function createDisableVersioningTool(
               `ALTER TABLE ${qualifiedTable} DROP COLUMN ${ifExistsSql}${quotedColumn}`,
             );
           }
+          commitAttempted = true;
           await adapter.commitTransaction(txId);
           if (parsed.dropColumn) {
             adapter.invalidateTableCache(parsed.table, parsed.schema);
           }
         } catch (ddlErr: unknown) {
-          await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
-            logger.debug("Failed to roll back disable_versioning transaction", {
-              error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+          if (!commitAttempted) {
+            await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
+              logger.debug("Failed to roll back disable_versioning transaction", {
+                error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+              });
             });
-          });
+          }
           throw ddlErr;
         }
 

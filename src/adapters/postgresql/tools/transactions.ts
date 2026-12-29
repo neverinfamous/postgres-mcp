@@ -29,7 +29,7 @@ import {
 import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { logger } from "../../../utils/logger.js";
 import { redactPgSqlLiterals } from "../../../utils/pg-sql-redactor.js";
-import { ValidationError } from "../../../types/errors.js";
+import { TransactionError, ValidationError } from "../../../types/errors.js";
 import {
   BeginTransactionSchemaBase,
   BeginTransactionSchema,
@@ -376,10 +376,6 @@ async function executeTransactionStatements(
       `Executed statement ${String(executedCount)} of ${String(statements.length)}`,
     );
   });
-
-  if (!isJoiningExisting) {
-    await adapter.commitTransaction(txId);
-  }
 }
 
 async function tryAutoRollback(adapter: PostgresAdapter, txId: string): Promise<boolean> {
@@ -429,6 +425,7 @@ async function handleTransactionExecute(
   const results: unknown[] = [];
   const progress = buildProgressContext(context);
 
+  let commitAttempted = false;
   try {
     await executeTransactionStatements(
       adapter,
@@ -440,6 +437,10 @@ async function handleTransactionExecute(
       results,
       progress,
     );
+    if (!isJoiningExisting) {
+      commitAttempted = true;
+      await adapter.commitTransaction(txId);
+    }
 
     return {
       success: true,
@@ -448,11 +449,13 @@ async function handleTransactionExecute(
       ...(isJoiningExisting && { transactionId: txId }),
     };
   } catch (error: unknown) {
-    // Only auto-rollback if we created a new transaction
-    // If joining an existing transaction, let the caller control cleanup
+    // Only auto-rollback if we created a new transaction and commit has not been attempted
+    // (commitTransaction synchronously deletes txId before awaiting COMMIT).
     const autoRolledBack = isJoiningExisting
       ? false
-      : await tryAutoRollback(adapter, txId);
+      : commitAttempted
+        ? error instanceof TransactionError || getPgSqlState(error) !== undefined
+        : await tryAutoRollback(adapter, txId);
 
     const errResponse = formatHandlerErrorResponse(error, {
       tool: "pg_transaction_execute",

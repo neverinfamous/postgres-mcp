@@ -255,6 +255,7 @@ export async function executeBatchChunks(
     (ownTxId !== undefined
       ? adapter.getTransactionConnection(ownTxId)
       : undefined);
+  let commitAttempted = false;
   try {
     if (ownTxId !== undefined && client === undefined) {
       throw new Error(
@@ -285,10 +286,13 @@ export async function executeBatchChunks(
       };
       step();
     });
-    if (ownTxId !== undefined) await adapter.commitTransaction(ownTxId);
+    if (ownTxId !== undefined) {
+      commitAttempted = true;
+      await adapter.commitTransaction(ownTxId);
+    }
     return total;
   } catch (error: unknown) {
-    if (ownTxId !== undefined) {
+    if (ownTxId !== undefined && !commitAttempted) {
       await adapter.rollbackTransaction(ownTxId).catch((rollbackErr: unknown) => {
         logger.warn("Failed to roll back internal batch insert transaction", {
           transactionId: ownTxId,

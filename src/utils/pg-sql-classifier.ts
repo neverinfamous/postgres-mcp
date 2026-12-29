@@ -174,7 +174,7 @@ function unwrapExplainReadBody(
     if (
       headerSlice.some(
         (t) =>
-          t.kind === "word" &&
+          (t.kind === "word" || t.kind === "ident") &&
           (t.upper === "ANALYZE" || t.upper === "ANALYSE"),
       )
     ) {

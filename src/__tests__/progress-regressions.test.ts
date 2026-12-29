@@ -115,7 +115,7 @@ describe("pg_audit_restore_backup 4-step lifecycle & guards", () => {
     expect(completeIdx).toBeGreaterThan(commitIdx);
   });
 
-  it("never emits 4/4 and rolls back when commitTransaction fails", async () => {
+  it("never emits 4/4 and skips rollbackTransaction when commitTransaction fails", async () => {
     const adapter = createMockAdapter();
     adapter.commitTransaction.mockRejectedValueOnce(new Error("deferred constraint failed"));
 
@@ -127,7 +127,7 @@ describe("pg_audit_restore_backup 4-step lifecycle & guards", () => {
     )) as { success?: boolean };
 
     expect(res.success).toBe(false);
-    expect(adapter.rollbackTransaction).toHaveBeenCalledWith("tx-1");
+    expect(adapter.rollbackTransaction).not.toHaveBeenCalled();
     expect(rec.events.map((e) => e.progress)).toEqual([1, 2, 3]);
   });
 

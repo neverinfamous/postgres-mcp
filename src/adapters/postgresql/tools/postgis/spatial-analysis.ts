@@ -148,7 +148,7 @@ async function handleGeoIndexOptimize(
         idx_scan as index_scans, idx_tup_read as tuples_read, idx_tup_fetch as tuples_fetched
       FROM pg_index x JOIN pg_class c ON c.oid = x.indrelid JOIN pg_class i ON i.oid = x.indexrelid
       JOIN pg_am am ON am.oid = i.relam
-      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(x.indkey)
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY((x.indkey::int2[])[0 : x.indnkeyatts - 1])
       JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type t ON t.oid = a.atttypid
       LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.oid
       WHERE n.nspname = $1 AND am.amname IN ('gist', 'spgist')

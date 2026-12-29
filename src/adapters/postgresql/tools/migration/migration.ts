@@ -10,12 +10,13 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { QueryError } from "../../../../types/index.js";
+import { QueryError, TransactionError } from "../../../../types/index.js";
 import { idempotent, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   formatHandlerErrorResponse,
   formatPostgresError,
+  getPgSqlState,
 } from "../core/error-helpers.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { logger } from "../../../../utils/logger.js";
@@ -224,6 +225,7 @@ async function executeMigrationApplyTx(
   const progress = buildProgressContext(context);
   const transactionId = await adapter.beginTransaction();
   let result: Awaited<ReturnType<typeof adapter.executeOnConnection>>;
+  let commitAttempted = false;
   try {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) throw new Error("Could not acquire transaction connection");
@@ -249,19 +251,25 @@ async function executeMigrationApplyTx(
       ],
     );
 
+    commitAttempted = true;
     await adapter.commitTransaction(transactionId);
   } catch (err: unknown) {
     let rolledBack = false;
-    try {
-      await adapter.rollbackTransaction(transactionId);
-      rolledBack = true;
-    } catch (rbErr: unknown) {
-      logger.warn("Failed to rollback failed migration transaction", {
-        version: sanitizeLogText(parsed.version),
-        error: sanitizeLogText(
-          rbErr instanceof Error ? rbErr.message : String(rbErr),
-        ),
-      });
+    if (commitAttempted) {
+      // commitTransaction synchronously deletes transactionId before awaiting COMMIT.
+      rolledBack = err instanceof TransactionError || getPgSqlState(err) !== undefined;
+    } else {
+      try {
+        await adapter.rollbackTransaction(transactionId);
+        rolledBack = true;
+      } catch (rbErr: unknown) {
+        logger.warn("Failed to rollback failed migration transaction", {
+          version: sanitizeLogText(parsed.version),
+          error: sanitizeLogText(
+            rbErr instanceof Error ? rbErr.message : String(rbErr),
+          ),
+        });
+      }
     }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
     // [INVARIANT]: Must run after rollbackTransaction so the 'failed' audit row persists outside the aborted tx.

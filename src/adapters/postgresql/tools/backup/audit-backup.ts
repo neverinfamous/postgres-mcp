@@ -257,6 +257,7 @@ async function executeRestoreTransaction(
       "Restore failed: unable to acquire dedicated transaction connection",
     );
   }
+  let commitAttempted = false;
   try {
     const progress = buildProgressContext(context);
     await sendProgress(progress, 1, 4, "Restoring schema...");
@@ -266,6 +267,7 @@ async function executeRestoreTransaction(
     await executeRestoreStatements(adapter, client, statements, progress);
 
     await sendProgress(progress, 3, 4, "Committing transaction...");
+    commitAttempted = true;
     await adapter.commitTransaction(txId);
     await sendProgress(progress, 4, 4, "Restore complete");
 
@@ -285,14 +287,16 @@ async function executeRestoreTransaction(
       }),
     };
   } catch (restoreErr: unknown) {
-    try {
-      await adapter.rollbackTransaction(txId);
-    } catch (rollbackErr: unknown) {
-      logger.debug("Rollback failed during restore error recovery", {
-        error: sanitizeLogText(
-          rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
-        ),
-      });
+    if (!commitAttempted) {
+      try {
+        await adapter.rollbackTransaction(txId);
+      } catch (rollbackErr: unknown) {
+        logger.debug("Rollback failed during restore error recovery", {
+          error: sanitizeLogText(
+            rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+          ),
+        });
+      }
     }
     const msg = formatPostgresError(restoreErr, {
       tool: "pg_audit_restore_backup",
