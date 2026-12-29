@@ -139,8 +139,8 @@ export function createPgBackRestInfoTool(
     icons: getToolIcons("pgbackrest", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const { stanza, set } = PgBackRestInfoSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const args = ["info", "--output=json"];
         const effectiveStanza = stanza ?? cfg.stanza;
         if (effectiveStanza !== undefined) {
@@ -185,8 +185,8 @@ export function createPgBackRestCheckTool(
     icons: getToolIcons("pgbackrest", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestStanzaSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const res = await runPgBackRest(adapter, [
           `--stanza=${stanza}`,
@@ -224,8 +224,8 @@ export function createPgBackRestVerifyTool(
     icons: getToolIcons("pgbackrest", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestVerifySchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const args = [`--stanza=${stanza}`, "verify"];
         if (parsed.set !== undefined) args.push(`--set=${parsed.set}`);
@@ -251,8 +251,8 @@ async function handlePgBackRestArchiveStatus(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
-  const cfg = getPgBackRestConfigOrThrow(adapter);
   const parsed = PgBackRestStanzaSchema.parse(params);
+  const cfg = getPgBackRestConfigOrThrow(adapter);
   const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
   // [INVARIANT]: `pgbackrest info` rejection fails closed; `pg_stat_archiver` failure degrades to `pgArchiver: null` with a fenced `warnings` entry.
   const [infoRes, archiverRes] = await Promise.allSettled([

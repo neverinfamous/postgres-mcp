@@ -100,8 +100,8 @@ export function createPgBackRestBackupTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         assertWriteAllowedInContext("pg_backrest_backup");
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestBackupSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const backupType = parsed.type ?? "incr";
         const res = await runPgBackRest(adapter, [
@@ -143,8 +143,8 @@ export function createPgBackRestExpireTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         assertWriteAllowedInContext("pg_backrest_expire");
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestExpireSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const args = [`--stanza=${stanza}`, "expire"];
         if (parsed.dryRun === true) args.push("--dry-run");
@@ -186,8 +186,8 @@ export function createPgBackRestStanzaCreateTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         assertWriteAllowedInContext("pg_backrest_stanza_create");
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestStanzaSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const res = await runPgBackRest(adapter, [
           `--stanza=${stanza}`,
@@ -227,8 +227,8 @@ export function createPgBackRestStanzaUpgradeTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         assertWriteAllowedInContext("pg_backrest_stanza_upgrade");
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestStanzaSchema.parse(params);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
         const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         const res = await runPgBackRest(adapter, [
           `--stanza=${stanza}`,
@@ -292,10 +292,10 @@ export function createPgBackRestRestoreTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         assertWriteAllowedInContext("pg_backrest_restore");
-        const cfg = getPgBackRestConfigOrThrow(adapter);
         const parsed = PgBackRestRestoreSchema.parse(params);
-        const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
         validatePitrTarget(parsed.targetType, parsed.target);
+        const cfg = getPgBackRestConfigOrThrow(adapter);
+        const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
 
         const args = buildRestoreBaseArgs(stanza, parsed);
         if (parsed.dryRun !== false) {

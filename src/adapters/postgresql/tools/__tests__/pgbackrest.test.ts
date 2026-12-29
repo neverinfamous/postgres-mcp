@@ -81,6 +81,31 @@ describe("pgBackRest tools", () => {
     expect(res.code).toBe("PGBACKREST_NOT_CONFIGURED");
   });
 
+  it("validates input schema before checking pgBackRest config when unconfigured", async () => {
+    const unconfigured = createMockPostgresAdapter() as unknown as PostgresAdapter;
+    const unconfiguredTools = getPgBackRestTools(unconfigured);
+    const info = unconfiguredTools.find((t) => t.name === "pg_backrest_info")!;
+    const restore = unconfiguredTools.find(
+      (t) => t.name === "pg_backrest_restore",
+    )!;
+
+    const infoRes = (await info.handler(
+      { stanza: "--config=/etc/passwd" },
+      ctx,
+    )) as { success: boolean; code?: string; category?: string };
+    expect(infoRes.success).toBe(false);
+    expect(infoRes.code).toBe("VALIDATION_ERROR");
+    expect(infoRes.category).toBe("validation");
+
+    const restoreRes = (await restore.handler(
+      { targetType: "time" },
+      ctx,
+    )) as { success: boolean; code?: string; category?: string };
+    expect(restoreRes.success).toBe(false);
+    expect(restoreRes.code).toBe("VALIDATION_ERROR");
+    expect(restoreRes.category).toBe("validation");
+  });
+
   it("rejects option-injection stanza names", async () => {
     const mockExec = vi.fn();
     setPgBackRestExecutorForTesting(mockExec);
