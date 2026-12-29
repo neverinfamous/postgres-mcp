@@ -68,7 +68,7 @@ postgres-mcp/
 │   ├── audit/ (16 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (34 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (24 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
-│   ├── codemode/ (34 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── codemode/ (35 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (14 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar

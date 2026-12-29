@@ -9,11 +9,43 @@ import { isRecord } from "../utils/type-guards.js";
 
 export type ScopeUndoMap = Map<string, string | undefined>;
 
+export interface ScopeUndoSlot {
+  map: ScopeUndoMap | undefined;
+}
+
 export const MAX_STATIC_STRING_LEN = 256;
+export const MAX_PATTERN_DEPTH = 256;
 
 export interface ScopeUndoContext {
-  readonly fnScopeUndo: ScopeUndoMap | undefined;
-  readonly blockScopeUndo: ScopeUndoMap | undefined;
+  readonly fnScopeUndo: ScopeUndoSlot | undefined;
+  readonly blockScopeUndo: ScopeUndoSlot | undefined;
+}
+
+function getUndoMap(slot: ScopeUndoSlot | undefined): ScopeUndoMap | undefined {
+  if (slot === undefined) return undefined;
+  slot.map ??= new Map<string, string | undefined>();
+  return slot.map;
+}
+
+function recordUndoEntry(
+  slot: ScopeUndoSlot | undefined,
+  name: string,
+  prev: string | undefined,
+): void {
+  if (slot === undefined) return;
+  const map = getUndoMap(slot);
+  if (map !== undefined && !map.has(name)) {
+    map.set(name, prev);
+  }
+}
+
+export function restoreScopeSlot(
+  env: Map<string, string>,
+  slot: ScopeUndoSlot,
+): void {
+  if (slot.map !== undefined) {
+    restoreScopeUndo(env, slot.map);
+  }
 }
 
 function resolveArrayJoinCall(
@@ -135,68 +167,75 @@ export function recordVarDeclarator(
   env: Map<string, string>,
   scopes: ScopeUndoContext,
   preservePrev?: (value: string) => boolean,
-): void {
+): string | null {
   if (
     (kind !== "const" && kind !== "let" && kind !== "var") ||
     decl["type"] !== "VariableDeclarator"
   ) {
-    return;
+    return null;
   }
   const id = decl["id"];
   const targetUndo =
     kind === "var"
       ? scopes.fnScopeUndo
       : (scopes.blockScopeUndo ?? scopes.fnScopeUndo);
-  if (!isRecord(id)) return;
+  if (!isRecord(id)) return null;
   if (id["type"] !== "Identifier" || typeof id["name"] !== "string") {
-    invalidatePatternBindings(id, env, targetUndo, scopes.fnScopeUndo);
-    if (
-      kind === "var" &&
-      scopes.blockScopeUndo !== undefined &&
-      scopes.blockScopeUndo !== scopes.fnScopeUndo
-    ) {
-      invalidatePatternBindings(id, env, scopes.blockScopeUndo, undefined, preservePrev);
-    }
-    return;
+    const blockUndo =
+      kind === "var" && scopes.blockScopeUndo !== scopes.fnScopeUndo
+        ? scopes.blockScopeUndo
+        : undefined;
+    // [INVARIANT]: Snapshot targetUndo, fnScopeUndo, and blockScopeUndo in a single pass before `env.delete(name)` runs.
+    return invalidatePatternBindings(
+      id,
+      env,
+      targetUndo,
+      scopes.fnScopeUndo,
+      preservePrev,
+      blockUndo,
+    );
   }
   const name = id["name"];
   const prev = env.get(name);
-  if (targetUndo !== undefined && !targetUndo.has(name)) {
-    targetUndo.set(name, prev);
-  }
+  recordUndoEntry(targetUndo, name, prev);
   // [INVARIANT]: Also snapshot into fnScopeUndo so inner block-shadowed let/const reassignments cannot poison outer bindings after function exit.
-  if (scopes.fnScopeUndo !== undefined && !scopes.fnScopeUndo.has(name)) {
-    scopes.fnScopeUndo.set(name, prev);
-  }
+  recordUndoEntry(scopes.fnScopeUndo, name, prev);
   // [INVARIANT]: Restore outer forbidden `var` bindings on conditional/block exit so `if (cond) var x = "safe"` cannot mask outer forbidden values.
   if (
     kind === "var" &&
     scopes.blockScopeUndo !== undefined &&
     scopes.blockScopeUndo !== scopes.fnScopeUndo &&
-    !scopes.blockScopeUndo.has(name) &&
     prev !== undefined &&
     (preservePrev === undefined || preservePrev(prev))
   ) {
-    scopes.blockScopeUndo.set(name, prev);
+    recordUndoEntry(scopes.blockScopeUndo, name, prev);
   }
   const val = resolveStaticStringExpr(decl["init"], env);
   if (val !== null) env.set(name, val);
   else env.delete(name);
+  return null;
 }
 
 /**
  * Invalidate constant-folded string bindings for any identifier introduced or
  * overwritten by a pattern (`Identifier`, `ArrayPattern`, `ObjectPattern`,
- * `AssignmentPattern`, or `RestElement`), optionally recording prior values in `undo` and `fnUndo`.
+ * `AssignmentPattern`, or `RestElement`), optionally recording prior values in
+ * `undo`, `fnUndo`, and `blockUndo` (recording `undefined` instead of `prev`
+ * when `preservePrev` is provided and returns `false`). Enforces `MAX_PATTERN_DEPTH`.
  */
 export function invalidatePatternBindings(
   target: unknown,
   env: Map<string, string>,
-  undo?: ScopeUndoMap,
-  fnUndo?: ScopeUndoMap,
+  undo?: ScopeUndoSlot,
+  fnUndo?: ScopeUndoSlot,
   preservePrev?: (value: string) => boolean,
-): void {
-  if (!isRecord(target)) return;
+  blockUndo?: ScopeUndoSlot,
+  depth = 0,
+): string | null {
+  if (depth > MAX_PATTERN_DEPTH) {
+    return `Code exceeds maximum pattern nesting depth (${String(MAX_PATTERN_DEPTH)}).`;
+  }
+  if (!isRecord(target)) return null;
   const type = target["type"];
   if (type === "Identifier" && typeof target["name"] === "string") {
     const name = target["name"];
@@ -206,43 +245,45 @@ export function invalidatePatternBindings(
       prev !== undefined && (preservePrev === undefined || preservePrev(prev))
         ? prev
         : undefined;
-    if (undo !== undefined && !undo.has(name)) {
-      undo.set(name, saved);
-    }
-    if (fnUndo !== undefined && !fnUndo.has(name)) {
-      fnUndo.set(name, saved);
+    recordUndoEntry(undo, name, saved);
+    recordUndoEntry(fnUndo, name, saved);
+    if (blockUndo !== undefined && blockUndo !== undo && blockUndo !== fnUndo) {
+      recordUndoEntry(blockUndo, name, saved);
     }
     env.delete(name);
-  } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
-    for (const el of target["elements"]) {
-      invalidatePatternBindings(el, env, undo, fnUndo, preservePrev);
-    }
-  } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
-    for (const prop of target["properties"]) {
-      if (isRecord(prop)) {
-        invalidatePatternBindings(
-          prop["value"] ?? prop["argument"],
-          env,
-          undo,
-          fnUndo,
-          preservePrev,
-        );
-      }
-    }
-  } else if (type === "AssignmentPattern") {
-    invalidatePatternBindings(target["left"], env, undo, fnUndo, preservePrev);
-  } else if (type === "RestElement") {
-    invalidatePatternBindings(target["argument"], env, undo, fnUndo, preservePrev);
+    return null;
   }
+  if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
+    for (const el of target["elements"]) {
+      const err = invalidatePatternBindings(el, env, undo, fnUndo, preservePrev, blockUndo, depth + 1);
+      if (err !== null) return err;
+    }
+    return null;
+  }
+  if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
+    for (const prop of target["properties"]) {
+      if (!isRecord(prop)) continue;
+      const err = invalidatePatternBindings(prop["value"] ?? prop["argument"], env, undo, fnUndo, preservePrev, blockUndo, depth + 1);
+      if (err !== null) return err;
+    }
+    return null;
+  }
+  if (type === "AssignmentPattern") {
+    return invalidatePatternBindings(target["left"], env, undo, fnUndo, preservePrev, blockUndo, depth + 1);
+  }
+  if (type === "RestElement") {
+    return invalidatePatternBindings(target["argument"], env, undo, fnUndo, preservePrev, blockUndo, depth + 1);
+  }
+  return null;
 }
 
 export function recordAssignmentBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
-  undo?: ScopeUndoMap,
-  fnUndo?: ScopeUndoMap,
+  undo?: ScopeUndoSlot,
+  fnUndo?: ScopeUndoSlot,
   preservePrev?: (value: string) => boolean,
-): void {
+): string | null {
   const op = node["operator"];
   if (op === "=" || op === "+=") {
     const left = node["left"];
@@ -253,12 +294,8 @@ export function recordAssignmentBinding(
         prev !== undefined && (preservePrev === undefined || preservePrev(prev))
           ? prev
           : undefined;
-      if (undo !== undefined && !undo.has(name)) {
-        undo.set(name, saved);
-      }
-      if (fnUndo !== undefined && !fnUndo.has(name)) {
-        fnUndo.set(name, saved);
-      }
+      recordUndoEntry(undo, name, saved);
+      recordUndoEntry(fnUndo, name, saved);
       const rightVal = resolveStaticStringExpr(node["right"], env);
       if (op === "=") {
         if (rightVal !== null && rightVal.length <= MAX_STATIC_STRING_LEN) {
@@ -275,7 +312,7 @@ export function recordAssignmentBinding(
       } else {
         env.delete(name);
       }
-      return;
+      return null;
     }
   }
   if (
@@ -285,8 +322,19 @@ export function recordAssignmentBinding(
     op === "&&=" ||
     op === "??="
   ) {
-    invalidatePatternBindings(node["left"], env, undo, fnUndo, preservePrev);
+    if (op === "||=" || op === "&&=" || op === "??=") {
+      const left = node["left"];
+      if (isRecord(left) && left["type"] === "Identifier" && typeof left["name"] === "string") {
+        const prev = env.get(left["name"]);
+        // [INVARIANT]: Logical assignments are conditional and may leave an existing forbidden string binding intact at runtime.
+        if (prev !== undefined && preservePrev?.(prev) === true) {
+          return null;
+        }
+      }
+    }
+    return invalidatePatternBindings(node["left"], env, undo, fnUndo, preservePrev);
   }
+  return null;
 }
 
 export function restoreScopeUndo(

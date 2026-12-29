@@ -153,17 +153,6 @@ describe("CodeModeSecurityManager", () => {
     });
   });
 
-  describe("cleanupRateLimits()", () => {
-    it("should remove expired entries", () => {
-      // This just verifies the method runs without error
-      // Actual cleanup depends on timing
-      security.checkRateLimit("cleanup-client");
-      security.cleanupRateLimits();
-      // Method should complete without error
-      expect(true).toBe(true);
-    });
-  });
-
   describe("sanitizeResult()", () => {
     it("should return primitive values unchanged", () => {
       expect(security.sanitizeResult(42)).toBe(42);
@@ -474,6 +463,45 @@ describe("CodeModeSecurityManager", () => {
           dataJson: exactBoundary,
         }).value,
       ).toEqual(expected);
+    });
+
+    it("should isolate conditional branch scopes for LogicalExpression, WhileStatement, and logical assignments", () => {
+      const blocked = [
+        'let k = "constructor"; false && (k = "safe"); ({})[k];',
+        'let k = "constructor"; false && (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; true || (k = "safe"); ({})[k];',
+        'let k = "constructor"; true || (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; 1 ?? (k = "safe"); ({})[k];',
+        'let k = "constructor"; 1 ?? (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; while (false) k = "safe"; ({})[k];',
+        'let k = "constructor"; while (false) k = "safe"; const { [k]: c } = {};',
+        'let k = "constructor"; let x = true; x ||= (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; k ||= "safe"; ({})[k];',
+        'var p = "constructor"; if (false) { var [p] = ["safe"]; } ({})[p];',
+        'var p = "constructor"; while (false) { var { p } = { p: "safe" }; } ({})[p];',
+        'var p = "constructor"; if (false) var { p } = { p: "safe" }; ({})[p];',
+      ];
+      for (const snippet of blocked) {
+        const res = validateAstOrError(snippet);
+        expect(res?.success, snippet).toBe(false);
+        expect(res?.error, snippet).toMatch(/constructor/i);
+      }
+
+      const deepParam = `function f(${"[".repeat(260)}a${"]".repeat(260)}) {}`;
+      const deepRes = validateAstOrError(deepParam);
+      expect(deepRes?.success).toBe(false);
+      expect(deepRes?.error).toMatch(/maximum pattern nesting depth/i);
+
+      expect(
+        validateAstOrError(
+          'const k = "safe"; const flag = false; flag && (flag); const { [k]: c } = { safe: 1 };',
+        ),
+      ).toBeNull();
+      expect(
+        validateAstOrError(
+          'let k = "safe"; false && (k = "other"); ({})[k];',
+        ),
+      ).toBeNull();
     });
   });
 });

@@ -222,6 +222,7 @@ src/
 │   ├── sandbox-ivm-runner.ts       # Bounded RPC dispatch (200 calls / 2 MiB / 16 concurrent)
 │   ├── sandbox-factory.ts          # Mode validator ("isolate" only; rejects vm/worker fail-closed)
 │   ├── ast-constant-eval.ts        # Static string eval & fn/block var-shadowing scope undo helpers
+│   ├── ast-node-rules.ts           # Static deny-lists & node-level AST security rule checks
 │   ├── ast-validator.ts            # Acorn AST security validator (500-entry LRU cache)
 │   ├── auto-return.ts              # Last-expression auto-return transform (IIFE helper)
 │   ├── progress-context.ts         # Hardened Code Mode reportProgress notification bridge

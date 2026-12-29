@@ -21,159 +21,15 @@ import {
   invalidatePatternBindings,
   recordAssignmentBinding,
   recordVarDeclarator,
-  resolveStaticStringExpr,
-  restoreScopeUndo,
+  restoreScopeSlot,
   type ScopeUndoContext,
-  type ScopeUndoMap,
+  type ScopeUndoSlot,
 } from "./ast-constant-eval.js";
+import { checkNodeViolations, isForbiddenPropName } from "./ast-node-rules.js";
 
 // [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys -> auto-return offset; never caches rejections.
 const astHashCache = new Map<string, number | null>();
 const MAX_AST_CACHE_SIZE = 500;
-
-const FORBIDDEN_IDENTIFIERS = new Set([
-  "process",
-  "require",
-  "global",
-  "globalThis",
-  "eval",
-  "Function",
-  "Proxy",
-  "Reflect",
-  "WebAssembly",
-  "SharedArrayBuffer",
-  "Atomics",
-  "WeakRef",
-  "FinalizationRegistry",
-  "Symbol",
-  "import",
-]);
-
-const FORBIDDEN_MEMBER_PROPS = new Set([
-  "constructor",
-  "__proto__",
-  "prototype",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-
-const DESTRUCTURE_PROTOTYPE_PROPS = new Set([
-  "getPrototypeOf",
-  "setPrototypeOf",
-  "defineProperty",
-  "defineProperties",
-]);
-
-function isForbiddenPropName(name: string): boolean {
-  return (
-    FORBIDDEN_MEMBER_PROPS.has(name) || DESTRUCTURE_PROTOTYPE_PROPS.has(name)
-  );
-}
-
-function checkObjectPatternProps(
-  n: Record<string, unknown>,
-  env: ReadonlyMap<string, string>,
-): string | null {
-  const properties = n["properties"];
-  if (!Array.isArray(properties)) return null;
-  for (const prop of properties) {
-    if (!isRecord(prop) || prop["type"] !== "Property") continue;
-    const key = prop["key"];
-    if (!isRecord(key)) continue;
-    const computed = prop["computed"] === true;
-    if (!computed) {
-      const name =
-        key["type"] === "Identifier" && typeof key["name"] === "string"
-          ? key["name"]
-          : resolveStaticStringExpr(key, env);
-      if (name !== null && isForbiddenPropName(name)) {
-        return `Property access to '${name}' is forbidden.`;
-      }
-      continue;
-    }
-    const resolved = resolveStaticStringExpr(key, env);
-    if (resolved === null) {
-      return "Dynamic computed property destructuring is forbidden in sandbox code.";
-    }
-    if (isForbiddenPropName(resolved)) {
-      return `Property access to '${resolved}' is forbidden.`;
-    }
-  }
-  return null;
-}
-
-function checkMemberProperty(
-  n: Record<string, unknown>,
-  env: ReadonlyMap<string, string>,
-): string | null {
-  const prop = n["property"];
-  if (!isRecord(prop)) return null;
-  const computed = n["computed"] === true;
-  if (
-    !computed &&
-    prop["type"] === "Identifier" &&
-    typeof prop["name"] === "string" &&
-    isForbiddenPropName(prop["name"])
-  ) {
-    return `Property access to '${prop["name"]}' is forbidden.`;
-  }
-  if (!computed) return null;
-  const staticProp = resolveStaticStringExpr(prop, env);
-  if (staticProp !== null && isForbiddenPropName(staticProp)) {
-    return `Property access to '${staticProp}' is forbidden.`;
-  }
-  return null;
-}
-
-function checkNodeViolations(
-  node: Record<string, unknown>,
-  nodeType: string,
-  env: Map<string, string>,
-  parentType?: string,
-  parentKey?: string,
-  parentComputed?: boolean,
-): string | null {
-  if (
-    nodeType === "WithStatement" ||
-    nodeType === "ImportExpression" ||
-    nodeType === "MetaProperty"
-  ) {
-    const label =
-      nodeType === "WithStatement"
-        ? "with"
-        : nodeType === "ImportExpression"
-          ? "import()"
-          : "import.meta";
-    return `'${label}' is forbidden in sandbox code.`;
-  }
-
-  if (nodeType === "MemberExpression") {
-    const err = checkMemberProperty(node, env);
-    if (err !== null) return err;
-  } else if (nodeType === "ObjectPattern") {
-    const err = checkObjectPatternProps(node, env);
-    if (err !== null) return err;
-  }
-
-  const isNonComputedPropertyKey =
-    parentComputed !== true &&
-    ((parentType === "MemberExpression" && parentKey === "property") ||
-      (parentType === "Property" && parentKey === "key") ||
-      (parentType === "PropertyDefinition" && parentKey === "key") ||
-      (parentType === "MethodDefinition" && parentKey === "key"));
-
-  if (
-    nodeType === "Identifier" &&
-    !isNonComputedPropertyKey &&
-    typeof node["name"] === "string" &&
-    FORBIDDEN_IDENTIFIERS.has(node["name"])
-  ) {
-    return `Access to '${node["name"]}' is forbidden.`;
-  }
-  return null;
-}
 
 const MAX_AST_DEPTH = 256;
 const FUNCTION_SCOPE_NODES = new Set([
@@ -232,7 +88,7 @@ function validateInBranchScope(
   depth: number,
   scopes: ScopeUndoContext,
 ): string | null {
-  const branchUndo: ScopeUndoMap = new Map<string, string | undefined>();
+  const branchUndo: ScopeUndoSlot = { map: undefined };
   const branchScopes: ScopeUndoContext = {
     fnScopeUndo: scopes.fnScopeUndo,
     blockScopeUndo: branchUndo,
@@ -240,7 +96,7 @@ function validateInBranchScope(
   try {
     return validateAstNode(node, env, parentType, parentKey, false, depth + 1, branchScopes);
   } finally {
-    restoreScopeUndo(env, branchUndo);
+    restoreScopeSlot(env, branchUndo);
   }
 }
 
@@ -278,7 +134,7 @@ function validateBranchingChildren(
     }
     const consequent = node["consequent"];
     if (!Array.isArray(consequent)) return null;
-    const branchUndo: ScopeUndoMap = new Map<string, string | undefined>();
+    const branchUndo: ScopeUndoSlot = { map: undefined };
     const branchScopes: ScopeUndoContext = {
       fnScopeUndo: scopes.fnScopeUndo,
       blockScopeUndo: branchUndo,
@@ -291,8 +147,18 @@ function validateBranchingChildren(
       }
       return null;
     } finally {
-      restoreScopeUndo(env, branchUndo);
+      restoreScopeSlot(env, branchUndo);
     }
+  }
+  if (nodeType === "LogicalExpression") {
+    const leftErr = validateAstNode(node["left"], env, nodeType, "left", false, depth + 1, scopes);
+    if (leftErr !== null) return leftErr;
+    return validateInBranchScope(node["right"], env, nodeType, "right", depth, scopes);
+  }
+  if (nodeType === "WhileStatement") {
+    const testErr = validateAstNode(node["test"], env, nodeType, "test", false, depth + 1, scopes);
+    if (testErr !== null) return testErr;
+    return validateInBranchScope(node["body"], env, nodeType, "body", depth, scopes);
   }
   return validateAstChildren(node, nodeType, env, depth, scopes);
 }
@@ -306,18 +172,22 @@ function validateOrderedChildren(
 ): string | null {
   // [INVARIANT]: Validate RHS/initializer before mutating LHS/binding env so self-referencing expressions cannot bypass constant propagation.
   if (nodeType === "AssignmentExpression") {
-    const rightErr = validateAstNode(node["right"], env, nodeType, "right", false, depth + 1, scopes);
+    const op = node["operator"];
+    const isLogicalAssign = op === "||=" || op === "&&=" || op === "??=";
+    const rightErr = isLogicalAssign
+      ? validateInBranchScope(node["right"], env, nodeType, "right", depth, scopes)
+      : validateAstNode(node["right"], env, nodeType, "right", false, depth + 1, scopes);
     if (rightErr !== null) return rightErr;
     const leftErr = validateAstNode(node["left"], env, nodeType, "left", false, depth + 1, scopes);
     if (leftErr !== null) return leftErr;
-    recordAssignmentBinding(
+    const assignErr = recordAssignmentBinding(
       node,
       env,
       scopes.blockScopeUndo ?? scopes.fnScopeUndo,
       scopes.fnScopeUndo,
       isForbiddenPropName,
     );
-    return null;
+    return assignErr;
   }
   if (nodeType === "VariableDeclaration") {
     const kind = typeof node["kind"] === "string" ? node["kind"] : "";
@@ -331,7 +201,8 @@ function validateOrderedChildren(
       }
       const idErr = validateAstNode(decl["id"], env, "VariableDeclarator", "id", false, depth + 2, scopes);
       if (idErr !== null) return idErr;
-      recordVarDeclarator(decl, kind, env, scopes, isForbiddenPropName);
+      const declErr = recordVarDeclarator(decl, kind, env, scopes, isForbiddenPropName);
+      if (declErr !== null) return declErr;
     }
     return null;
   }
@@ -343,13 +214,14 @@ function validateOrderedChildren(
     if (leftErr !== null) return leftErr;
     if (isRecord(leftNode) && leftNode["type"] !== "VariableDeclaration") {
       // [INVARIANT]: Scope invalidation to enclosing function so nested uncalled functions cannot erase outer constant-folded bindings.
-      invalidatePatternBindings(
+      const invErr = invalidatePatternBindings(
         leftNode,
         env,
         scopes.blockScopeUndo ?? scopes.fnScopeUndo,
         scopes.fnScopeUndo,
         isForbiddenPropName,
       );
+      if (invErr !== null) return invErr;
     }
     return validateAstNode(node["body"], env, nodeType, "body", false, depth + 1, scopes);
   }
@@ -372,9 +244,9 @@ function validateAstNode(
   const nodeType = typeof node["type"] === "string" ? node["type"] : "";
   // [INVARIANT]: Separate fnScopeUndo from blockScopeUndo so nested function `var` declarations restore outer `const`/`let` bindings on function exit while persisting across inner block exits.
   const isFnBoundary = FUNCTION_SCOPE_NODES.has(nodeType);
-  const isBlockBoundary = BLOCK_SCOPE_NODES.has(nodeType);
-  const newUndo: ScopeUndoMap | undefined =
-    isFnBoundary || isBlockBoundary ? new Map<string, string | undefined>() : undefined;
+  const isBlockBoundary = !isFnBoundary && BLOCK_SCOPE_NODES.has(nodeType);
+  const newUndo: ScopeUndoSlot | undefined =
+    isFnBoundary || isBlockBoundary ? { map: undefined } : undefined;
   const scopes: ScopeUndoContext = isFnBoundary
     ? { fnScopeUndo: newUndo, blockScopeUndo: newUndo }
     : isBlockBoundary
@@ -383,10 +255,17 @@ function validateAstNode(
   try {
     if (isFnBoundary && Array.isArray(node["params"])) {
       for (const param of node["params"]) {
-        invalidatePatternBindings(param, env, scopes.fnScopeUndo);
+        const paramErr = invalidatePatternBindings(param, env, scopes.fnScopeUndo);
+        if (paramErr !== null) return paramErr;
       }
     } else if (nodeType === "CatchClause" && node["param"] !== undefined) {
-      invalidatePatternBindings(node["param"], env, scopes.blockScopeUndo, scopes.fnScopeUndo);
+      const catchErr = invalidatePatternBindings(
+        node["param"],
+        env,
+        scopes.blockScopeUndo,
+        scopes.fnScopeUndo,
+      );
+      if (catchErr !== null) return catchErr;
     }
     const violation = checkNodeViolations(
       node,
@@ -399,7 +278,7 @@ function validateAstNode(
     if (violation !== null) return violation;
     return validateOrderedChildren(node, nodeType, env, depth, scopes);
   } finally {
-    if (newUndo !== undefined) restoreScopeUndo(env, newUndo);
+    if (newUndo !== undefined) restoreScopeSlot(env, newUndo);
   }
 }
 
