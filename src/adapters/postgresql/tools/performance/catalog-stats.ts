@@ -265,8 +265,12 @@ async function handleVacuumStats(
               s.vacuum_count, s.autovacuum_count,
               s.last_analyze, s.last_autoanalyze,
               s.analyze_count, s.autoanalyze_count,
-              age(c.relfrozenxid) as xid_age,
               CASE
+                WHEN c.relkind = 'p' OR c.relfrozenxid = '0'::xid THEN NULL
+                ELSE age(c.relfrozenxid)
+              END as xid_age,
+              CASE
+                WHEN c.relkind = 'p' OR c.relfrozenxid = '0'::xid THEN 'OK'
                 WHEN age(c.relfrozenxid) > 1000000000 THEN 'CRITICAL'
                 WHEN age(c.relfrozenxid) > 500000000 THEN 'WARNING'
                 ELSE 'OK'

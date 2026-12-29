@@ -2795,6 +2795,36 @@ describe("pg_vacuum_stats comprehensive", () => {
     expect(result.tables[0].vacuum_count).toBe(7);
     expect(result.tables[0].autovacuum_count).toBe(42);
   });
+
+  it("should guard partitioned parent tables and invalid relfrozenxid from false CRITICAL wraparound risk", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schemaname: "public",
+          table_name: "test_logs",
+          live_tuples: 0,
+          dead_tuples: 0,
+          dead_pct: 0,
+          vacuum_count: 0,
+          autovacuum_count: 0,
+          analyze_count: 0,
+          autoanalyze_count: 0,
+          xid_age: null,
+          wraparound_risk: "OK",
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_vacuum_stats")!;
+    const result = (await tool.handler({}, mockContext)) as {
+      tables: { xid_age: number | null; wraparound_risk: string }[];
+    };
+
+    const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("c.relkind = 'p' OR c.relfrozenxid = '0'::xid");
+    expect(result.tables[0].xid_age).toBeNull();
+    expect(result.tables[0].wraparound_risk).toBe("OK");
+  });
 });
 
 describe("pg_query_plan_stats comprehensive", () => {
