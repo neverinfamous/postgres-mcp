@@ -42,6 +42,7 @@ import {
   ensureTrackingTable,
   checkDuplicateHash,
   formatRecord,
+  resolveMigrationSchema,
 } from "./helpers.js";
 
 // pg_migration_init
@@ -63,7 +64,7 @@ export function createMigrationInitTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationInitSchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
+        const targetSchema = resolveMigrationSchema(parsed.schema);
 
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
@@ -113,7 +114,7 @@ export function createMigrationRecordTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationRecordSchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
+        const targetSchema = resolveMigrationSchema(parsed.schema);
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
         const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
@@ -302,7 +303,7 @@ export function createMigrationApplyTool(
     handler: async (params: unknown, context: RequestContext) => {
       try {
         const parsed = MigrationApplySchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
+        const targetSchema = resolveMigrationSchema(parsed.schema);
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
         const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 

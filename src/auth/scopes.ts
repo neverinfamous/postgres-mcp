@@ -294,7 +294,9 @@ export function hasAllScopes(
  * Get the required scope for a tool group
  */
 export function getScopeForToolGroup(group: ToolGroup): StandardScope {
-  return TOOL_GROUP_SCOPES[group] ?? SCOPES.READ;
+  return Object.hasOwn(TOOL_GROUP_SCOPES, group)
+    ? TOOL_GROUP_SCOPES[group]
+    : SCOPES.ADMIN;
 }
 
 /**

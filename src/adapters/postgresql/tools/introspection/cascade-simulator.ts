@@ -168,7 +168,10 @@ async function handleCascadeSimulator(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = CascadeSimulatorSchema.parse(params);
-    const schema = parsed.schema ?? "public";
+    const schema =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const operation = parsed.operation ?? "DELETE";
     const sourceQName = qualifiedName(schema, parsed.table);
 

@@ -191,9 +191,11 @@ describe("OAuth Scopes", () => {
       expect(getScopeForToolGroup("admin")).toBe("admin");
     });
 
-    it("should default to read for unknown groups", () => {
+    it("should fail closed to admin for unknown groups", () => {
       // Type assertion needed for testing unknown group
-      expect(getScopeForToolGroup("unknown" as never)).toBe("read");
+      expect(getScopeForToolGroup("unknown" as never)).toBe("admin");
+      expect(getScopeForToolGroup("constructor" as never)).toBe("admin");
+      expect(getScopeForToolGroup("toString" as never)).toBe("admin");
     });
   });
 

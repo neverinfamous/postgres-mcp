@@ -121,4 +121,50 @@ describe("migration tracking table relkind guard", () => {
     expect(res.error).toContain("relkind='m'");
     expect(recordAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["", "   "])(
+    "pg_migration_init and pg_migration_status normalize blank schema '%s' to 'public'",
+    async (blankSchema) => {
+      const initAdapter = createMockPostgresAdapter();
+      initAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ relkind: "r" }] })
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] });
+      const initTool = getMigrationTools(
+        initAdapter as unknown as PostgresAdapter,
+      ).find((t) => t.name === "pg_migration_init")!;
+
+      const initRes = (await initTool.handler(
+        { schema: blankSchema },
+        createMockRequestContext(),
+      )) as { success: boolean; tableName?: string; existingRecords?: number };
+
+      expect(initRes.success).toBe(true);
+      expect(initRes.tableName).toBe('"public"."_mcp_schema_versions"');
+      expect(initRes.existingRecords).toBe(1);
+      expect(initAdapter.executeQuery.mock.calls[0]?.[1]).toEqual([
+        "public",
+        "_mcp_schema_versions",
+      ]);
+
+      const statusAdapter = createMockPostgresAdapter();
+      statusAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ table_exists: false }],
+      });
+      const statusTool = getMigrationTools(
+        statusAdapter as unknown as PostgresAdapter,
+      ).find((t) => t.name === "pg_migration_status")!;
+
+      const statusRes = (await statusTool.handler(
+        { schema: blankSchema },
+        createMockRequestContext(),
+      )) as { success: boolean; initialized?: boolean };
+
+      expect(statusRes.success).toBe(true);
+      expect(statusRes.initialized).toBe(false);
+      expect(statusAdapter.executeQuery.mock.calls[0]?.[1]).toEqual([
+        "public",
+        "_mcp_schema_versions",
+      ]);
+    },
+  );
 });

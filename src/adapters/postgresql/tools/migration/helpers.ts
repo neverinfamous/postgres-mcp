@@ -25,6 +25,13 @@ import {
 export const TRACKING_TABLE = "_mcp_schema_versions";
 
 /**
+ * Normalize omitted or whitespace-only schema parameters to "public" per AGENTS.md §3.
+ */
+export function resolveMigrationSchema(schema?: string): string {
+  return schema !== undefined && schema.trim() !== "" ? schema : "public";
+}
+
+/**
  * Build the CREATE TABLE DDL for the tracking table.
  * Accepts a pre-computed qualified table name (e.g. `_mcp_schema_versions`
  * or `"custom_schema"."_mcp_schema_versions"`) so the caller controls

@@ -607,6 +607,32 @@ describe("pg_cascade_simulator", () => {
     expect(result.stats.cascadeActions).toBe(1);
   });
 
+  it.each(["", "   "])(
+    "should normalize blank schema '%s' to public instead of '.<table>'",
+    async (blankSchema) => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            schema: "public",
+            table_name: "users",
+            row_count: 100,
+            size_bytes: 8192,
+          },
+        ],
+      });
+
+      const tool = tools.find((t) => t.name === "pg_cascade_simulator")!;
+      const result = (await tool.handler(
+        { table: "users", schema: blankSchema },
+        mockContext,
+      )) as { success?: boolean; sourceTable?: string };
+
+      expect(result.success).toBe(true);
+      expect(result.sourceTable).toBe("public.users");
+    },
+  );
+
   it("should detect RESTRICT severity as critical", async () => {
     // orders references users with RESTRICT
     mockAdapter.executeQuery.mockResolvedValueOnce({

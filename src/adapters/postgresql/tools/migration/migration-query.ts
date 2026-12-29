@@ -48,6 +48,7 @@ import {
   fenceMigrationField,
   fenceRollbackSql,
   formatRecord,
+  resolveMigrationSchema,
 } from "./helpers.js";
 
 // pg_migration_rollback
@@ -81,6 +82,7 @@ async function executeRollbackTransaction(
   } catch (err: unknown) {
     let rolledBack = false;
     if (commitAttempted) {
+      // [INVARIANT]: commitTransaction synchronously deletes transactionId before awaiting COMMIT, so infer rollback from TransactionError or a PG SQLSTATE.
       rolledBack = err instanceof TransactionError || getPgSqlState(err) !== undefined;
     } else {
       try {
@@ -176,7 +178,7 @@ async function handleMigrationRollback(
   context: RequestContext,
 ): Promise<Record<string, unknown>> {
   const parsed = MigrationRollbackSchema.parse(params);
-  const targetSchema = parsed.schema ?? "public";
+  const targetSchema = resolveMigrationSchema(parsed.schema);
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
   const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
@@ -257,7 +259,7 @@ async function handleMigrationHistory(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const parsed = MigrationHistorySchema.parse(params);
-  const targetSchema = parsed.schema ?? "public";
+  const targetSchema = resolveMigrationSchema(parsed.schema);
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
   const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
@@ -411,7 +413,7 @@ async function handleMigrationStatus(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const parsed = MigrationStatusSchema.parse(params);
-  const targetSchema = parsed.schema ?? "public";
+  const targetSchema = resolveMigrationSchema(parsed.schema);
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
   if (targetSchema !== "public") {
