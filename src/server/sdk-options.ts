@@ -1,5 +1,5 @@
 /**
- * postgres-mcp - MCP SDK v2.5.0 Server Options & Sanitized Diagnostics Logger
+ * postgres-mcp - MCP SDK v2.6.0 Server Options & Sanitized Diagnostics Logger
  *
  * [INTENT]: Centralizes `McpServer` construction options across primary (stdio)
  * and per-session/stateless HTTP servers, routing internal `@modelcontextprotocol/server`

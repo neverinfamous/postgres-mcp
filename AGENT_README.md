@@ -1,6 +1,6 @@
 # Agent Quick Reference: postgres-mcp
 
-> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 29 tool groups (320 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, opt-in ecosystem integrations (`PgBouncer`, `Patroni`, `pgBackRest`), dedicated `replication` group, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pg_partman`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`, `pg_stat_statements`, `pg_trgm`, `fuzzystrmatch`).
+> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.6.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 29 tool groups (320 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, opt-in ecosystem integrations (`PgBouncer`, `Patroni`, `pgBackRest`), dedicated `replication` group, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pg_partman`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`, `pg_stat_statements`, `pg_trgm`, `fuzzystrmatch`).
 
 ## Key Commands (`pnpm`)
 
@@ -73,7 +73,7 @@ postgres-mcp/
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (14 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
-│   ├── server/ (17 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── server/ (17 files)                        # MCP v2.6.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (15 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (38 files)                         # SQL identifier quoting, error formatting, and token estimation
