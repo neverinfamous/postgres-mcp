@@ -17,7 +17,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import { context, propagation } from "@opentelemetry/api";
+import { context, propagation, type Context } from "@opentelemetry/api";
 import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { Transport } from "@modelcontextprotocol/server";
 import { runWithAuthContext } from "../../auth/auth-context.js";
@@ -353,19 +353,7 @@ export class HttpTransport {
       isPublic,
     );
     if (authResult.rejected) return;
-    const traceCarrier: Record<string, string> = {};
-    const traceparent = req.headers["traceparent"];
-    if (typeof traceparent === "string" && traceparent.length <= 256) {
-      traceCarrier["traceparent"] = traceparent;
-    }
-    const tracestate = req.headers["tracestate"];
-    if (typeof tracestate === "string" && tracestate.length <= 2048) {
-      traceCarrier["tracestate"] = tracestate;
-    }
-    const extractedContext =
-      traceCarrier["traceparent"] || traceCarrier["tracestate"]
-        ? propagation.extract(context.active(), traceCarrier)
-        : context.active();
+    const extractedContext = extractTraceContext(req);
     await context.with(extractedContext, () =>
       this.dispatchAuthenticatedRoute(
         req,
@@ -397,6 +385,26 @@ export class HttpTransport {
   getTransports(): Map<string, NodeStreamableHTTPServerTransport> {
     return this.transports;
   }
+}
+
+function extractTraceContext(req: IncomingMessage): Context {
+  const traceparent = req.headers["traceparent"];
+  const tracestate = req.headers["tracestate"];
+  const hasTraceparent =
+    typeof traceparent === "string" && traceparent.length <= 256;
+  const hasTracestate =
+    typeof tracestate === "string" && tracestate.length <= 2048;
+  if (!hasTraceparent && !hasTracestate) {
+    return context.active();
+  }
+  const traceCarrier: Record<string, string> = {};
+  if (hasTraceparent) {
+    traceCarrier["traceparent"] = traceparent;
+  }
+  if (hasTracestate) {
+    traceCarrier["tracestate"] = tracestate;
+  }
+  return propagation.extract(context.active(), traceCarrier);
 }
 
 export function createHttpTransport(

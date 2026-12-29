@@ -29,6 +29,14 @@ function isDollarTagPart(code: number): boolean {
   return isIdentStart(code) || (code >= 48 && code <= 57);
 }
 
+function findLineCommentEnd(sql: string, fromIdx: number): number {
+  for (let k = fromIdx; k < sql.length; k++) {
+    const code = sql.charCodeAt(k);
+    if (code === 10 || code === 13) return k;
+  }
+  return -1;
+}
+
 /**
  * Advance past whitespace and SQL comments after a closing `'` to detect
  * PostgreSQL newline-separated string literal continuations.
@@ -52,10 +60,10 @@ function skipContinuationTrivia(
       continue;
     }
     if (c === "-" && sql[j + 1] === "-") {
-      const nlIdx = sql.indexOf("\n", j + 2);
+      const nlIdx = findLineCommentEnd(sql, j + 2);
       if (nlIdx === -1) return { nextIndex: sql.length, sawNewline, unterminated: false };
       sawNewline = true;
-      j = nlIdx + 1;
+      j = sql[nlIdx] === "\r" && sql[nlIdx + 1] === "\n" ? nlIdx + 2 : nlIdx + 1;
       continue;
     }
     if (c === "/" && sql[j + 1] === "*") {
@@ -223,10 +231,10 @@ export function redactPgSqlLiterals(sql: string): string {
     // Line comment: `-- ...` (mask body to prevent secrets hidden in comments)
     if (ch === "-" && next === "-") {
       out += sql.slice(lastClean, i);
-      const nlIdx = sql.indexOf("\n", i + 2);
+      const nlIdx = findLineCommentEnd(sql, i + 2);
       if (nlIdx === -1) return `${out}-- [REDACTED]`;
       out += "-- [REDACTED]\n";
-      i = nlIdx + 1;
+      i = sql[nlIdx] === "\r" && sql[nlIdx + 1] === "\n" ? nlIdx + 2 : nlIdx + 1;
       lastClean = i;
       continue;
     }

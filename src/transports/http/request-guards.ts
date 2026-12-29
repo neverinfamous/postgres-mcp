@@ -22,6 +22,7 @@ import {
   verifyBearerTokenConstantTime,
 } from "./security.js";
 import { isRateLimitExemptMetricsRequest } from "./metrics-endpoint.js";
+import { writePayloadTooLarge } from "./body-and-bind.js";
 
 const DIGITS_ONLY_RE = /^\d+$/;
 
@@ -124,7 +125,10 @@ export function shouldEnforceRequestLimits(
 }
 
 /**
- * Reject requests that exceed rate limit or Content-Length ceiling.
+ * Reject requests that exceed the rate limit (`429`), carry a malformed
+ * `Content-Length` (`400`), or exceed `maxBodySize` (`413`).
+ * [SIDE-EFFECT]: On oversized `Content-Length`, pauses `req`, sends HTTP 413
+ * with `Connection: close` via `writePayloadTooLarge`, and destroys `req` once finished.
  */
 export function checkRequestLimits(
   req: IncomingMessage,
@@ -160,13 +164,10 @@ export function checkRequestLimits(
     }
     const contentLength = Number(trimmed);
     if (!Number.isSafeInteger(contentLength) || contentLength > maxBodySize) {
-      res.writeHead(413, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          error: "payload_too_large",
-          error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-        }),
-      );
+      req.pause();
+      writePayloadTooLarge(res, maxBodySize, () => {
+        req.destroy();
+      });
       return true;
     }
   }

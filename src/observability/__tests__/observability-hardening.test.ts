@@ -28,6 +28,7 @@ import {
   startStdioMetricsServer,
 } from "../../transports/http/metrics-endpoint.js";
 import { setCorsHeaders } from "../../transports/http/security.js";
+import { checkRequestLimits } from "../../transports/http/request-guards.js";
 import {
   redactInlineSecrets,
   redactPgSqlLiterals,
@@ -1201,6 +1202,84 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         expect(content, relPath).toContain(
           "REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC",
         );
+      }
+    });
+
+    it("masks literals following CR-terminated -- line comments in redactPgSqlLiterals", () => {
+      const multiline = redactPgSqlLiterals(
+        "SELECT 1 -- note\r'line1\nSECRET_TOKEN_123'",
+      );
+      expect(multiline).not.toContain("SECRET_TOKEN_123");
+      expect(multiline).toContain("'***'");
+
+      const continuation = redactPgSqlLiterals(
+        "SELECT E'foo' -- note\r'SECRET_CONT'",
+      );
+      expect(continuation).not.toContain("SECRET_CONT");
+    });
+
+    it("emits Connection: close and destroys request after early Content-Length 413", () => {
+      const pause = vi.fn();
+      const destroy = vi.fn();
+      const req = {
+        headers: { "content-length": "104857600" },
+        socket: { remoteAddress: "127.0.0.1" },
+        pause,
+        destroy,
+      } as unknown as IncomingMessage;
+      const writeHead = vi.fn();
+      let endCb: (() => void) | undefined;
+      const end = vi.fn((_body: string, cb?: () => void) => {
+        endCb = cb;
+      });
+      const res = {
+        headersSent: false,
+        writableEnded: false,
+        writeHead,
+        end,
+      } as unknown as ServerResponse;
+
+      const blocked = checkRequestLimits(
+        req,
+        res,
+        { maxBodySize: 1024, rateLimitRpm: 1000 } as never,
+        new Map(),
+      );
+      expect(blocked).toBe(true);
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(writeHead).toHaveBeenCalledWith(413, {
+        "Content-Type": "application/json",
+        Connection: "close",
+      });
+      expect(destroy).not.toHaveBeenCalled();
+      endCb?.();
+      expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it("truncates oversized argsJson (>49,152 bytes) in SystemDb audit_logs", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-sysdb-args-"));
+      const dbPath = join(dir, "system.db");
+      const db = new SystemDb({ dbPath, allowedIoRoots: [dir] });
+      try {
+        await db.init();
+        db.insertAuditBatch([
+          {
+            timestamp: "2026-12-29T00:00:00.000Z",
+            requestId: "req-oversized",
+            tool: "pg_write_query",
+            category: "write",
+            scope: "write",
+            durationMs: 5,
+            success: true,
+            args: { sql: "SELECT 1", payload: "x".repeat(50_000) },
+          },
+        ]);
+        const result = db.searchAuditLogs({ limit: 10 });
+        expect(result.entries).toHaveLength(1);
+        expect(result.entries[0]?.args).toEqual({ _truncated: true });
+      } finally {
+        db.close();
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   });

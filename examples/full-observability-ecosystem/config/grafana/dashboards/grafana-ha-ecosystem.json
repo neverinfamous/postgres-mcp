@@ -379,6 +379,10 @@
               {
                 "color": "green",
                 "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
               }
             ]
           }

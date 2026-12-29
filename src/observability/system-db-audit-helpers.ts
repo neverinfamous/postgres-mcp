@@ -28,6 +28,25 @@ function assertAllowedPruneTable(table: string): asserts table is PruneTargetTab
 export const PRUNE_BATCH_SIZE = 1500;
 // [INVARIANT]: 1500 * 67 = 100_500 bounds a single background prune cycle to roughly the audit_logs retention limit (100_000).
 export const MAX_PRUNE_BATCHES_PER_TABLE = 67;
+// Mirrors MAX_AUDIT_LINE_BYTES in src/audit/logger-codec.ts to prevent SQLite bloat on oversized payloads.
+const MAX_SQLITE_ARGS_JSON_BYTES = 49_152;
+
+function serializeBoundedArgsJson(
+  args: Record<string, unknown> | undefined,
+): string | null {
+  if (!args) return null;
+  const json = JSON.stringify(args);
+  if (json.length > MAX_SQLITE_ARGS_JSON_BYTES) {
+    return '{"_truncated":true}';
+  }
+  if (
+    json.length * 3 > MAX_SQLITE_ARGS_JSON_BYTES &&
+    Buffer.byteLength(json, "utf8") > MAX_SQLITE_ARGS_JSON_BYTES
+  ) {
+    return '{"_truncated":true}';
+  }
+  return json;
+}
 
 export interface AuditSearchFilters {
   tool?: string | undefined;
@@ -146,7 +165,7 @@ export function createInsertAuditBatchTx(
           : null,
         e.error ?? null,
         e.errorCategory ?? null,
-        e.args ? JSON.stringify(e.args) : null,
+        serializeBoundedArgsJson(e.args),
         e.backup ?? null,
       );
     }

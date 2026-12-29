@@ -251,7 +251,12 @@ function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
   return parsed;
 }
 
-function writePayloadTooLarge(
+/**
+ * [SIDE-EFFECT]: Writes HTTP 413 with `Connection: close` when headers are
+ * unsent/unended, then invokes `onFinished` (or calls `onFinished` immediately
+ * when already sent/ended so callers can destroy `req`).
+ */
+export function writePayloadTooLarge(
   res: ServerResponse,
   maxBodySize: number,
   onFinished?: () => void,
