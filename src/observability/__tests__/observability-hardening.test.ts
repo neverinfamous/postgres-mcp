@@ -486,6 +486,21 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       );
       expect(redactPgSqlLiterals("SELECT foo$bar$")).toBe("SELECT foo$bar$");
 
+      // Newline-separated PostgreSQL E'...' continuations inherit backslash-escape mode
+      expect(
+        redactPgSqlLiterals("SELECT E'part1'\n'part2\\'secret_token'"),
+      ).toBe("SELECT E'***'");
+      expect(
+        redactPgSqlLiterals("SELECT E'part1' -- comment\n 'part2\\'secret_token'"),
+      ).toBe("SELECT E'***'");
+      expect(
+        redactPgSqlLiterals("SELECT E'part1' /* multi\nline */ 'part2\\'secret_token'"),
+      ).toBe("SELECT E'***'");
+      // Same-line adjacent literal without newline is NOT a continuation
+      expect(
+        redactPgSqlLiterals("SELECT E'a' 'b'"),
+      ).toBe("SELECT E'***' '***'");
+
       const scrubbedObj = redactSensitiveValue({
         sql: "INSERT INTO secrets VALUES ('hunter2')",
         bin: new Uint8Array([1, 2, 3]),
@@ -1035,6 +1050,40 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
             code: "JSONL_PARSE_ERROR",
             skippedCount: 1,
             error: expect.stringMatching(/Oversized JSONL line/),
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("skips deeply nested (>64) JSONL lines and normalizes non-finite token overflow to 0", () => {
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-jsonl-depth-"));
+      try {
+        const jsonlPath = join(dir, "depth.jsonl");
+        const deepLine = `{"tool":"pg_read_query","a":${"[".repeat(70)}${"]".repeat(70)}}`;
+        const overflowLine =
+          '{"tool":"pg_list_tables","durationMs":5,"success":true,"inputTokens":1e309,"tokenEstimate":1e309}';
+        writeFileSync(jsonlPath, `${deepLine}\n${overflowLine}\n`, "utf8");
+        const loader = new JsonlDeltaLoader(jsonlPath, [dir]);
+        const entries = loader.readNewEntries();
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toEqual({
+          tool: "pg_list_tables",
+          durationMs: 5,
+          success: true,
+          inputTokens: 0,
+          outputTokens: 0,
+          errorCategory: undefined,
+        });
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Skipped malformed JSONL audit delta line(s)",
+          expect.objectContaining({
+            code: "JSONL_PARSE_ERROR",
+            skippedCount: 1,
+            error: expect.stringMatching(/nesting depth \(64\)/),
           }),
         );
       } finally {

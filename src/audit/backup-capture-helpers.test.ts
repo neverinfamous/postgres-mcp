@@ -90,4 +90,10 @@ describe("SNAPSHOT_TOOL_ARGS parity", () => {
       );
     }
   });
+
+  it("trims whitespace-padded target names", () => {
+    expect(resolveSnapshotTarget("pg_drop_table", { table: "  users  " }, "table")).toBe(
+      "users",
+    );
+  });
 });

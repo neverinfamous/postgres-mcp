@@ -251,21 +251,32 @@ function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
   return parsed;
 }
 
-function writePayloadTooLarge(res: ServerResponse, maxBodySize: number): void {
-  if (res.headersSent) return;
-  res.writeHead(413, { "Content-Type": "application/json" });
+function writePayloadTooLarge(
+  res: ServerResponse,
+  maxBodySize: number,
+  onFinished?: () => void,
+): void {
+  if (res.headersSent || res.writableEnded) {
+    onFinished?.();
+    return;
+  }
+  res.writeHead(413, {
+    "Content-Type": "application/json",
+    Connection: "close",
+  });
   res.end(
     JSON.stringify({
       error: "payload_too_large",
       error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
     }),
+    onFinished,
   );
 }
 
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/HEAD/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize, JSON nesting depth (`<= 32`), total elements (`<= 25,000`), prototype-pollution key rejection, and batch array size (`<= 16`) via `assertJsonShapeBounds`. [SIDE-EFFECT]: `payload_too_large` writes HTTP 413 to `res` before rejecting; `parse_error` and `invalid_request` leave `res` unwritten.
+ * Enforces maxBodySize, JSON nesting depth (`<= 32`), total elements (`<= 25,000`), prototype-pollution key rejection, and batch array size (`<= 16`) via `assertJsonShapeBounds`. [SIDE-EFFECT]: On `payload_too_large`, pauses `req`, initiates HTTP 413 with `Connection: close` when headers are unsent/unended, and invokes `req.destroy()` after `res.end` finishes (or immediately if already sent/ended); `parse_error` and `invalid_request` leave `res` unwritten.
  */
 export async function readBody(
   req: IncomingMessage,
@@ -304,8 +315,10 @@ export async function readBody(
       receivedBytes += chunk.length;
       if (receivedBytes > maxBodySize) {
         limitExceeded = true;
-        req.destroy();
-        writePayloadTooLarge(res, maxBodySize);
+        req.pause();
+        writePayloadTooLarge(res, maxBodySize, () => {
+          req.destroy();
+        });
         settleReject(new BodyReadError("payload_too_large", "Payload too large"));
         return;
       }

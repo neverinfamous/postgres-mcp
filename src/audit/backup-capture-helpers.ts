@@ -208,7 +208,7 @@ export function resolveSnapshotTarget(
   for (const key of keys) {
     const rawTarget = args[key];
     if (typeof rawTarget === "string" && rawTarget.trim().length > 0) {
-      return rawTarget;
+      return rawTarget.trim();
     }
     if (
       toolName === "pg_migration_rollback" &&

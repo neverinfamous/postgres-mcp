@@ -24,7 +24,13 @@ import { StringDecoder } from "node:string_decoder";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
-import { asNumber, asOptionalString, asString, isRecord } from "../utils/type-guards.js";
+import {
+  asNumber,
+  asOptionalString,
+  asString,
+  exceedsJsonBracketDepth,
+  isRecord,
+} from "../utils/type-guards.js";
 
 const READ_CHUNK_BYTES = 64 * 1024;
 const MAX_LINE_CHARS = 256 * 1024;
@@ -55,6 +61,11 @@ function parseJsonlDeltaLine(
     parseStats.firstError ??= `Oversized JSONL line exceeded ${String(MAX_LINE_CHARS)} chars`;
     return null;
   }
+  if (exceedsJsonBracketDepth(trimmed, 64)) {
+    parseStats.skippedCount++;
+    parseStats.firstError ??= "JSONL line exceeded maximum nesting depth (64)";
+    return null;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
@@ -70,10 +81,8 @@ function parseJsonlDeltaLine(
   if (tool === "") return null;
   const durationMs = asNumber(parsed["durationMs"]);
   const success = parsed["success"] !== false;
-  const inputTokens =
-    typeof parsed["inputTokens"] === "number" ? parsed["inputTokens"] : 0;
-  const outputTokens =
-    typeof parsed["tokenEstimate"] === "number" ? parsed["tokenEstimate"] : 0;
+  const inputTokens = asNumber(parsed["inputTokens"]);
+  const outputTokens = asNumber(parsed["tokenEstimate"]);
   const errorCategory = asOptionalString(parsed["errorCategory"]);
   return {
     tool,

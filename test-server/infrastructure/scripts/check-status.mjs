@@ -103,15 +103,14 @@ const exporterInfo = containerInfo.get("postgres-mcp-exporter");
 const exporterRunning = exporterInfo?.state === "running";
 const patroni1Running = containerInfo.get("postgres-patroni-1")?.state === "running";
 const patroni2Running = containerInfo.get("postgres-patroni-2")?.state === "running";
-const patroniProbeUrl = patroni1Running
-  ? "http://127.0.0.1:8008/cluster"
-  : patroni2Running
-    ? "http://127.0.0.1:8009/cluster"
-    : null;
+const patroniProbeUrls = [
+  ...(patroni1Running ? ["http://127.0.0.1:8008/cluster"] : []),
+  ...(patroni2Running ? ["http://127.0.0.1:8009/cluster"] : []),
+];
 const ddRunning = containerInfo.get("datadog-unified")?.state === "running";
 const gitPaths = ["src/", "Dockerfile", "package.json", "pnpm-lock.yaml"];
 
-const [ready, extRaw, pgBackRestOut, patroniClusterRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
+const [ready, extRaw, pgBackRestOut, patroniProbe, metricsBody, gitRevLine, ddOut] = await Promise.all([
   pgRunning
     ? runDocker(["exec", "postgres-server", "pg_isready", "-U", "postgres", "-d", "postgres"])
     : Promise.resolve(null),
@@ -124,11 +123,15 @@ const [ready, extRaw, pgBackRestOut, patroniClusterRaw, metricsBody, gitRevLine,
   pgRunning
     ? runDocker(["exec", "-u", "postgres", "postgres-server", "pgbackrest", "--stanza=main", "check"])
     : Promise.resolve(null),
-  patroniProbeUrl
-    ? fetch(patroniProbeUrl, { signal: AbortSignal.timeout(5000) })
-        .then((r) => (r.ok ? r.text() : null))
-        .catch(() => null)
-    : Promise.resolve(null),
+  patroniProbeUrls.length > 0
+    ? Promise.any(
+        patroniProbeUrls.map(async (url) => {
+          const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return { url, text: await r.text() };
+        }),
+      ).catch(() => ({ url: patroniProbeUrls.join(", "), text: null }))
+    : Promise.resolve({ url: null, text: null }),
   exporterRunning
     ? runDocker([
         "exec",
@@ -163,9 +166,9 @@ if (pgBackRestOut !== null) {
 }
 
 // 2c. Patroni 2-node cluster check
-if (patroniClusterRaw) {
+if (patroniProbe.text !== null) {
   try {
-    const cluster = JSON.parse(patroniClusterRaw);
+    const cluster = JSON.parse(patroniProbe.text);
     const members = Array.isArray(cluster?.members) ? cluster.members : [];
     const leaders = members.filter((m) => m?.role === "leader" && m?.state === "running");
     const streaming = members.filter(
@@ -177,11 +180,15 @@ if (patroniClusterRaw) {
     );
     if (!ok) allOk = false;
   } catch {
-    console.log("❌ Patroni cluster          : invalid JSON from :8008/cluster");
+    console.log(`❌ Patroni cluster          : invalid JSON from ${patroniProbe.url}`);
     allOk = false;
   }
 } else {
-  console.log("❌ Patroni cluster          : :8008/cluster unreachable");
+  console.log(
+    patroniProbe.url
+      ? `❌ Patroni cluster          : ${patroniProbe.url} unreachable`
+      : "❌ Patroni cluster          : no running Patroni container",
+  );
   allOk = false;
 }
 

@@ -11,6 +11,7 @@ import {
   BodyReadError,
   MAX_JSONRPC_BATCH_SIZE,
   parseRequestUrl,
+  readBody,
   validatePostContentType,
 } from "../http/body-and-bind.js";
 import { setCorsHeaders } from "../http/security.js";
@@ -207,6 +208,48 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
         { port: 3000 },
       );
       expect(res2._statusCode).toBe(415);
+    });
+
+    it("pauses req and sends Connection: close before destroying req on 413 payload_too_large", async () => {
+      const order: string[] = [];
+      let endCb: (() => void) | undefined;
+      const emitter = new EventEmitter();
+      const req = Object.assign(emitter, {
+        method: "POST",
+        url: "/mcp",
+        headers: { host: "127.0.0.1:3000", "content-type": "application/json" },
+        socket: { remoteAddress: "127.0.0.1" },
+        pause: vi.fn(() => order.push("req.pause")),
+        destroy: vi.fn(() => order.push("req.destroy")),
+      }) as unknown as IncomingMessage;
+      const resHeaders: Record<string, string> = {};
+      let statusCode: number | null = null;
+      const res = {
+        headersSent: false,
+        writableEnded: false,
+        writeHead: vi.fn((code: number, hdrs?: Record<string, string>) => {
+          statusCode = code;
+          order.push("res.writeHead");
+          if (hdrs) {
+            for (const [k, v] of Object.entries(hdrs)) {
+              resHeaders[k.toLowerCase()] = v;
+            }
+          }
+        }),
+        end: vi.fn((_body?: string, cb?: () => void) => {
+          order.push("res.end");
+          endCb = cb;
+        }),
+      } as unknown as ServerResponse;
+
+      const promise = readBody(req, res, 10);
+      emitter.emit("data", Buffer.from("0123456789abcdef", "utf8"));
+      await expect(promise).rejects.toBeInstanceOf(BodyReadError);
+      expect(statusCode).toBe(413);
+      expect(resHeaders["connection"]).toBe("close");
+      expect(order).toEqual(["req.pause", "res.writeHead", "res.end"]);
+      endCb?.();
+      expect(order).toEqual(["req.pause", "res.writeHead", "res.end", "req.destroy"]);
     });
 
     it("accepts application/json; charset=utf-8 and application/problem+json", () => {

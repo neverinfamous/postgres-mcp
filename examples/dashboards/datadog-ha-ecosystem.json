@@ -1,6 +1,6 @@
 {
   "title": "PostgreSQL HA & Ecosystem Telemetry (PgBouncer, Patroni, pgBackRest, Replication)",
-  "description": "Portable HA and ecosystem observability for postgres-mcp: PgBouncer pools and wait times, Patroni cluster health and timelines, replication lag and WAL archiver status, ecosystem MCP tool latency/errors, and container error logs.",
+  "description": "Portable HA and ecosystem observability for postgres-mcp: PgBouncer pools and wait times, Patroni cluster health and timelines, connected replicas and WAL archiver status, ecosystem MCP tool calls/latency, and container error logs.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
   "notify_list": [],

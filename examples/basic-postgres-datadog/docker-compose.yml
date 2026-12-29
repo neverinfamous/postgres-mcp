@@ -241,7 +241,6 @@ services:
       # Internal Docker network only (not published to host); accepts DogStatsD from sibling containers.
       - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
       - DD_SYSTEM_PROBE_ENABLED=false
-      - DD_EXTRA_PERFORMANCE_METRICS=false
     volumes:
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro

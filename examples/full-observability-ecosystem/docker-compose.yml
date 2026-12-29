@@ -433,7 +433,6 @@ services:
       - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
       - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
       - DD_SYSTEM_PROBE_ENABLED=false
-      - DD_EXTRA_PERFORMANCE_METRICS=false
     volumes:
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro

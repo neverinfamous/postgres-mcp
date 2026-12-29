@@ -19,6 +19,7 @@ import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib"
 import { promisify } from "node:util";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import { exceedsJsonBracketDepth } from "../utils/type-guards.js";
 import {
   DEFAULT_MAX_DATA_SIZE_BYTES,
   parseSnapshotContent,
@@ -101,14 +102,67 @@ export async function readDecompressedSnapshotFile(
           maxOutputLength: MAX_SNAPSHOT_DECOMPRESS_BYTES,
         })
       : raw;
-  return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
+  const jsonText = decompressed.toString("utf-8");
+  if (exceedsJsonBracketDepth(jsonText, 64)) return null;
+  return parseSnapshotContent(JSON.parse(jsonText));
+}
+
+function serializeSnapshotBuffer(content: SnapshotContent): Buffer {
+  content.metadata.sizeBytes = 0;
+  const initialJson = JSON.stringify(content, null, 2);
+  const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+  const sizeStr = String(sizeBytes);
+  const needle = '"sizeBytes": 0';
+  const idx = initialJson.indexOf(needle);
+  if (idx !== -1) {
+    content.metadata.sizeBytes = sizeBytes;
+    const finalJson = `${initialJson.slice(0, idx)}"sizeBytes": ${sizeStr}${initialJson.slice(idx + needle.length)}`;
+    return Buffer.from(finalJson, "utf-8");
+  }
+  content.metadata.sizeBytes = sizeBytes;
+  return Buffer.from(JSON.stringify(content, null, 2), "utf-8");
+}
+
+function serializeBoundedSnapshotBuffer(
+  content: SnapshotContent,
+  filePath: string,
+): Buffer {
+  const initialBuf = serializeSnapshotBuffer(content);
+  if (initialBuf.length > MAX_SNAPSHOT_DECOMPRESS_BYTES && content.data !== undefined) {
+    logSnapshotIoWarning(
+      "truncate oversized snapshot data",
+      filePath,
+      new Error(
+        `Serialized snapshot (${String(initialBuf.length)} bytes) exceeded MAX_SNAPSHOT_DECOMPRESS_BYTES; omitting table data`,
+      ),
+    );
+    delete content.data;
+    delete content.metadata.rowCount;
+    content.metadata.type = "ddl";
+    content.metadata.dataSkipped = true;
+    content.metadata.dataSkippedReason =
+      "Serialized snapshot exceeded maximum size limit";
+    const truncatedBuf = serializeSnapshotBuffer(content);
+    if (truncatedBuf.length > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
+      logSnapshotIoWarning(
+        "oversized DDL-only snapshot",
+        filePath,
+        new Error(
+          `DDL-only snapshot (${String(truncatedBuf.length)} bytes) still exceeds MAX_SNAPSHOT_DECOMPRESS_BYTES`,
+        ),
+      );
+    }
+    return truncatedBuf;
+  }
+  return initialBuf;
 }
 
 /**
- * [SIDE-EFFECT]: Awaits `gzipAsync()`, then queues a fire-and-forget disk write
- * and returns once the promise is registered in `pendingWrites`. Async write failures are
- * logged to stderr; callers that return `filename` before awaiting `pendingWrites`
- * must tolerate `getSnapshot(filename)` returning `null`.
+ * [SIDE-EFFECT]: Mutates `content.metadata` in place (and drops `content.data` if
+ * oversized) so metadata sidecar matches the compressed payload, awaits `gzipAsync()`,
+ * then queues a fire-and-forget disk write and returns once the promise is registered
+ * in `pendingWrites`. Async write failures are logged to stderr; callers that return
+ * `filename` before awaiting `pendingWrites` must tolerate `getSnapshot(filename)` returning `null`.
  */
 export async function queueCompressedSnapshotWrite(
   snapshotDir: string,
@@ -123,18 +177,9 @@ export async function queueCompressedSnapshotWrite(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);
   }
-  content.metadata.sizeBytes = 0;
-  const initialJson = JSON.stringify(content, null, 2);
-  const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
-  content.metadata.sizeBytes = sizeBytes;
-  const needle = '"sizeBytes": 0';
-  const idx = initialJson.indexOf(needle);
-  const finalJson =
-    idx !== -1
-      ? `${initialJson.slice(0, idx)}"sizeBytes": ${String(sizeBytes)}${initialJson.slice(idx + needle.length)}`
-      : JSON.stringify(content, null, 2);
+  const payload = serializeBoundedSnapshotBuffer(content, filePath);
 
-  const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
+  const compressed = await gzipAsync(payload);
   const tmpPath = `${filePath}.${randomUUID()}.tmp`;
   const writeFlags =
     fsConstants.O_WRONLY |

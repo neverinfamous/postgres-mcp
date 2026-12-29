@@ -29,6 +29,49 @@ function isDollarTagPart(code: number): boolean {
   return isIdentStart(code) || (code >= 48 && code <= 57);
 }
 
+/**
+ * Advance past whitespace and SQL comments after a closing `'` to detect
+ * PostgreSQL newline-separated string literal continuations.
+ * Returns `{ nextIndex, sawNewline, unterminated }`.
+ */
+function skipContinuationTrivia(
+  sql: string,
+  fromIdx: number,
+): { nextIndex: number; sawNewline: boolean; unterminated: boolean } {
+  let j = fromIdx;
+  let sawNewline = false;
+  while (j < sql.length) {
+    const c = sql[j];
+    if (c === "\n" || c === "\r") {
+      sawNewline = true;
+      j++;
+      continue;
+    }
+    if (c === " " || c === "\t" || c === "\f" || c === "\v") {
+      j++;
+      continue;
+    }
+    if (c === "-" && sql[j + 1] === "-") {
+      const nlIdx = sql.indexOf("\n", j + 2);
+      if (nlIdx === -1) return { nextIndex: sql.length, sawNewline, unterminated: false };
+      sawNewline = true;
+      j = nlIdx + 1;
+      continue;
+    }
+    if (c === "/" && sql[j + 1] === "*") {
+      const block = scanNestedBlockComment(sql, j);
+      if (!block.terminated) {
+        return { nextIndex: sql.length, sawNewline, unterminated: true };
+      }
+      if (block.hasNewline) sawNewline = true;
+      j = block.end;
+      continue;
+    }
+    break;
+  }
+  return { nextIndex: j, sawNewline, unterminated: false };
+}
+
 function scanSingleQuotedEnd(
   sql: string,
   startQuoteIdx: number,
@@ -45,6 +88,14 @@ function scanSingleQuotedEnd(
       if (sql[i + 1] === "'") {
         i += 2;
         continue;
+      }
+      if (allowBackslashEscape) {
+        const trivia = skipContinuationTrivia(sql, i + 1);
+        if (trivia.unterminated) return sql.length;
+        if (trivia.sawNewline && sql[trivia.nextIndex] === "'") {
+          i = trivia.nextIndex + 1;
+          continue;
+        }
       }
       return i + 1;
     }
@@ -81,21 +132,27 @@ function tryMatchDollarTag(sql: string, start: number): string | null {
   return sql[tagEnd] === "$" ? sql.slice(start, tagEnd + 1) : null;
 }
 
-function scanNestedBlockCommentEnd(sql: string, start: number): number {
+function scanNestedBlockComment(
+  sql: string,
+  start: number,
+): { end: number; terminated: boolean; hasNewline: boolean } {
   let pos = start + 2;
   let depth = 1;
+  let hasNewline = false;
   while (pos < sql.length && depth > 0) {
-    if (sql[pos] === "/" && sql[pos + 1] === "*") {
+    const ch = sql[pos];
+    if (ch === "/" && sql[pos + 1] === "*") {
       depth++;
       pos += 2;
-    } else if (sql[pos] === "*" && sql[pos + 1] === "/") {
+    } else if (ch === "*" && sql[pos + 1] === "/") {
       depth--;
       pos += 2;
     } else {
+      if (ch === "\n" || ch === "\r") hasNewline = true;
       pos++;
     }
   }
-  return pos;
+  return { end: pos, terminated: depth === 0, hasNewline };
 }
 
 /**
@@ -177,7 +234,7 @@ export function redactPgSqlLiterals(sql: string): string {
     // Nested PostgreSQL block comment: `/* ... */`
     if (ch === "/" && next === "*") {
       out += `${sql.slice(lastClean, i)}/*[REDACTED]*/`;
-      i = scanNestedBlockCommentEnd(sql, i);
+      i = scanNestedBlockComment(sql, i).end;
       lastClean = i;
       continue;
     }
