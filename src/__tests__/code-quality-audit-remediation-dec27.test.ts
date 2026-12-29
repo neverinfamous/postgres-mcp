@@ -59,7 +59,7 @@ describe("code-quality audit remediation (Dec 27)", () => {
     ).toBe(true);
   });
 
-  it("pg_index_recommendations normalizes blank schema to public before binding query params", async () => {
+  it("pg_index_recommendations rejects blank schema fail-closed and defaults omitted schema to public", async () => {
     const queryCalls: { sql: string; params?: unknown[] }[] = [];
     const mockAdapter = createMockPostgresAdapter();
     mockAdapter.executeQuery.mockImplementation(
@@ -80,8 +80,16 @@ describe("code-quality audit remediation (Dec 27)", () => {
     ).find((t) => t.name === "pg_index_recommendations");
     expect(perfTool).toBeDefined();
 
-    const result = (await perfTool?.handler(
+    const blankRes = (await perfTool?.handler(
       { schema: "", table: "users" },
+      createMockRequestContext(),
+    )) as Record<string, unknown>;
+    expect(blankRes["success"]).toBe(false);
+    expect(blankRes["code"]).toBe("VALIDATION_ERROR");
+    expect(queryCalls).toHaveLength(0);
+
+    const result = (await perfTool?.handler(
+      { table: "users" },
       createMockRequestContext(),
     )) as Record<string, unknown>;
 
