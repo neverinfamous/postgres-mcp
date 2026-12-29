@@ -3,9 +3,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -108,14 +109,14 @@ function handleRestoreValidate(params: unknown): Record<string, unknown> {
     parsed.backupType &&
     !["pg_dump", "pg_basebackup"].includes(parsed.backupType)
   ) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: backupType must be 'pg_dump' or 'pg_basebackup'",
     );
   }
 
   const backupFile = parsed.backupFile ?? parsed.filename;
   if (backupFile === undefined || backupFile.trim() === "") {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: backupFile (or filename) parameter is required",
     );
   }

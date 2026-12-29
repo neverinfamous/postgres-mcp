@@ -5,9 +5,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -77,7 +78,7 @@ async function handleDumpTable(
 ): Promise<Record<string, unknown>> {
   const parsed = DumpTableSchema.parse(params);
   if (!parsed.table || parsed.table.trim() === "") {
-    throw new Error("Validation error: table parameter is required");
+    throw new ValidationError("Validation error: table parameter is required");
   }
 
   const { schemaName, tableName } = parseDumpTarget(parsed.table, parsed.schema);

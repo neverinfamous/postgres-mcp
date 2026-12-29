@@ -6,10 +6,11 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
-  QueryResult,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
+  type QueryResult,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -167,13 +168,13 @@ async function handleCopyExport(
   } = CopyExportSchema.parse(params);
 
   if (format && !["csv", "text", "binary"].includes(format)) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: format must be 'csv', 'text', or 'binary'",
     );
   }
 
   if (format === "binary") {
-    throw new Error(
+    throw new ValidationError(
       'Validation error: Binary format is not supported via MCP protocol. Use format: "csv" or "text" instead. For binary export, use pg_dump_schema to generate a pg_dump command.',
     );
   }
@@ -232,12 +233,12 @@ function parseSchemaTable(
   if (table.includes(".")) {
     const parts = table.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      throw new Error(
+      throw new ValidationError(
         `Validation error: invalid table identifier "${table}" (expected "table" or "schema.table")`,
       );
     }
     if (schema !== undefined && schema !== parts[0]) {
-      throw new Error(
+      throw new ValidationError(
         `Validation error: conflicting schema "${schema}" and qualified table "${table}"`,
       );
     }
@@ -253,14 +254,14 @@ async function handleCopyImport(
   const rawParams = CopyImportSchema.parse(params);
   const tableValue = rawParams.table ?? rawParams.tableName;
   if (!tableValue) {
-    throw new Error("Validation error: table parameter is required");
+    throw new ValidationError("Validation error: table parameter is required");
   }
 
   if (
     rawParams.format &&
     !["csv", "text", "binary"].includes(rawParams.format)
   ) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: format must be 'csv', 'text', or 'binary'",
     );
   }
@@ -294,7 +295,7 @@ async function handleCopyImport(
       rawParams.delimiter === "\r" ||
       rawParams.delimiter === "\n"
     ) {
-      throw new Error(
+      throw new ValidationError(
         "Validation error: delimiter must be a single non-newline character",
       );
     }
@@ -308,7 +309,7 @@ async function handleCopyImport(
         ? "bin"
         : "csv";
   if (rawParams.filePath?.trim() === "") {
-    throw new Error("Validation error: filePath must not be empty");
+    throw new ValidationError("Validation error: filePath must not be empty");
   }
   const allowedIoRoots = adapter.getAllowedIoRoots();
   if (rawParams.filePath !== undefined && allowedIoRoots !== undefined) {
@@ -318,7 +319,7 @@ async function handleCopyImport(
   for (let i = 0; i < rawFilePath.length; i++) {
     const code = rawFilePath.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f) {
-      throw new Error(
+      throw new ValidationError(
         "Validation error: filePath must not contain control characters",
       );
     }

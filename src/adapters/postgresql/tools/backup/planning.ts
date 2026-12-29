@@ -5,9 +5,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -50,14 +51,14 @@ async function handleBackupPlan(
     parsed.frequency &&
     !["hourly", "daily", "weekly"].includes(parsed.frequency)
   ) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: frequency must be 'hourly', 'daily', or 'weekly'",
     );
   }
   const freq = parsed.frequency ?? "daily";
 
   if (parsed.retention !== undefined && parsed.retention < 1) {
-    throw new Error(
+    throw new ValidationError(
       "retention must be at least 1 (cannot retain zero or negative backups)",
     );
   }
@@ -127,12 +128,12 @@ function handleRestoreCommand(params: unknown): Record<string, unknown> {
   const parsed = RestoreCommandSchema.parse(params);
   const backupFile = parsed.backupFile ?? parsed.filename;
   if (backupFile === undefined || backupFile.trim() === "") {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: backupFile (or filename) parameter is required",
     );
   }
   if (parsed.dataOnly === true && parsed.schemaOnly === true) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: dataOnly and schemaOnly cannot both be true - pg_restore only supports one at a time",
     );
   }
@@ -156,12 +157,12 @@ function handleRestoreCommand(params: unknown): Record<string, unknown> {
     if (parsed.table.includes(".")) {
       const parts = parsed.table.split(".");
       if (parts.length !== 2 || !parts[0] || !parts[1]) {
-        throw new Error("Validation error: invalid schema.table format");
+        throw new ValidationError("Validation error: invalid schema.table format");
       }
       validateIdentifier(parts[0]);
       validateIdentifier(parts[1]);
       if (parsed.schema !== undefined && parsed.schema !== parts[0]) {
-        throw new Error(
+        throw new ValidationError(
           `Validation error: conflicting schema "${parsed.schema}" and qualified table "${parsed.table}"`,
         );
       }
@@ -215,21 +216,21 @@ function handlePhysicalBackup(params: unknown): Record<string, unknown> {
   const parsed = PhysicalBackupSchema.parse(params);
 
   if (parsed.format && !["plain", "tar"].includes(parsed.format)) {
-    throw new Error("Validation error: format must be 'plain' or 'tar'");
+    throw new ValidationError("Validation error: format must be 'plain' or 'tar'");
   }
   if (parsed.checkpoint && !["fast", "spread"].includes(parsed.checkpoint)) {
-    throw new Error(
+    throw new ValidationError(
       "Validation error: checkpoint must be 'fast' or 'spread'",
     );
   }
   if (parsed.targetDir === undefined || parsed.targetDir.trim() === "") {
-    throw new Error("Validation error: targetDir parameter is required");
+    throw new ValidationError("Validation error: targetDir parameter is required");
   }
   if (
     parsed.compress !== undefined &&
     (parsed.compress < 0 || parsed.compress > 9)
   ) {
-    throw new Error("Validation error: compress must be between 0 and 9");
+    throw new ValidationError("Validation error: compress must be between 0 and 9");
   }
 
   let command = "pg_basebackup";
