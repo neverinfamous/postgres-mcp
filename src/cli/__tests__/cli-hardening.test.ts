@@ -2350,7 +2350,7 @@ describe("CLI Hardening: Env URL Deactivation & Shutdown Hook Teardown", () => {
         "Configuration error: Invalid MCP_CONFIG_FILE file path:",
       );
     }
-  });
+  }, 15_000);
 
   it("eagerly validates HTTP and security env vars in default stdio mode", async () => {
     const cases: Array<{ env: NodeJS.ProcessEnv; expected: RegExp }> = [

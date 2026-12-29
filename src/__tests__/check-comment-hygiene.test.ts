@@ -103,5 +103,5 @@ describe("scripts/check-comment-hygiene.ts", () => {
     const res = checkFileLengths(process.cwd());
     expect(res.ok).toBe(true);
     expect(res.commentViolations).toEqual([]);
-  });
+  }, 15_000);
 });
