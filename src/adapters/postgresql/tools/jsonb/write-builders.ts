@@ -125,11 +125,11 @@ export function createJsonbObjectTool(
   };
 }
 
-// Base schema for MCP visibility (no refine - avoids MCP framework Zod rejection)
+// Base schema for MCP visibility (no refine/type-lock - avoids MCP framework Zod rejection)
 const JsonbArraySchemaBase = z.object({
-  values: z.array(z.unknown()).optional().describe("Array elements to build"),
+  values: z.unknown().optional().describe("Array elements to build"),
   elements: z
-    .array(z.unknown())
+    .unknown()
     .optional()
     .describe("Array elements (alias for values)"),
 });
