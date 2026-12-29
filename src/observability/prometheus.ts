@@ -87,7 +87,10 @@ function collectSingleToolSeries(
     summary.calls > 0 ? Math.round(summary.inputTokens / summary.calls) : 0;
   const tokensPerCall =
     summary.calls > 0 ? Math.round(summary.outputTokens / summary.calls) : 0;
-  const durationSeconds = Math.round(summary.totalDurationMs * 1000) / 1e6;
+  const rawDurationSeconds = Math.round(summary.totalDurationMs * 1000) / 1e6;
+  const durationSeconds = Number.isFinite(rawDurationSeconds)
+    ? rawDurationSeconds
+    : 0;
 
   families.calls.push(
     `postgres_mcp_tool_calls_total${labels} ${String(summary.calls)}`,

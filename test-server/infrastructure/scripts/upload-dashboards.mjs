@@ -32,12 +32,21 @@ for (const d of dashboards) {
     validateDashboardJson(filePath);
     console.log(`Uploading ${d.file} (${d.envVar})...`);
     execFileSync("pup", ["dashboards", "update", d.id, "--file", filePath, "-y"], {
-      stdio: "inherit",
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
       timeout: 30_000,
+      maxBuffer: 20 * 1024 * 1024,
     });
     console.log("  -> Successfully uploaded.");
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const rawStderr =
+      err && typeof err === "object" && "stderr" in err && err.stderr != null
+        ? String(err.stderr).trim().slice(0, 2000)
+        : "";
+    const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
+    const redactedId = d.id ? detail.split(d.id).join("<redacted>") : detail;
+    const msg = redactedId.replace(/https?:\/\/\S+/g, "<redacted-url>");
     console.error(`Error uploading ${d.file}: ${msg}`);
     failed = true;
   }

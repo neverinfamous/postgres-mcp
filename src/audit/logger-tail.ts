@@ -102,12 +102,22 @@ export async function readRecentAuditJsonlWithMeta(opts: {
     try {
       // fstat on open descriptor — avoids path-based TOCTOU race
       const info = await fh.stat({ bigint: true });
-      if (!info.isFile()) return { entries: [], tailTruncated: false };
+      if (!info.isFile()) {
+        warnAuditTailError(
+          "non-regular file rejected",
+          new Error("Audit log path is not a regular file"),
+        );
+        return { entries: [], tailTruncated: false };
+      }
       if (
         preStat !== null &&
         preStat.ino !== 0n &&
         (info.dev !== preStat.dev || info.ino !== preStat.ino)
       ) {
+        warnAuditTailError(
+          "path changed during open",
+          new Error("Audit log device/inode mismatch"),
+        );
         return { entries: [], tailTruncated: false };
       }
       const size = Number(info.size);

@@ -197,7 +197,11 @@ if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   const typeCount = metricsBody.split("\n").filter((l) => l.startsWith("# TYPE ")).length;
   const hasPool = metricsBody.includes("postgres_mcp_pool_connections_total");
   const hasCache = metricsBody.includes("postgres_mcp_cache_hits_total");
-  console.log(`✅ postgres-mcp-exporter    : /metrics UP (${typeCount} # TYPE families, pool=${hasPool}, cache=${hasCache})`);
+  const metricsOk = typeCount >= 33 && hasPool && hasCache;
+  console.log(
+    `${metricsOk ? "✅" : "❌"} postgres-mcp-exporter    : /metrics ${metricsOk ? "UP" : "DEGRADED"} (${typeCount} # TYPE families, pool=${hasPool}, cache=${hasCache})`,
+  );
+  if (!metricsOk) allOk = false;
 } else {
   console.log("❌ postgres-mcp-exporter    : /metrics unreachable");
   allOk = false;

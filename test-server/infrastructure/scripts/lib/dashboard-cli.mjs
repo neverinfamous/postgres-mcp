@@ -142,13 +142,33 @@ export function validateDashboardJson(filePath) {
 
 export function fetchDashboardPortableJson(dashboardId) {
   if (typeof dashboardId !== "string" || !DASHBOARD_ID_RE.test(dashboardId)) {
-    throw new Error(`Invalid dashboard ID: ${String(dashboardId)}`);
+    throw new Error("Invalid dashboard ID format");
   }
-  const output = execFileSync(
-    "pup",
-    ["dashboards", "get", dashboardId, "--read-only", "-o", "json", "--jq", JQ_STRIP_METADATA],
-    { encoding: "utf8", timeout: 30_000 },
-  );
+  let output;
+  try {
+    output = execFileSync(
+      "pup",
+      ["dashboards", "get", dashboardId, "--read-only", "-o", "json", "--jq", JQ_STRIP_METADATA],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+        timeout: 30_000,
+        maxBuffer: 20 * 1024 * 1024,
+      },
+    );
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const rawStderr =
+      err && typeof err === "object" && "stderr" in err && err.stderr != null
+        ? String(err.stderr).trim().slice(0, 2000)
+        : "";
+    const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
+    const sanitized = detail
+      .split(dashboardId)
+      .join("<redacted>")
+      .replace(/https?:\/\/\S+/g, "<redacted-url>");
+    throw new Error(`pup dashboards get failed: ${sanitized}`);
+  }
   validateDashboardObject(JSON.parse(output), "pup dashboards get");
   return output;
 }
