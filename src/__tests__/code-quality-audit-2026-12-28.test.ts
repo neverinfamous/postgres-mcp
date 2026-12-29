@@ -141,16 +141,16 @@ describe("code-quality audit 2026-12-28 regressions", () => {
     expect(redundantSql).toBeDefined();
     expect(redundantSql).not.toContain("[1:array_length(");
     expect(redundantSql).toContain(
-      "i1.indkey::int2[] = (i2.indkey::int2[])[0 : array_length(i1.indkey::int2[], 1) - 1]",
+      "(i1.indkey::int2[])[0 : i1.indnkeyatts - 1] = (i2.indkey::int2[])[0 : i1.indnkeyatts - 1]",
     );
     expect(redundantSql).toContain(
-      "i1.indclass::oid[] = (i2.indclass::oid[])[0 : array_length(i1.indclass::oid[], 1) - 1]",
+      "(i1.indclass::oid[])[0 : i1.indnkeyatts - 1] = (i2.indclass::oid[])[0 : i1.indnkeyatts - 1]",
     );
     expect(redundantSql).toContain(
-      "i1.indcollation::oid[] = (i2.indcollation::oid[])[0 : array_length(i1.indcollation::oid[], 1) - 1]",
+      "(i1.indcollation::oid[])[0 : i1.indnkeyatts - 1] = (i2.indcollation::oid[])[0 : i1.indnkeyatts - 1]",
     );
     expect(redundantSql).toContain(
-      "i1.indoption::int2[] = (i2.indoption::int2[])[0 : array_length(i1.indoption::int2[], 1) - 1]",
+      "(i1.indoption::int2[])[0 : i1.indnkeyatts - 1] = (i2.indoption::int2[])[0 : i1.indnkeyatts - 1]",
     );
   });
 

@@ -205,9 +205,9 @@ describe("Handler Execution", () => {
 
   describe("pg_vector_performance", () => {
     it("should analyze vector index performance", async () => {
-      // Existence check, indexes query, stats query
+      // Column type check, indexes query, stats query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // column type check
         .mockResolvedValueOnce({ rows: [{ indexname: "idx_vectors" }] })
         .mockResolvedValueOnce({ rows: [{ size: "10 MB" }] });
 
@@ -2396,7 +2396,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should auto-generate testVector from first row", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // column type
         .mockResolvedValueOnce({ rows: [{ indexname: "idx" }] }) // indexes
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "100", table_size: "1 MB" }],
@@ -2418,7 +2418,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should handle hint when no testVector available", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] }) // no indexes
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "-1", table_size: "0 bytes" }],
@@ -2436,7 +2436,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should use user-provided testVector", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "50", table_size: "1 MB" }],
@@ -2453,7 +2453,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
     it("should truncate long QUERY PLAN lines", async () => {
       const longPlan = "a".repeat(250) + "[0.1,0.2,0.3]'::vector something";
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "50", table_size: "1 MB" }],
@@ -2474,7 +2474,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should include expectedDimensions and providedDimensions passing outputSchema on DIMENSION_MISMATCH", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "50", table_size: "1 MB" }],

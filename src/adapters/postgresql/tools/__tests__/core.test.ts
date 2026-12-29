@@ -313,14 +313,13 @@ describe("ObjectDetailsSchema — preprocess branches", () => {
     expect(parsed.schema).toBe("myschema");
   });
 
-  it("should NOT parse schema.table if schema is explicitly provided", () => {
-    const parsed = ObjectDetailsSchema.parse({
-      name: "myschema.users",
-      schema: "custom",
-    });
-    // schema is already set, so name stays intact
-    expect(parsed.name).toBe("myschema.users");
-    expect(parsed.schema).toBe("custom");
+  it("should reject conflicting schema.table when schema is explicitly provided", () => {
+    expect(() =>
+      ObjectDetailsSchema.parse({
+        name: "myschema.users",
+        schema: "custom",
+      }),
+    ).toThrow(/conflicting or multi-part schema/i);
   });
 
   it("should normalize type to lowercase", () => {

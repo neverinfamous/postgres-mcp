@@ -189,7 +189,7 @@ describe("code-quality audit remediation (Dec 28)", () => {
       enableAdapter.executeQuery.mockImplementation(
         async (sql: string, params?: unknown[]) => {
           enableQueries.push(params !== undefined ? { sql, params } : { sql });
-          if (sql.includes("information_schema.tables")) {
+          if (sql.includes("pg_class") && sql.includes("relkind")) {
             return { rows: [{ "?column?": 1 }], rowsAffected: 1 };
           }
           return { rows: [], rowsAffected: 0 };
@@ -205,7 +205,7 @@ describe("code-quality audit remediation (Dec 28)", () => {
       expect(enableRes["success"]).toBe(true);
       expect(enableRes["schema"]).toBe("public");
       expect(
-        enableQueries.find((q) => q.sql.includes("information_schema.tables"))
+        enableQueries.find((q) => q.sql.includes("pg_class") && q.sql.includes("relkind"))
           ?.params?.[0],
       ).toBe("public");
     }

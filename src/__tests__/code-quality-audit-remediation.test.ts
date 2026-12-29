@@ -104,14 +104,16 @@ describe("code-quality audit remediation regressions", () => {
       expect(err?.error).toContain("constructor");
     });
 
-    it("still allows block-level var shadowing to persist within the same function", () => {
+    it("restores outer forbidden var binding on block exit so inner block var cannot mask forbidden keys", () => {
       const code = `
         var x = "constructor";
         { var x = "safe"; }
         const { [x]: c } = {};
         return c;
       `;
-      expect(validateAstOrError(code)).toBeNull();
+      const err = validateAstOrError(code);
+      expect(err).not.toBeNull();
+      expect(err?.error).toContain("constructor");
     });
   });
 

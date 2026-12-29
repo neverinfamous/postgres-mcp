@@ -17,7 +17,7 @@ export function encodeOffsetCursor(offset: number): string {
 }
 
 export function decodeOffsetCursor(cursor: string): number {
-  if (cursor.trim().length === 0 || cursor.length > 512) {
+  if (cursor.length > 512 || cursor.trim().length === 0) {
     throw new ValidationError(
       'Invalid pagination cursor: expected base64-encoded {"offset": <non-negative integer>}',
     );
@@ -53,24 +53,9 @@ const WRITE_DML_KEYWORDS = new Set([
   "MERGE",
 ]);
 
-function collectTopLevelWords(tokens: readonly PgToken[]): string[] {
-  const words: string[] = [];
-  let depth = 0;
-  for (const tok of tokens) {
-    if (tok.kind === "lparen") {
-      depth += 1;
-    } else if (tok.kind === "rparen") {
-      depth = Math.max(0, depth - 1);
-    } else if (depth === 0 && tok.kind === "word") {
-      words.push(tok.upper);
-    }
-  }
-  return words;
-}
-
 /**
- * Returns true when `sql` is a top-level `SELECT`/`WITH ... SELECT`/`TABLE`/`VALUES`
- * query without an existing top-level `LIMIT`, `FETCH`, `OFFSET`, or `FOR` (e.g. `FOR UPDATE`/`FOR SHARE`) clause.
+ * Returns true when `sql` is a single top-level `SELECT`/`WITH ... SELECT`/`TABLE`/`VALUES`
+ * query without non-trailing semicolons or an existing top-level `LIMIT`, `FETCH`, `OFFSET`, or `FOR` (e.g. `FOR UPDATE`/`FOR SHARE`) clause.
  */
 export function canInjectSqlPagination(
   sql: string,
@@ -78,26 +63,47 @@ export function canInjectSqlPagination(
 ): boolean {
   const tokens = preTokenized ?? tokenizePgSql(sql);
   if (tokens.length === 0) return false;
-  const topWords = collectTopLevelWords(tokens);
-  const first = topWords[0];
-  if (!first) return false;
 
-  if (first === "WITH") {
-    const hasSelectRoot = topWords.some((w) => LIMITABLE_ROOT_KEYWORDS.has(w));
-    const hasWriteRoot = topWords.some((w) => WRITE_DML_KEYWORDS.has(w));
-    if (!hasSelectRoot || hasWriteRoot) return false;
-  } else if (!LIMITABLE_ROOT_KEYWORDS.has(first)) {
-    return false;
+  let depth = 0;
+  let first: string | undefined;
+  let hasSelectRoot = false;
+  let sawSemi = false;
+
+  for (const tok of tokens) {
+    if (tok.kind === "semi") {
+      sawSemi = true;
+      continue;
+    }
+    if (sawSemi) return false;
+    if (tok.kind === "lparen") {
+      depth += 1;
+    } else if (tok.kind === "rparen") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0 && tok.kind === "word") {
+      const upper = tok.upper;
+      if (first === undefined) {
+        first = upper;
+        if (first !== "WITH" && !LIMITABLE_ROOT_KEYWORDS.has(first)) {
+          return false;
+        }
+      }
+      if (first === "WITH") {
+        if (WRITE_DML_KEYWORDS.has(upper)) return false;
+        if (LIMITABLE_ROOT_KEYWORDS.has(upper)) hasSelectRoot = true;
+      }
+      if (BLOCKING_TOP_LEVEL_CLAUSES.has(upper)) return false;
+    }
   }
 
-  return !topWords.some((w) => BLOCKING_TOP_LEVEL_CLAUSES.has(w));
+  if (first === undefined) return false;
+  return first !== "WITH" || hasSelectRoot;
 }
 
 function stripTrailingSemicolons(sql: string): string {
   let end = sql.length;
   while (end > 0) {
     const ch = sql[end - 1];
-    if (ch === ";" || ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+    if (ch !== undefined && (ch === ";" || ch.trim() === "")) {
       end -= 1;
     } else {
       break;
@@ -142,9 +148,10 @@ export function preparePaginatedReadSql(
 
   const tokens = preTokenized ?? tokenizePgSql(sql);
   if (canInjectSqlPagination(sql, tokens)) {
-    const baseSql = stripTrailingSemicolons(sql);
-    if (tokens[tokens.length - 1]?.kind === "semi" && !baseSql.endsWith(";")) {
-      // A trailing semicolon was followed by a SQL comment (e.g. `SELECT 1; -- note`).
+    const hasTrailingSemi = tokens[tokens.length - 1]?.kind === "semi";
+    const baseSql = hasTrailingSemi ? stripTrailingSemicolons(sql) : sql;
+    if (hasTrailingSemi && tokenizePgSql(baseSql).some((t) => t.kind === "semi")) {
+      // A trailing semicolon was followed by a SQL comment (e.g. `SELECT 1; -- note` or `SELECT 1; /* note */;`).
       // Fall back to in-memory slicing rather than injecting LIMIT after the semicolon.
       return {
         effectiveSql: sql,
@@ -175,7 +182,7 @@ export function sliceReadPageRows(
   pagination: PreparedReadPagination,
   isStreaming: boolean,
 ): {
-  rows: Record<string, unknown>[];
+  rows: readonly Record<string, unknown>[];
   nextCursor?: string;
   truncated?: boolean;
 } {
@@ -189,7 +196,7 @@ export function sliceReadPageRows(
     const hasMore = windowRows.length > pagination.pageSize;
     const rows = hasMore
       ? windowRows.slice(0, pagination.pageSize)
-      : [...windowRows];
+      : windowRows;
     return {
       rows,
       ...(hasMore
@@ -211,5 +218,5 @@ export function sliceReadPageRows(
     };
   }
 
-  return { rows: [...rawRows] };
+  return { rows: rawRows };
 }

@@ -1232,7 +1232,7 @@ describe("admin.ts uncovered branches", () => {
 
     // Conflicting embedded schema vs explicit schema must fail closed rather than silently dropping "other".
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/invalid identifier/i);
+    expect(result.error).toMatch(/conflicting or multi-part schema/i);
     expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 

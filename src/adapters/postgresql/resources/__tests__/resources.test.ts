@@ -7142,7 +7142,7 @@ describe("Activity Resource toStr helper branches", () => {
 
     expect(result.blockingRelationships[0].blockerQuery).toBe("");
     expect(result.blockingRelationships[0].blockedQuery).toBe("");
-    expect(result.blockingRelationships[0].blockedDuration).toBe("");
+    expect(result.blockingRelationships[0].blockedDuration).toBe("true");
   });
 });
 

@@ -543,24 +543,19 @@ describe("Pgcrypto Tools", () => {
       );
     });
 
-    it("should not pass iterations for md5", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ salt: "$1$abcdefgh" }],
-      });
-
+    it("should reject iterations for md5", async () => {
       const tool = findTool("pg_pgcrypto_gen_salt");
-      await tool!.handler(
+      const result = (await tool!.handler(
         {
           type: "md5",
-          iterations: 10, // Should be ignored
+          iterations: 10,
         },
         mockContext,
-      );
+      )) as { success: boolean; error: string };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("gen_salt($1)"),
-        ["md5"],
-      );
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/iterations is not supported/i);
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
     });
 
     it("should return structured error for invalid type", async () => {

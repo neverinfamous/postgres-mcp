@@ -33,16 +33,16 @@ describe("code-quality audit 2026-12-27 regressions", () => {
   it("rejects conflicting schema and multi-dot table names in Vacuum/Analyze/Cluster schemas", () => {
     expect(() =>
       VacuumSchema.parse({ schema: "other", table: "public.users" }),
-    ).toThrow(/conflicting schema|multi-dot/i);
+    ).toThrow(/conflicting or multi-part schema|conflicting schema|multi-dot/i);
     expect(() => VacuumSchema.parse({ table: "a.b.c" })).toThrow(
-      /conflicting schema|multi-dot/i,
+      /conflicting or multi-part schema|conflicting schema|multi-dot/i,
     );
     expect(() =>
       AnalyzeSchema.parse({ schema: "other", table: "public.users" }),
-    ).toThrow(/conflicting schema|multi-dot/i);
+    ).toThrow(/conflicting or multi-part schema|conflicting schema|multi-dot/i);
     expect(() =>
       ClusterSchema.parse({ schema: "other", table: "public.users" }),
-    ).toThrow(/conflicting schema|multi-dot/i);
+    ).toThrow(/conflicting or multi-part schema|conflicting schema|multi-dot/i);
     expect(
       VacuumSchema.parse({ schema: "public", table: "public.users" }),
     ).toMatchObject({ schema: "public", table: "users" });
