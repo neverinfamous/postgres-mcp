@@ -57,6 +57,15 @@ export function createPartmanExtensionTool(
       try {
         const { schema } = PartmanCreateExtensionSchema.parse(params);
         const safeSchema = formatPartmanSchemaIdent(schema);
+        const schemaCheck = await adapter.executeQuery(
+          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+          [schema],
+        );
+        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+          throw new ValidationError(`Schema "${schema}" does not exist.`, {
+            code: "SCHEMA_NOT_FOUND",
+          });
+        }
         await adapter.executeQuery(
           `CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA ${safeSchema}`,
         );

@@ -381,7 +381,7 @@ export const PartmanRetentionSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Keep tables after detaching (true) or drop them (false). Default: false (DROP). Use true to preserve partition data.",
+      "Keep tables after detaching (true) or drop them (false). If omitted, preserves the existing part_config.retention_keep_table setting (pg_partman defaults new partition sets to true).",
     ),
   keepTable: z.unknown().optional().describe("Alias for retentionKeepTable"),
 });

@@ -56,10 +56,14 @@ describe("pg_partman outputSchema contracts", () => {
 
   it("validates pg_partman_create_extension success and error responses", async () => {
     const tool = findTool("pg_partman_create_extension");
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [] });
     assertMatchesOutputSchema(tool, await tool.handler({}, mockContext), true);
 
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("permission denied"));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockRejectedValueOnce(new Error("permission denied"));
     assertMatchesOutputSchema(tool, await tool.handler({}, mockContext), false);
   });
 

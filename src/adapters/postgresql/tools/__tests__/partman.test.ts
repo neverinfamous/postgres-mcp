@@ -61,7 +61,9 @@ describe("pg_partman_create_extension", () => {
   });
 
   it("should enable pg_partman extension", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_partman_create_extension")!;
     const result = (await tool.handler({}, mockContext)) as {
@@ -69,11 +71,35 @@ describe("pg_partman_create_extension", () => {
       message: string;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      1,
+      "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
+      ["public"],
+    );
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
       "CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA public",
     );
     expect(result.success).toBe(true);
     expect(result.message).toContain("pg_partman");
+  });
+
+  it("should return structured error when target schema does not exist", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const tool = tools.find((t) => t.name === "pg_partman_create_extension")!;
+    const result = (await tool.handler(
+      { schema: "nonexistent_schema_xyz" },
+      mockContext,
+    )) as {
+      success: boolean;
+      error: string;
+      code: string;
+    };
+
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("SCHEMA_NOT_FOUND");
+    expect(result.error).toContain("nonexistent_schema_xyz");
   });
 });
 
