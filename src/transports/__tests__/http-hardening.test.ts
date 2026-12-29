@@ -704,4 +704,100 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
       expect(res._statusCode).toBe(403);
     });
   });
+
+  describe("Streamable HTTP session principal isolation", () => {
+    it("treats pipe-delimited claim boundaries as distinct principals", async () => {
+      const { createServer } = await import("node:http");
+      const transports = new Map<string, NodeStreamableHTTPServerTransport>();
+      let currentAuth = {
+        authenticated: true,
+        scopes: ["read", "write", "admin"],
+        claims: { iss: "a|sub:b", sub: "c" },
+      };
+
+      const handlerErrors: unknown[] = [];
+      const server = createServer((req, res) => {
+        void runWithAuthContext(currentAuth, () =>
+          handleStreamableRequest(
+            req,
+            res,
+            { port: 0, host: "127.0.0.1" },
+            transports,
+            (transport) => {
+              transport.start = vi.fn().mockResolvedValue(undefined);
+              transport.send = vi.fn().mockResolvedValue(undefined);
+              transport.close = vi.fn().mockResolvedValue(undefined);
+            },
+          ),
+        ).catch((err: unknown) => {
+          handlerErrors.push(err);
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+      });
+
+      await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", () => resolve());
+      });
+      try {
+        const addr = server.address();
+        const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+        const url = `http://127.0.0.1:${String(port)}/mcp`;
+
+        const initResp = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              clientInfo: { name: "test", version: "1.0.0" },
+            },
+          }),
+        });
+        await initResp.body?.cancel();
+        const sessionId = initResp.headers.get("mcp-session-id");
+        expect(sessionId).toBeTruthy();
+        expect(transports.size).toBe(1);
+
+        // Distinct principal whose raw iss/sub would collide under `iss:${iss}|sub:${sub}`
+        currentAuth = {
+          authenticated: true,
+          scopes: ["read", "write", "admin"],
+          claims: { iss: "a", sub: "b|sub:c" },
+        };
+        const crossResp = await fetch(url, {
+          method: "DELETE",
+          headers: { "mcp-session-id": sessionId ?? "" },
+        });
+        await crossResp.body?.cancel();
+        expect(crossResp.status).toBe(403);
+        expect(transports.size).toBe(1);
+
+        // Original owner can terminate its own session
+        currentAuth = {
+          authenticated: true,
+          scopes: ["read", "write", "admin"],
+          claims: { iss: "a|sub:b", sub: "c" },
+        };
+        const ownerResp = await fetch(url, {
+          method: "DELETE",
+          headers: { "mcp-session-id": sessionId ?? "" },
+        });
+        await ownerResp.body?.cancel();
+        expect(ownerResp.status).toBe(200);
+        expect(transports.size).toBe(0);
+        expect(handlerErrors).toEqual([]);
+      } finally {
+        server.closeAllConnections?.();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+  });
 });

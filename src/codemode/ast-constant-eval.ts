@@ -211,8 +211,19 @@ export function recordVarDeclarator(
     recordUndoEntry(scopes.blockScopeUndo, name, prev);
   }
   const val = resolveStaticStringExpr(decl["init"], env);
-  if (val !== null) env.set(name, val);
-  else env.delete(name);
+  if (val !== null) {
+    env.set(name, val);
+  } else if (
+    !(
+      kind === "var" &&
+      (decl["init"] === null || decl["init"] === undefined) &&
+      prev !== undefined &&
+      (preservePrev === undefined || preservePrev(prev))
+    )
+  ) {
+    // [INVARIANT]: Bare `var x;` re-declarations without an initializer are JS no-ops and must not erase preserved forbidden bindings.
+    env.delete(name);
+  }
   return null;
 }
 

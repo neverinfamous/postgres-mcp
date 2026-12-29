@@ -48,24 +48,27 @@ function getInFlightState(
   return state;
 }
 
+// [INVARIANT]: Encode principals with JSON.stringify([iss, kind, value]) and trimmed claims to prevent delimiter-collision spoofing across iss/sub/client_id and keep ownership/quota keys canonical.
 function currentSessionPrincipal(): string | null {
   const authCtx = getAuthContext();
   if (!authCtx?.authenticated) {
     return null;
   }
   const iss =
-    typeof authCtx.claims?.iss === "string" && authCtx.claims.iss.length > 0
-      ? authCtx.claims.iss
+    typeof authCtx.claims?.iss === "string" ? authCtx.claims.iss.trim() : "";
+  const sub =
+    typeof authCtx.claims?.sub === "string" ? authCtx.claims.sub.trim() : "";
+  if (sub.length > 0) {
+    return JSON.stringify([iss, "sub", sub]);
+  }
+  const clientId =
+    typeof authCtx.claims?.client_id === "string"
+      ? authCtx.claims.client_id.trim()
       : "";
-  const sub = authCtx.claims?.sub;
-  if (typeof sub === "string" && sub.length > 0) {
-    return iss ? `iss:${iss}|sub:${sub}` : `sub:${sub}`;
+  if (clientId.length > 0) {
+    return JSON.stringify([iss, "client", clientId]);
   }
-  const clientId = authCtx.claims?.client_id;
-  if (typeof clientId === "string" && clientId.length > 0) {
-    return iss ? `iss:${iss}|client:${clientId}` : `client:${clientId}`;
-  }
-  return iss ? `iss:${iss}|authenticated:unknown` : "authenticated:unknown";
+  return JSON.stringify([iss, "unknown"]);
 }
 
 function isSessionOwnerAuthorized(

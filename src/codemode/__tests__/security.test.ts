@@ -503,5 +503,21 @@ describe("CodeModeSecurityManager", () => {
         ),
       ).toBeNull();
     });
+
+    it("should preserve forbidden var bindings across bare re-declarations without an initializer", () => {
+      const blocked = [
+        'var k = "constructor"; var k; ({})[k];',
+        'var k = "constructor"; { var k; ({})[k]; }',
+      ];
+      for (const snippet of blocked) {
+        const res = validateAstOrError(snippet);
+        expect(res?.success, snippet).toBe(false);
+        expect(res?.error, snippet).toMatch(/constructor/i);
+      }
+
+      expect(
+        validateAstOrError('var k = "constructor"; var k = "safe"; ({})[k];'),
+      ).toBeNull();
+    });
   });
 });
