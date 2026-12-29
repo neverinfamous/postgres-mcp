@@ -64,6 +64,12 @@ export interface CachedHelpDirectory {
   cacheScope: "public";
 }
 
+// [INTENT]: `--tool-filter codemode` enables only `pg_execute_code` on the MCP surface
+// as a 1-tool wrapper for all 319 underlying tools; selective filters still restrict help.
+function isCodemodeOnlyFilter(enabledTools: ReadonlySet<string>): boolean {
+  return enabledTools.size === 1 && enabledTools.has("pg_execute_code");
+}
+
 export function collectHelpDirectoryGroups(
   enabledTools: ReadonlySet<string>,
   allTools: readonly HelpToolSummary[],
@@ -79,10 +85,11 @@ export function collectHelpDirectoryGroups(
   }[];
 } {
   const groups = new Map<string, { tools: string[]; allReadOnly: boolean }>();
+  const codemodeOnly = isCodemodeOnlyFilter(enabledTools);
   let includedToolCount = 0;
 
   for (const tool of allTools) {
-    if (!enabledTools.has(tool.name)) continue;
+    if (!codemodeOnly && !enabledTools.has(tool.name)) continue;
     const toolGroup = getToolGroup(tool.name) ?? "core";
 
     let entry = groups.get(toolGroup);
@@ -132,9 +139,11 @@ export function formatGroupToolsForHelp(
   hasOutputSchema: boolean;
 }[] {
   const groupToolSet = TOOL_GROUP_SETS.get(group);
+  const codemodeOnly = isCodemodeOnlyFilter(enabledTools);
   const toolDefs = groupToolSet
     ? allTools.filter(
-        (t) => groupToolSet.has(t.name) && enabledTools.has(t.name),
+        (t) =>
+          groupToolSet.has(t.name) && (codemodeOnly || enabledTools.has(t.name)),
       )
     : [];
 

@@ -29,6 +29,8 @@ const STALE_COUNT_RE =
 const GROUP_COUNT_RE =
   /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
+const PIPE_TABLE_GROUP_COUNT_RE =
+  /^\|\s*([a-z][a-z0-9_-]*)\s*\|\s*(\d+)(?:\s*\+\s*1)?\s*\|/i;
 const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
   Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
 );
@@ -64,7 +66,7 @@ const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
   "pg_walfile_name",
 ]);
 const CHECKLIST_GROUP_FILE_RE =
-  /^test-tool-group-(?:codemode-)?([a-z0-9_-]+?)(?:-part\d+)?\.md$/i;
+  /^test-(?:tool-group-(?:codemode-)?|tools-advanced-)([a-z0-9_-]+?)(?:-part\d+)?\.md$/i;
 
 // [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
 export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
@@ -97,7 +99,8 @@ export function sliceChecklistBody(text: string): string {
 
 /**
  * Extract the canonical tool-group name from a checklist filename such as
- * `test-tool-group-core-part1.md` or `test-tool-group-codemode-admin.md`.
+ * `test-tool-group-core-part1.md`, `test-tool-group-codemode-admin.md`, or
+ * `test-tools-advanced-admin.md`.
  */
 export function extractChecklistGroup(fileName: string): string | undefined {
   const match = CHECKLIST_GROUP_FILE_RE.exec(fileName);
@@ -198,6 +201,25 @@ function collectStaleCountsInLine(
       });
     }
     return;
+  }
+  const pipeMatch = PIPE_TABLE_GROUP_COUNT_RE.exec(line);
+  if (pipeMatch !== null) {
+    const gName = pipeMatch[1];
+    const tCountStr = pipeMatch[2];
+    if (gName !== undefined && tCountStr !== undefined) {
+      const expected = TOOL_GROUP_COUNTS.get(gName.toLowerCase());
+      if (expected !== undefined) {
+        const actual = Number.parseInt(tCountStr, 10);
+        if (actual !== expected) {
+          hits.push({
+            file: fileName,
+            line: lineNumber,
+            match: `${gName} (${String(actual)} != ${String(expected)} tools)`,
+          });
+        }
+        return;
+      }
+    }
   }
   TABLE_GROUP_COUNT_RE.lastIndex = 0;
   let tm: RegExpExecArray | null;

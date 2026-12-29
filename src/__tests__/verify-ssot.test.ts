@@ -20,6 +20,7 @@ import {
   collectStaleCounts,
   collectStrictDirectProbeDrift,
   collectUnknownToolInvocations,
+  extractChecklistGroup,
   sliceChecklistBody,
   verifyWrapperDefinitionsInSource,
 } from "../../scripts/verify-ssot-checks.ts";
@@ -740,6 +741,79 @@ describe("scripts/verify-ssot.ts", () => {
           allTools,
         ),
       ).toEqual(["pg_read_query"]);
+    });
+
+    it("detects pipe-table group count drift and scopes test-advanced checklists per group", () => {
+      const pipeClean = collectStaleCounts([
+        {
+          name: "README.md",
+          text: "| core | 24+1 | ok |\n| codemode | 1 | ok |\n",
+        },
+      ]);
+      expect(pipeClean).toEqual([]);
+
+      const pipeDrifted = collectStaleCounts([
+        {
+          name: "README.md",
+          text: "| core | 20+1 | stale |\n| admin | 99 | stale |\n| summary | 5 | core (10 tools) |\n",
+        },
+      ]);
+      expect(pipeDrifted).toEqual([
+        { file: "README.md", line: 1, match: "core (20 != 24 tools)" },
+        { file: "README.md", line: 2, match: "admin (99 != 13 tools)" },
+        { file: "README.md", line: 3, match: "core (10 != 24 tools)" },
+      ]);
+
+      expect(extractChecklistGroup("test-tools-advanced-admin.md")).toBe("admin");
+      expect(extractChecklistGroup("test-tools-advanced-core-part2.md")).toBe("core");
+
+      const tmpRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), `verify-ssot-adv-scope-${crypto.randomUUID()}-`),
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(tmpRoot, "test-server/test-tool-groups-codemode");
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allTools = Object.values(TOOL_GROUPS).flat();
+        fs.writeFileSync(
+          path.join(tgDir, "test-tool-group-all.md"),
+          `**Checklist:**\n${allTools.filter((t) => t !== "pg_execute_code").join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "test-tool-group-codemode-all.md"),
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\n`,
+          "utf8",
+        );
+        const adminTools = TOOL_GROUPS["admin"] ?? [];
+        const missingAdminTool = adminTools[0] ?? "pg_vacuum";
+        fs.writeFileSync(
+          path.join(advDir, "test-tools-advanced-core-part1.md"),
+          `Cross-group setup mention: ${missingAdminTool}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "test-tools-advanced-admin.md"),
+          adminTools.filter((t) => t !== missingAdminTool).join("\n") + "\n",
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/Tool-Reference.md"),
+          `${allTools.join("\n")}\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.suites["test-server/test-advanced"]?.missingTools).toContain(
+          `${missingAdminTool} (admin)`,
+        );
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
   });
 });

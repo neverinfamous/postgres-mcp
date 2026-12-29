@@ -210,6 +210,72 @@ describe("ResourceTemplates (postgres://help/{group} & postgres://table/{name}) 
     }
   });
 
+  it("exposes all underlying groups in postgres://help under --tool-filter codemode while keeping selective filters restricted", async () => {
+    const adapter = new PostgresAdapter();
+
+    // Full codemode-only wrapper exposes all 29 tool groups + gotchas (320 total tools)
+    const codemodeFilter = parseToolFilter("codemode");
+    const cmServer = new McpServer(
+      { name: "test-pg-cm-help", version: "4.0.0" },
+      { capabilities: { resources: {} } },
+    );
+    registerHelpResources(cmServer, adapter, codemodeFilter.enabledTools, true);
+    const cmClient = new Client({ name: "test-cm-help-client", version: "1.0.0" });
+    const [cmClientT, cmServerT] = InMemoryTransport.createLinkedPair();
+    await cmServer.connect(cmServerT);
+    await cmClient.connect(cmClientT);
+    try {
+      const helpDir = await cmClient.readResource({ uri: "postgres://help" });
+      const dirJson = JSON.parse(helpDir.contents[0]?.text as string) as {
+        totalTools: number;
+        groups: { name: string }[];
+      };
+      expect(dirJson.totalTools).toBe(320);
+      expect(dirJson.groups.length).toBe(30);
+      expect(dirJson.groups.map((g) => g.name)).toContain("vector");
+      expect(dirJson.groups.map((g) => g.name)).toContain("gotchas");
+
+      const coreHelp = await cmClient.readResource({
+        uri: "postgres://help/core",
+      });
+      const coreJson = JSON.parse(coreHelp.contents[0]?.text as string) as {
+        group: string;
+        toolCount: number;
+        tools: { name: string; codeModeMethod?: string }[];
+      };
+      expect(coreJson.group).toBe("core");
+      expect(coreJson.toolCount).toBeGreaterThan(0);
+      expect(coreJson.tools[0]?.codeModeMethod).toMatch(/^pg\.core\./);
+    } finally {
+      await cmClient.close();
+      await cmServer.close();
+    }
+
+    // Selective filter (core,codemode) still restricts non-enabled groups
+    const selectiveFilter = parseToolFilter("core,codemode");
+    const selServer = new McpServer(
+      { name: "test-pg-sel-help", version: "4.0.0" },
+      { capabilities: { resources: {} } },
+    );
+    registerHelpResources(selServer, adapter, selectiveFilter.enabledTools, true);
+    const selClient = new Client({ name: "test-sel-help-client", version: "1.0.0" });
+    const [selClientT, selServerT] = InMemoryTransport.createLinkedPair();
+    await selServer.connect(selServerT);
+    await selClient.connect(selClientT);
+    try {
+      await expect(
+        selClient.readResource({ uri: "postgres://help/vector" }),
+      ).rejects.toMatchObject({
+        code: -32602,
+        data: { uri: "postgres://help/vector" },
+        message: expect.stringMatching(/not enabled/),
+      });
+    } finally {
+      await selClient.close();
+      await selServer.close();
+    }
+  });
+
   it("enforces MAX_SUBSCRIPTIONS_PER_SESSION and disconnect cleanup", () => {
     const mgr = new SubscriptionManager();
     for (let i = 0; i < MAX_SUBSCRIPTIONS_PER_SESSION; i++) {

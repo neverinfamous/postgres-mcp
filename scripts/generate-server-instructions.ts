@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 
 const args = process.argv.slice(2);
 let checkOnly = false;
@@ -73,6 +74,17 @@ for (const file of helpFiles) {
   const key = basename(file, ".md"); // "gotchas", "jsonb", "stats", etc.
   const content = readFileSync(resolve(helpDir, file), "utf-8").trim();
   helpEntries.push({ key, content });
+}
+
+const helpKeySet = new Set(helpEntries.map((e) => e.key));
+const missingGroupDocs = Object.keys(TOOL_GROUPS)
+  .filter((g) => !helpKeySet.has(g))
+  .sort();
+if (missingGroupDocs.length > 0) {
+  process.stderr.write(
+    `Missing server-instructions markdown file(s) for TOOL_GROUPS: ${missingGroupDocs.map((g) => `${g}.md`).join(", ")}\n`,
+  );
+  process.exit(1);
 }
 
 const groupHelpKeys = helpEntries

@@ -154,6 +154,86 @@ function hasCodeModeCall(
   return false;
 }
 
+function collectSuiteTokens(
+  bodyByFile: readonly { name: string; body: string }[],
+  allTools: ReadonlySet<string>,
+  requireCodeModeCalls: boolean,
+): {
+  foundTools: Set<string>;
+  foundCalls: Set<string>;
+  foundTopLevelCalls: Set<string>;
+  tokensByGroup: Map<string, { tools: Set<string>; calls: Set<string> }>;
+  unknownToolCalls: Set<string>;
+  directCallsInCodeMode: Set<string>;
+} {
+  // [INVARIANT]: Tokenize each checklist body once and merge into both suite-wide
+  // and per-group sets so cross-group setup/cleanup mentions cannot mask deletions.
+  const foundTools = new Set<string>();
+  const foundCalls = new Set<string>();
+  const foundTopLevelCalls = new Set<string>();
+  const tokensByGroup = new Map<string, { tools: Set<string>; calls: Set<string> }>();
+  const unknownToolCalls = new Set<string>();
+  const directCallsInCodeMode = new Set<string>();
+  for (const f of bodyByFile) {
+    const parsed = collectTokens(f.body);
+    for (const t of parsed.tools) foundTools.add(t);
+    for (const c of parsed.calls) foundCalls.add(c);
+    for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
+    for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
+    if (requireCodeModeCalls) {
+      for (const d of collectDirectToolInvocations(f.body, allTools)) directCallsInCodeMode.add(d);
+    }
+    const fileGroup = extractChecklistGroup(f.name);
+    if (fileGroup === undefined) continue;
+    const existing = tokensByGroup.get(fileGroup);
+    if (existing === undefined) {
+      tokensByGroup.set(fileGroup, { tools: new Set(parsed.tools), calls: new Set(parsed.calls) });
+    } else {
+      for (const t of parsed.tools) existing.tools.add(t);
+      for (const c of parsed.calls) existing.calls.add(c);
+    }
+  }
+  return { foundTools, foundCalls, foundTopLevelCalls, tokensByGroup, unknownToolCalls, directCallsInCodeMode };
+}
+
+function collectUnresolvedCalls(
+  foundCalls: ReadonlySet<string>,
+  foundTopLevelCalls: ReadonlySet<string>,
+  unknownToolCalls: ReadonlySet<string>,
+  directCallsInCodeMode: ReadonlySet<string>,
+  allowCodeModeSyntax: boolean,
+  canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  aliasNamesByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
+  topLevelBindingNames: ReadonlySet<string>,
+): string[] {
+  const unresolved: string[] = [];
+  for (const unknownTool of unknownToolCalls) unresolved.push(`unknown tool ${unknownTool}()`);
+  for (const directTool of directCallsInCodeMode) unresolved.push(`direct call ${directTool}() in codemode suite`);
+  if (!allowCodeModeSyntax) {
+    for (const call of foundCalls) unresolved.push(`pg.${call}()`);
+    for (const fn of foundTopLevelCalls) unresolved.push(`pg.${fn}()`);
+    return unresolved.sort();
+  }
+  for (const call of foundCalls) {
+    const dot = call.indexOf(".");
+    const group = call.slice(0, dot);
+    const method = call.slice(dot + 1);
+    const canonical = canonicalByGroup.get(group);
+    if (canonical === undefined) { unresolved.push(`pg.${call}()`); continue; }
+    if (method === "help") continue;
+    const okCall =
+      canonical.has(method) ||
+      aliasNamesByGroup.get(group)?.has(method) === true ||
+      wrappersByGroup.get(group)?.has(method) === true;
+    if (!okCall) unresolved.push(`pg.${call}()`);
+  }
+  for (const fn of foundTopLevelCalls) {
+    if (fn !== "help" && !topLevelBindingNames.has(fn)) unresolved.push(`pg.${fn}()`);
+  }
+  return unresolved.sort();
+}
+
 function checkSuitesParity(
   rootDir: string,
   allTools: ReadonlySet<string>,
@@ -167,43 +247,12 @@ function checkSuitesParity(
   const suites: Record<string, SuiteParityReport> = {};
   for (const { relDir, allowCodeModeSyntax, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
     const files = readMarkdownDir(path.join(rootDir, relDir));
-    const checklistFiles = files.filter((f) => f.name.toLowerCase() !== "readme.md");
-    const bodyByFile = checklistFiles.map((f) => ({
-      name: f.name,
-      body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text,
-    }));
-    // [INVARIANT]: Tokenize each checklist body once and merge into both suite-wide
-    // and per-group sets so cross-group setup/cleanup mentions cannot mask deletions.
-    const foundTools = new Set<string>();
-    const foundCalls = new Set<string>();
-    const foundTopLevelCalls = new Set<string>();
-    const tokensByGroup = new Map<string, { tools: Set<string>; calls: Set<string> }>();
-    const unknownToolCalls = new Set<string>();
-    const directCallsInCodeMode = new Set<string>();
-    for (const f of bodyByFile) {
-      const parsed = collectTokens(f.body);
-      for (const t of parsed.tools) foundTools.add(t);
-      for (const c of parsed.calls) foundCalls.add(c);
-      for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
-      for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
-      if (requireCodeModeCalls) {
-        for (const d of collectDirectToolInvocations(f.body, allTools)) directCallsInCodeMode.add(d);
-      }
-      if (!requireChecklistBody) continue;
-      const fileGroup = extractChecklistGroup(f.name);
-      if (fileGroup === undefined) continue;
-      const existing = tokensByGroup.get(fileGroup);
-      if (existing === undefined) {
-        tokensByGroup.set(fileGroup, { tools: new Set(parsed.tools), calls: new Set(parsed.calls) });
-      } else {
-        for (const t of parsed.tools) existing.tools.add(t);
-        for (const c of parsed.calls) existing.calls.add(c);
-      }
-    }
-
+    const bodyByFile = files
+      .filter((f) => f.name.toLowerCase() !== "readme.md")
+      .map((f) => ({ name: f.name, body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text }));
+    const { foundTools, foundCalls, foundTopLevelCalls, tokensByGroup, unknownToolCalls, directCallsInCodeMode } =
+      collectSuiteTokens(bodyByFile, allTools, requireCodeModeCalls);
     const missingTools: string[] = [];
-    const unresolvedCalls: string[] = [];
-
     for (const [group, tools] of groupEntries) {
       const byTarget = aliasesByGroupAndTarget.get(group) ?? new Map<string, string[]>();
       const scoped = tokensByGroup.get(group.toLowerCase());
@@ -212,54 +261,17 @@ function checkSuitesParity(
       for (const tool of tools) {
         if (tool === "pg_execute_code") continue;
         if (!requireCodeModeCalls && checkTools.has(tool)) continue;
-        if (allowCodeModeSyntax && hasCodeModeCall(tool, group, toolNameToMethodName(tool, group), byTarget, checkCalls)) {
-          continue;
-        }
+        if (allowCodeModeSyntax && hasCodeModeCall(tool, group, toolNameToMethodName(tool, group), byTarget, checkCalls)) continue;
         missingTools.push(`${tool} (${group})`);
       }
     }
-
-    for (const unknownTool of unknownToolCalls) {
-      unresolvedCalls.push(`unknown tool ${unknownTool}()`);
-    }
-    for (const directTool of directCallsInCodeMode) {
-      unresolvedCalls.push(`direct call ${directTool}() in codemode suite`);
-    }
-
-    if (allowCodeModeSyntax) {
-      for (const call of foundCalls) {
-        const dot = call.indexOf(".");
-        const group = call.slice(0, dot);
-        const method = call.slice(dot + 1);
-        const canonical = canonicalByGroup.get(group);
-        if (canonical === undefined) {
-          unresolvedCalls.push(`pg.${call}()`);
-          continue;
-        }
-        if (method === "help") continue;
-        const okCall =
-          canonical.has(method) ||
-          aliasNamesByGroup.get(group)?.has(method) === true ||
-          wrappersByGroup.get(group)?.has(method) === true;
-        if (!okCall) unresolvedCalls.push(`pg.${call}()`);
-      }
-      for (const fn of foundTopLevelCalls) {
-        if (fn === "help") continue;
-        if (!topLevelBindingNames.has(fn)) unresolvedCalls.push(`pg.${fn}()`);
-      }
-    } else {
-      for (const call of foundCalls) {
-        unresolvedCalls.push(`pg.${call}()`);
-      }
-      for (const fn of foundTopLevelCalls) {
-        unresolvedCalls.push(`pg.${fn}()`);
-      }
-    }
-
     suites[relDir] = {
       fileCount: files.length,
       missingTools,
-      unresolvedCalls: unresolvedCalls.sort(),
+      unresolvedCalls: collectUnresolvedCalls(
+        foundCalls, foundTopLevelCalls, unknownToolCalls, directCallsInCodeMode,
+        allowCodeModeSyntax, canonicalByGroup, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames,
+      ),
       staleCounts: collectStaleCounts(files),
       strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
       relaxedCodeModeProbes: allowCodeModeSyntax ? collectRelaxedCodeModeProbeDrift(files) : [],

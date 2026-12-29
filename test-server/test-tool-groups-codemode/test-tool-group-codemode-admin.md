@@ -269,7 +269,7 @@ admin Tool Group (13 tools +1 code mode):
 14. `pg.admin.reloadConf()` → `{success: true}` (reloads PostgreSQL configuration)
 15. 🔴 `pg.admin.reloadConf({invalidParam: true})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (`ReloadConfStrictSchema` is `.strict()` in Code Mode)
 16. `pg.admin.resetStats()` → `{success: true}` (resets PostgreSQL statistics counters)
-17. 🔴 `pg.admin.resetStats({invalidParam: true})` → verify clean structured response (no raw MCP error)
+17. 🔴 `pg.admin.resetStats({invalidParam: true})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (`ResetStatsStrictSchema` is `.strict()` in Code Mode)
 18. `pg.admin.cluster({table: "test_products"})` → verify `{success: true}` or structured error if table has no clustered index
 19. 🔴 `pg.admin.cluster({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 20. `pg.admin.vacuumAnalyze({table: "test_products"})` → `{success: true}`
