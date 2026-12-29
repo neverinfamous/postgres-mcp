@@ -27,7 +27,7 @@ const LINE_SPLIT_RE = /\r?\n/;
 const STALE_COUNT_RE =
   /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:1[012]|1[4-9])\s+meta-?groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
 const GROUP_COUNT_RE =
-  /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool Group|Group Tools)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool Group|Group Tools)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
+  /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
 const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
   Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),

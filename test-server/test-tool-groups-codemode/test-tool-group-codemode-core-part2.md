@@ -267,7 +267,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Domain and Zod error paths (🔴):**
 
-17. 🔴 `pg.core.count({params: ["not_a_number"]})` → `{success: false, error: "..."}` structured error for bad param type
+17. 🔴 `pg.core.count({table: "test_products", params: "not_an_array"})` → `{success: false, error: "..."}` structured error for bad param type
 18. 🔴 `pg.core.count({})` → `{success: false, error: "..."}` (missing required `table`)
 19. 🔴 `pg.core.exists({})` → `{success: false, error: "..."}` (missing required `table`)
 20. 🔴 `pg.core.truncate({})` → `{success: false, error: "..."}` (missing required `table`)

@@ -15,7 +15,8 @@
  * `test-tool-groups-codemode/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, flags relaxed Code Mode
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
- * non-`README.md` `test-tool-groups-codemode/` checklists, enforces equal non-zero
+ * non-`README.md` `test-tool-groups-codemode/` and `test-advanced/` checklists (`allowCodeModeSyntax: true`),
+ * enforces equal non-zero
  * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
  * `pg.<group>.<canonical|alias>()` (plus `pg.<group>.help()`, `HAND_WIRED_GROUP_METHODS` via
@@ -261,7 +262,7 @@ function checkSuitesParity(
       unresolvedCalls: unresolvedCalls.sort(),
       staleCounts: collectStaleCounts(files),
       strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
-      relaxedCodeModeProbes: requireCodeModeCalls ? collectRelaxedCodeModeProbeDrift(files) : [],
+      relaxedCodeModeProbes: allowCodeModeSyntax ? collectRelaxedCodeModeProbeDrift(files) : [],
     };
   }
   return suites;
