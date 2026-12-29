@@ -295,6 +295,37 @@ function assertNoSymlinkAncestors(dir: string): void {
 }
 
 /**
+ * [BOUNDARY]: Reads a regular non-symlink UTF-8 file without `existsSync` TOCTOU
+ * (`lstatSync` + `O_NOFOLLOW` + `fstatSync` `dev`/`ino` pairing). Returns `undefined`
+ * on `ENOENT` or `ENOTDIR`; throws on symlinks, non-regular files, or identity swaps.
+ */
+export function readRegularFileNoFollow(filePath: string): string | undefined {
+  let pre: fs.BigIntStats;
+  try {
+    pre = fs.lstatSync(filePath, { bigint: true });
+  } catch (err: unknown) {
+    if (isEnoent(err)) return undefined;
+    throw err;
+  }
+  if (pre.isSymbolicLink() || !pre.isFile()) {
+    throw new Error(`Refusing to read symlink or non-regular file: ${filePath}`);
+  }
+  const fd = fs.openSync(
+    filePath,
+    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    const st = fs.fstatSync(fd, { bigint: true });
+    if (!st.isFile() || st.dev !== pre.dev || st.ino !== pre.ino) {
+      throw new Error(`Refusing to read file after identity changed: ${filePath}`);
+    }
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
  * [SIDE-EFFECT]: Creates parent directories and writes the Markdown report.
  * [BOUNDARY]: Rejects ancestor symlinks, target symlinks/non-regular files, and TOCTOU identity swaps (`O_NOFOLLOW` + `dev`/`ino` before `ftruncateSync`).
  */

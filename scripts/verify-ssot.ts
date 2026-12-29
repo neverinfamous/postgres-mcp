@@ -32,6 +32,7 @@ import { TOOL_GROUPS, META_GROUPS } from "../src/filtering/tool-constants.ts";
 import {
   collectWrapperMethodsByGroup,
   formatSsotMarkdown,
+  readRegularFileNoFollow,
   scanRegexMatchesInDir,
   scanResources,
   validateAliases,
@@ -63,6 +64,7 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_ROOT = path.resolve(__dirname, "..");
 
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireCodeModeCalls: boolean; requireChecklistBody: boolean }[] = [
   { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, requireCodeModeCalls: false, requireChecklistBody: true },
@@ -122,14 +124,19 @@ export interface VerifySsotReport {
 }
 
 function readMarkdownDir(dirPath: string): { name: string; text: string }[] {
-  if (!fs.existsSync(dirPath)) return [];
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dirPath).sort();
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    throw err;
+  }
   const files: { name: string; text: string }[] = [];
-  for (const entry of fs.readdirSync(dirPath).sort()) {
+  for (const entry of entries) {
     if (!entry.endsWith(".md")) continue;
-    files.push({
-      name: entry,
-      text: fs.readFileSync(path.join(dirPath, entry), "utf8"),
-    });
+    const text = readRegularFileNoFollow(path.join(dirPath, entry));
+    if (text !== undefined) files.push({ name: entry, text });
   }
   return files;
 }
@@ -253,11 +260,16 @@ function checkSuitesParity(
     const { foundTools, foundCalls, foundTopLevelCalls, tokensByGroup, unknownToolCalls, directCallsInCodeMode } =
       collectSuiteTokens(bodyByFile, allTools, requireCodeModeCalls);
     const missingTools: string[] = [];
+    // [INVARIANT]: When a suite uses group-named checklists, fail closed on missing
+    // group files instead of falling back to suite-wide tokens so cross-group mentions
+    // cannot mask a deleted checklist; single-file synthetic fixtures (tokensByGroup.size === 0)
+    // retain suite-wide matching.
+    const hasGroupChecklists = tokensByGroup.size > 0;
     for (const [group, tools] of groupEntries) {
       const byTarget = aliasesByGroupAndTarget.get(group) ?? new Map<string, string[]>();
       const scoped = tokensByGroup.get(group.toLowerCase());
-      const checkTools = scoped?.tools ?? foundTools;
-      const checkCalls = scoped?.calls ?? foundCalls;
+      const checkTools = hasGroupChecklists ? (scoped?.tools ?? EMPTY_STRING_SET) : foundTools;
+      const checkCalls = hasGroupChecklists ? (scoped?.calls ?? EMPTY_STRING_SET) : foundCalls;
       for (const tool of tools) {
         if (tool === "pg_execute_code") continue;
         if (!requireCodeModeCalls && checkTools.has(tool)) continue;
@@ -287,11 +299,11 @@ function checkDocsParity(
   const docs: Record<string, DocParityReport> = {};
   for (const { relPath, requireAllTools } of DOC_FILES) {
     const fullPath = path.join(rootDir, relPath);
-    if (!fs.existsSync(fullPath)) {
+    const text = readRegularFileNoFollow(fullPath);
+    if (text === undefined) {
       docs[relPath] = { missingFile: true, missingTools: [], unknownTools: [], staleCounts: [] };
       continue;
     }
-    const text = fs.readFileSync(fullPath, "utf8");
     const missingTools = requireAllTools
       ? (() => {
           const foundTools = collectToolTokens(text);
