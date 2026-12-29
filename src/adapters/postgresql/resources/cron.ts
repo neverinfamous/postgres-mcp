@@ -16,6 +16,7 @@ import {
   asRecordArray,
 } from "../../../utils/type-guards.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -362,7 +363,7 @@ export function createCronResource(
       } catch (err: unknown) {
         const rawMessage = (
           err instanceof Error ? err.message : String(err)
-        ).slice(0, 8192);
+        ).slice(0, MAX_ERROR_SCAN_CHARS);
         result.error = fenceUntrustedContent(
           sanitizeLogText(redactPgSqlLiterals(rawMessage)),
           4096,

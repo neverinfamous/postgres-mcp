@@ -10,6 +10,7 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -63,7 +64,7 @@ async function fetchSpatialColumns(
           geographyLookupFailed = true;
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("PostGIS geography_columns lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, MAX_ERROR_SCAN_CHARS))).slice(0, 1024),
           });
         }
         return null;
@@ -146,7 +147,7 @@ async function populatePostgisData(
         if (state !== "42P01" && state !== "42883") {
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("PostGIS_Full_Version lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, MAX_ERROR_SCAN_CHARS))).slice(0, 1024),
           });
         }
         return null;
@@ -233,7 +234,7 @@ export function createPostgisResource(
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,
-          8192,
+          MAX_ERROR_SCAN_CHARS,
         );
         const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
         logger.warn("PostGIS resource query failed", {

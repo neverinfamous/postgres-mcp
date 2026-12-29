@@ -10,6 +10,7 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -315,7 +316,7 @@ export function createCryptoResource(
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,
-          8192,
+          MAX_ERROR_SCAN_CHARS,
         );
         result.error = fenceUntrustedContent(
           sanitizeLogText(redactPgSqlLiterals(message)),

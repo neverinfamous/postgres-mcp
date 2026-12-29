@@ -9,6 +9,7 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -80,7 +81,7 @@ export function createDocstoreResource(
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,
-          8192,
+          MAX_ERROR_SCAN_CHARS,
         );
         const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
         logger.warn("Document store resource query failed", {

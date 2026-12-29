@@ -252,17 +252,17 @@ Searchable terms: `PostgreSQL`, `database`, `full-text`, `search`, `performance`
 
 **Checklist:**
 
-1. `pg_text_search({table: "test_articles", column: "body", query: "PostgreSQL"})` → at least 1 result
-2. `pg_text_search({table: "test_articles", column: "body", query: "nonexistent_word_xyz"})` → 0 results
-3. `pg_trigram_similarity({table: "test_articles", column: "title", value: "Postgre", threshold: 0.1, limit: 5})` → results with similarity scores
-4. `pg_fuzzy_match({table: "test_articles", column: "title", value: "Postrgres", method: "levenshtein", maxDistance: 30, limit: 5})` → results with distances
-5. `pg_text_normalize({text: "café résumé"})` → accents removed
-6. `pg_text_to_vector({text: "hello world"})` → returns tsvector representation
-7. `pg_text_to_query({text: "hello world"})` → returns tsquery representation
-8. `pg_text_search_config()` → returns available configurations including `english`
-9. 🔴 `pg_text_search({table: "nonexistent_xyz", column: "body", query: "test"})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_trigram_similarity({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_text_search({table: "test_articles", column: "body", query: "test", limit: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
+1. `pg.text.search({table: "test_articles", column: "body", query: "PostgreSQL"})` → at least 1 result
+2. `pg.text.search({table: "test_articles", column: "body", query: "nonexistent_word_xyz"})` → 0 results
+3. `pg.text.trigramSimilarity({table: "test_articles", column: "title", value: "Postgre", threshold: 0.1, limit: 5})` → results with similarity scores
+4. `pg.text.fuzzyMatch({table: "test_articles", column: "title", value: "Postrgres", method: "levenshtein", maxDistance: 30, limit: 5})` → results with distances
+5. `pg.text.normalize({text: "café résumé"})` → accents removed
+6. `pg.text.toVector({text: "hello world"})` → returns tsvector representation
+7. `pg.text.toQuery({text: "hello world"})` → returns tsquery representation
+8. `pg.text.searchConfig()` → returns available configurations including `english`
+9. 🔴 `pg.text.search({table: "nonexistent_xyz", column: "body", query: "test"})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg.text.trigramSimilarity({})` → `{success: false, error: "..."}` (Zod validation)
+11. 🔴 `pg.text.search({table: "test_articles", column: "body", query: "test", limit: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
 12. `pg.text.rank({table: "test_articles", column: "body", query: "database", limit: 5})` → verify ranked rows returned with numeric `rank`
 13. 🔴 `pg.text.rank({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `query`)

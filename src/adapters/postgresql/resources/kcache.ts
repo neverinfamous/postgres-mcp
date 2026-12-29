@@ -11,6 +11,7 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { asRecordArray } from "../../../utils/type-guards.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -291,7 +292,7 @@ async function populateKcacheData(
   } catch (err: unknown) {
     const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     result.error = fenceUntrustedContent(
       sanitizeLogText(redactPgSqlLiterals(rawMessage)),

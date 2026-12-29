@@ -241,20 +241,20 @@ cron Tool Group (8 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-- [ ] 1. `pg_cron_list_jobs()` → verify response structure `{jobs, count}`
-- [ ] 2. `pg_cron_schedule({name: "checklist_test_job", schedule: "0 5 * * *", command: "SELECT 1"})` → capture jobId
-- [ ] 3. `pg_cron_list_jobs()` → verify `checklist_test_job` appears
-- [ ] 4. `pg_cron_unschedule({jobName: "checklist_test_job"})` → verify success
-- [ ] 5. `pg_cron_list_jobs()` → verify job removed
-- [ ] 6. 🔴 `pg_cron_unschedule({jobName: "nonexistent_job_xyz"})` → `{success: false, error: "..."}` handler error
-- [ ] 7. 🔴 `pg_cron_schedule({})` → `{success: false, error: "..."}` (Zod validation)
-- [ ] 8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → verify structured `VALIDATION_ERROR` (wrong-type numeric param)
+- [ ] 1. `pg.cron.listJobs()` → verify response structure `{jobs, count}`
+- [ ] 2. `pg.cron.schedule({name: "checklist_test_job", schedule: "0 5 * * *", command: "SELECT 1"})` → capture jobId
+- [ ] 3. `pg.cron.listJobs()` → verify `checklist_test_job` appears
+- [ ] 4. `pg.cron.unschedule({jobName: "checklist_test_job"})` → verify success
+- [ ] 5. `pg.cron.listJobs()` → verify job removed
+- [ ] 6. 🔴 `pg.cron.unschedule({jobName: "nonexistent_job_xyz"})` → `{success: false, error: "..."}` handler error
+- [ ] 7. 🔴 `pg.cron.schedule({})` → `{success: false, error: "..."}` (Zod validation)
+- [ ] 8. 🔴 `pg.cron.cleanupHistory({days: "abc"})` → verify structured `VALIDATION_ERROR` (wrong-type numeric param)
 
-- [ ] 9. `pg_cron_alter_job({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state (or structured `{success: false, code: "JOB_NOT_FOUND"}` / query error if job does not exist)
-- [ ] 10. 🔴 `pg_cron_alter_job({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`)
-- [ ] 11. `pg_cron_job_run_details({limit: 5})` → verify structured run history array
-- [ ] 12. 🔴 `pg_cron_job_run_details({limit: -1})` → verify structured `VALIDATION_ERROR`
-- [ ] 13. `pg_cron_create_extension({})` → verify `{success: true}` (or `alreadyExists: true`)
-- [ ] 14. 🔴 `pg_cron_create_extension({unexpected: true})` → verify structured `{success: false, code: "VALIDATION_ERROR"}` (`CronCreateExtensionSchema` is `.strict()`)
-- [ ] 15. `pg_cron_schedule_in_database({jobName: "checklist_db_job", schedule: "0 3 * * *", command: "SELECT 1", database: "postgres"})` → verify scheduled (then unschedule)
-- [ ] 16. 🔴 `pg_cron_schedule_in_database({})` → verify structured `VALIDATION_ERROR` (missing required params)
+- [ ] 9. `pg.cron.alterJob({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state (or structured `{success: false, code: "JOB_NOT_FOUND"}` / query error if job does not exist)
+- [ ] 10. 🔴 `pg.cron.alterJob({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`)
+- [ ] 11. `pg.cron.jobRunDetails({limit: 5})` → verify structured run history array
+- [ ] 12. 🔴 `pg.cron.jobRunDetails({limit: -1})` → verify structured `VALIDATION_ERROR`
+- [ ] 13. `pg.cron.createExtension({})` → verify `{success: true}` (or `alreadyExists: true`)
+- [ ] 14. 🔴 `pg.cron.createExtension({unexpected: true})` → verify structured `{success: false, code: "VALIDATION_ERROR"}` (`CronCreateExtensionSchema` is `.strict()`)
+- [ ] 15. `pg.cron.scheduleInDatabase({jobName: "checklist_db_job", schedule: "0 3 * * *", command: "SELECT 1", database: "postgres"})` → verify scheduled (then unschedule)
+- [ ] 16. 🔴 `pg.cron.scheduleInDatabase({})` → verify structured `VALIDATION_ERROR` (missing required params)

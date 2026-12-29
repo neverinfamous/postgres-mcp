@@ -14,6 +14,7 @@ import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -140,7 +141,7 @@ async function fetchBlockingSummary(
     }
     const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     const msg = fenceUntrustedContent(
       sanitizeLogText(redactPgSqlLiterals(rawMessage)),

@@ -12,6 +12,7 @@ import type {
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { logger } from "../../../utils/logger.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -75,7 +76,7 @@ async function detectExternalPooler(
   } catch (err: unknown) {
     const message = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
     logger.warn("External pooler detection failed", {
@@ -97,7 +98,7 @@ function sanitizePoolHealth(
     ...(typeof rawHealth.error === "string" && rawHealth.error !== ""
       ? {
           error: fenceUntrustedContent(
-            sanitizeLogText(redactPgSqlLiterals(rawHealth.error.slice(0, 8192))),
+            sanitizeLogText(redactPgSqlLiterals(rawHealth.error.slice(0, MAX_ERROR_SCAN_CHARS))),
             4096,
             nonce,
           ),

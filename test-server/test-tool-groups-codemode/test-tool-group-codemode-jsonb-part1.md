@@ -253,28 +253,28 @@ jsonb Tool Group (20 tools +1 for code mode):
 
 **Checklist:**
 
-1. `pg_jsonb_extract({table: "test_jsonb_docs", column: "metadata", path: "author", where: "id = 1"})` → result contains `"Alice"`
-2. `pg_jsonb_set({table: "test_jsonb_docs", column: "metadata", path: "author", value: "Alicia", where: "id = 1"})` → verify successful update (then restore `author: "Alice"` via `pg_jsonb_set` or use a `temp_*` table copy)
-3. `pg_jsonb_insert({table: "test_jsonb_docs", column: "metadata", path: "new_key", value: "new_val", where: "id = 1"})` → verify successful insert (cleaned up in item 4)
-4. `pg_jsonb_delete({table: "test_jsonb_docs", column: "metadata", path: "new_key", where: "id = 1"})` → verify successful delete (and restore `author: "Alice"` if mutated in item 2)
-5. `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → true
-6. `pg_jsonb_path_query({table: "test_jsonb_docs", column: "metadata", path: "$.author"})` → verify expected behavior
-7. `pg_jsonb_agg({table: "test_jsonb_docs", select: ["metadata"]})` → verify aggregated array
-8. `pg_jsonb_object({keys: ["a", "b"], values: ["1", "2"]})` → verify expected behavior
-9. `pg_jsonb_array({elements: ["a", "b", "c"]})` → verify expected behavior
-10. `pg_jsonb_keys({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → keys include `type`, `author`, `views`
+1. `pg.jsonb.extract({table: "test_jsonb_docs", column: "metadata", path: "author", where: "id = 1"})` → result contains `"Alice"`
+2. `pg.jsonb.set({table: "test_jsonb_docs", column: "metadata", path: "author", value: "Alicia", where: "id = 1"})` → verify successful update (then restore `author: "Alice"` via `pg_jsonb_set` or use a `temp_*` table copy)
+3. `pg.jsonb.insert({table: "test_jsonb_docs", column: "metadata", path: "new_key", value: "new_val", where: "id = 1"})` → verify successful insert (cleaned up in item 4)
+4. `pg.jsonb.delete({table: "test_jsonb_docs", column: "metadata", path: "new_key", where: "id = 1"})` → verify successful delete (and restore `author: "Alice"` if mutated in item 2)
+5. `pg.jsonb.contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → true
+6. `pg.jsonb.pathQuery({table: "test_jsonb_docs", column: "metadata", path: "$.author"})` → verify expected behavior
+7. `pg.jsonb.agg({table: "test_jsonb_docs", select: ["metadata"]})` → verify aggregated array
+8. `pg.jsonb.object({keys: ["a", "b"], values: ["1", "2"]})` → verify expected behavior
+9. `pg.jsonb.array({elements: ["a", "b", "c"]})` → verify expected behavior
+10. `pg.jsonb.keys({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → keys include `type`, `author`, `views`
 
 **Domain and Zod error paths (🔴):**
 
-11. 🔴 `pg_jsonb_extract({table: "nonexistent_xyz", column: "data", path: "key"})` → `{success: false, error: "..."}` handler error
-12. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, limit: "abc"})` → verify structured `VALIDATION_ERROR` (`JsonbBasicLimitSchema` uses `coerceStrictNumber` and rejects `"abc"`)
-13. 🔴 `pg_jsonb_extract({})` → `{success: false, error: "..."}` (Zod validation)
-14. 🔴 `pg_jsonb_set({})` → `{success: false, error: "..."}` (Zod validation)
-15. 🔴 `pg_jsonb_insert({})` → `{success: false, error: "..."}` (Zod validation)
-16. 🔴 `pg_jsonb_delete({})` → `{success: false, error: "..."}` (Zod validation)
-17. 🔴 `pg_jsonb_contains({})` → `{success: false, error: "..."}` (Zod validation)
-18. 🔴 `pg_jsonb_path_query({})` → `{success: false, error: "..."}` (Zod validation)
-19. 🔴 `pg_jsonb_agg({})` → `{success: false, error: "..."}` (Zod validation)
-20. 🔴 `pg_jsonb_object({})` → `{success: false, error: "..."}` (Zod validation)
-21. 🔴 `pg_jsonb_array({})` → `{success: false, error: "..."}` (Zod validation)
-22. 🔴 `pg_jsonb_keys({})` → `{success: false, error: "..."}` (Zod validation)
+11. 🔴 `pg.jsonb.extract({table: "nonexistent_xyz", column: "data", path: "key"})` → `{success: false, error: "..."}` handler error
+12. 🔴 `pg.jsonb.contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, limit: "abc"})` → verify structured `VALIDATION_ERROR` (`JsonbBasicLimitSchema` uses `coerceStrictNumber` and rejects `"abc"`)
+13. 🔴 `pg.jsonb.extract({})` → `{success: false, error: "..."}` (Zod validation)
+14. 🔴 `pg.jsonb.set({})` → `{success: false, error: "..."}` (Zod validation)
+15. 🔴 `pg.jsonb.insert({})` → `{success: false, error: "..."}` (Zod validation)
+16. 🔴 `pg.jsonb.delete({})` → `{success: false, error: "..."}` (Zod validation)
+17. 🔴 `pg.jsonb.contains({})` → `{success: false, error: "..."}` (Zod validation)
+18. 🔴 `pg.jsonb.pathQuery({})` → `{success: false, error: "..."}` (Zod validation)
+19. 🔴 `pg.jsonb.agg({})` → `{success: false, error: "..."}` (Zod validation)
+20. 🔴 `pg.jsonb.object({})` → `{success: false, error: "..."}` (Zod validation)
+21. 🔴 `pg.jsonb.array({})` → `{success: false, error: "..."}` (Zod validation)
+22. 🔴 `pg.jsonb.keys({})` → `{success: false, error: "..."}` (Zod validation)

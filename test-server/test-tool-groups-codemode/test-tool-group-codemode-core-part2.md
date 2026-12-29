@@ -245,51 +245,51 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Convenience tools (P154 canonical targets):**
 
-1. `pg_count({table: "test_products"})` → `{count: 15}`
-2. `pg_count({table: "test_products", where: "price > $1", params: [50]})` → `{count: N}` where N > 0
-3. `pg_count({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` mentioning table name
-4. `pg_count({table: "fake_schema.test_products"})` → `{success: false, error: "..."}` mentioning schema
-5. `pg_exists({table: "test_products"})` → `{exists: true, mode: "any_rows"}`
-6. `pg_exists({table: "test_products", where: "id = $1", params: [1]})` → `{exists: true, mode: "filtered"}`
-7. `pg_exists({table: "test_products", where: "id = $1", params: [99999]})` → `{exists: false, mode: "filtered"}`
-8. `pg_exists({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
-9. `pg_truncate({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
-10. `pg_batch_insert({table: "nonexistent_table_xyz", rows: [{id: 1}]})` → `{success: false}` structured error
-11. `pg_upsert({table: "nonexistent_table_xyz", data: {id: 1}, conflictColumns: ["id"]})` → `{success: false}` structured error
+1. `pg.core.count({table: "test_products"})` → `{count: 15}`
+2. `pg.core.count({table: "test_products", where: "price > $1", params: [50]})` → `{count: N}` where N > 0
+3. `pg.core.count({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` mentioning table name
+4. `pg.core.count({table: "fake_schema.test_products"})` → `{success: false, error: "..."}` mentioning schema
+5. `pg.core.exists({table: "test_products"})` → `{exists: true, mode: "any_rows"}`
+6. `pg.core.exists({table: "test_products", where: "id = $1", params: [1]})` → `{exists: true, mode: "filtered"}`
+7. `pg.core.exists({table: "test_products", where: "id = $1", params: [99999]})` → `{exists: false, mode: "filtered"}`
+8. `pg.core.exists({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
+9. `pg.core.truncate({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
+10. `pg.core.batchInsert({table: "nonexistent_table_xyz", rows: [{id: 1}]})` → `{success: false}` structured error
+11. `pg.core.upsert({table: "nonexistent_table_xyz", data: {id: 1}, conflictColumns: ["id"]})` → `{success: false}` structured error
 
 **Introspection and Analysis tools:**
 
-12. `pg_object_details({name: "test_order_summary", type: "view"})` → verify `definition` field present
-13. `pg_list_extensions()` → verify response includes `pgcrypto`, `pg_trgm`, `vector` (or other installed extensions)
-14. `pg_analyze_db_health()` → verify `overallStatus` is one of: `healthy`, `needs_attention`, `critical`
-15. `pg_analyze_workload_indexes()` → verify response structure with `recommendations` or `queries` array
-16. `pg_analyze_query_indexes({sql: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify `plan` and `recommendations` fields present
+12. `pg.core.objectDetails({name: "test_order_summary", type: "view"})` → verify `definition` field present
+13. `pg.core.listExtensions()` → verify response includes `pgcrypto`, `pg_trgm`, `vector` (or other installed extensions)
+14. `pg.core.analyzeDbHealth()` → verify `overallStatus` is one of: `healthy`, `needs_attention`, `critical`
+15. `pg.core.analyzeWorkloadIndexes()` → verify response structure with `recommendations` or `queries` array
+16. `pg.core.analyzeQueryIndexes({sql: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify `plan` and `recommendations` fields present
 
 **Domain and Zod error paths (🔴):**
 
-17. 🔴 `pg_count({params: ["not_a_number"]})` → `{success: false, error: "..."}` structured error for bad param type
-18. 🔴 `pg_count({})` → `{success: false, error: "..."}` (missing required `table`)
-19. 🔴 `pg_exists({})` → `{success: false, error: "..."}` (missing required `table`)
-20. 🔴 `pg_truncate({})` → `{success: false, error: "..."}` (missing required `table`)
-21. 🔴 `pg_batch_insert({})` → `{success: false, error: "..."}` (missing required params)
-22. 🔴 `pg_upsert({})` → `{success: false, error: "..."}` (missing required params)
-23. 🔴 `pg_object_details({})` → `{success: false, error: "..."}` (missing required `name`)
-24. 🔴 `pg_analyze_query_indexes({})` → `{success: false, error: "..."}` (missing required `sql`)
+17. 🔴 `pg.core.count({params: ["not_a_number"]})` → `{success: false, error: "..."}` structured error for bad param type
+18. 🔴 `pg.core.count({})` → `{success: false, error: "..."}` (missing required `table`)
+19. 🔴 `pg.core.exists({})` → `{success: false, error: "..."}` (missing required `table`)
+20. 🔴 `pg.core.truncate({})` → `{success: false, error: "..."}` (missing required `table`)
+21. 🔴 `pg.core.batchInsert({})` → `{success: false, error: "..."}` (missing required params)
+22. 🔴 `pg.core.upsert({})` → `{success: false, error: "..."}` (missing required params)
+23. 🔴 `pg.core.objectDetails({})` → `{success: false, error: "..."}` (missing required `name`)
+24. 🔴 `pg.core.analyzeQueryIndexes({})` → `{success: false, error: "..."}` (missing required `sql`)
 
 **Alias acceptance:**
 
-25. `pg_count({tableName: "test_products"})` → same result as item 1 (`{count: 15}`)
-26. `pg_count({table: "test_products", condition: "price > 50"})` → same as `where` alias
-27. `pg_exists({tableName: "test_products"})` → works via `tableName` alias for `table`
-28. `pg_analyze_query_indexes({query: "SELECT * FROM test_products"})` → works via `query` alias for `sql`
+25. `pg.core.count({tableName: "test_products"})` → same result as item 1 (`{count: 15}`)
+26. `pg.core.count({table: "test_products", condition: "price > 50"})` → same as `where` alias
+27. `pg.core.exists({tableName: "test_products"})` → works via `tableName` alias for `table`
+28. `pg.core.analyzeQueryIndexes({query: "SELECT * FROM test_products"})` → works via `query` alias for `sql`
 
 **Convenience tools lifecycle (temp tables):**
 
-29. `pg_batch_insert({table: "temp_lifecycle", rows: [{name: "Alice"}, {name: "Bob"}], returning: ["id", "name"]})` → verify returned rows with auto-generated IDs (must create `temp_lifecycle` via `pg_execute_code` before this)
-30. `pg_upsert({table: "temp_lifecycle", data: {id: 1, name: "Alice Updated"}, conflictColumns: ["id"]})` → verify update
-31. `pg_count({table: "temp_lifecycle"})` → `{count: 2}`
-32. `pg_truncate({table: "temp_lifecycle", restartIdentity: true})` → `{success: true}`
-33. `pg_count({table: "temp_lifecycle"})` → `{count: 0}`
+29. `pg.core.batchInsert({table: "temp_lifecycle", rows: [{name: "Alice"}, {name: "Bob"}], returning: ["id", "name"]})` → verify returned rows with auto-generated IDs (must create `temp_lifecycle` via `pg_execute_code` before this)
+30. `pg.core.upsert({table: "temp_lifecycle", data: {id: 1, name: "Alice Updated"}, conflictColumns: ["id"]})` → verify update
+31. `pg.core.count({table: "temp_lifecycle"})` → `{count: 2}`
+32. `pg.core.truncate({table: "temp_lifecycle", restartIdentity: true})` → `{success: true}`
+33. `pg.core.count({table: "temp_lifecycle"})` → `{count: 0}`
 33a. `pg_execute_code({code: "return await pg.core.dropTable({table: 'temp_lifecycle', ifExists: true})"})` → drop `temp_lifecycle` cleanup
 
 **Code mode (`pg_execute_code`) deterministic items:**

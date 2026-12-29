@@ -240,11 +240,11 @@ kcache Tool Group (7 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_kcache_query_stats({limit: 5})` → verify `{queries, count}` structure (may be empty if extension not loaded with data)
-2. `pg_kcache_top_cpu({limit: 3})` → verify response structure
-3. `pg_kcache_top_io({type: "both", limit: 3})` → verify response structure
-4. `pg_kcache_database_stats()` → verify per-database stats returned
-5. 🔴 `pg_kcache_query_stats({limit: -1})` → verify returns handler error or graceful response (not MCP error)
+1. `pg.kcache.queryStats({limit: 5})` → verify `{queries, count}` structure (may be empty if extension not loaded with data)
+2. `pg.kcache.topCpu({limit: 3})` → verify response structure
+3. `pg.kcache.topIo({type: "both", limit: 3})` → verify response structure
+4. `pg.kcache.databaseStats()` → verify per-database stats returned
+5. 🔴 `pg.kcache.queryStats({limit: -1})` → verify returns handler error or graceful response (not MCP error)
 
 6. `pg.kcache.createExtension()` → verify `{success: true}` (idempotent when `pg_stat_kcache` is installed, or structured error if `shared_preload_libraries` lacks it)
 7. 🔴 `pg.kcache.createExtension({})` → verify clean `{success: true}` or structured extension-missing error (`KcacheCreateExtensionSchema` is `z.object({})`)

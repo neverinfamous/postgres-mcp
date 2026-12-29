@@ -11,6 +11,7 @@ import type {
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -89,7 +90,7 @@ async function fetchPrimaryWalStatus(
       if (state !== "25006" && state !== "42501") {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn("Primary WAL position lookup failed", {
-          error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(
+          error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, MAX_ERROR_SCAN_CHARS))).slice(
             0,
             1024,
           ),

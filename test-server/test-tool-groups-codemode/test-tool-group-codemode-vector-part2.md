@@ -245,9 +245,9 @@ vector Tool Group (16 tools +1 for code mode)
 
 **Checklist** (Use Code Mode for vector operations to avoid truncation):
 
-1. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}` (or `count: 75` with `test-resources.sql`)
-2. `pg_vector_validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
-3. `pg_vector_validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
+1. `pg.vector.aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}` (or `count: 75` with `test-resources.sql`)
+2. `pg.vector.validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
+3. `pg.vector.validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
 4. `pg.vector.cluster({table: "test_embeddings", column: "embedding", k: 3})` → verify clusters returned
 5. `pg.vector.indexOptimize({table: "test_embeddings", column: "embedding"})` → verify index recommendations returned
 6. `pg.vector.hybridSearch({table: "test_embeddings", vectorColumn: "embedding", textColumn: "content", vector: [0.1, 0.2], query: "tech", limit: 5})` → verify hybrid results or `DIMENSION_MISMATCH`
@@ -257,7 +257,7 @@ vector Tool Group (16 tools +1 for code mode)
 
 **Domain and Zod error paths (🔴):**
 
-10. 🔴 `pg_vector_validate({})` → `{success: false, error: "..."}` (Zod validation — missing required `vector`)
+10. 🔴 `pg.vector.validate({})` → `{success: false, error: "..."}` (Zod validation — missing required `vector`)
 11. 🔴 `pg.vector.aggregate({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. 🔴 `pg.vector.cluster({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. 🔴 `pg.vector.indexOptimize({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

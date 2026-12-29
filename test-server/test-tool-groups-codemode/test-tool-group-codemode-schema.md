@@ -245,22 +245,22 @@ schema Tool Group (12 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_list_schemas()` → verify `public` and `test_schema` in results
-2. `pg_list_views()` → verify `test_order_summary` in results
-3. `pg_list_sequences({schema: "test_schema"})` → verify `order_seq` appears
-4. `pg_list_functions({schema: "public", limit: 5})` → verify response structure
-5. `pg_list_constraints({table: "test_orders"})` → verify FK to `test_products` appears
-6. `pg_list_triggers({schema: "public"})` → verify response structure (may be empty)
-7. 🔴 `pg_list_constraints({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
-8. 🔴 `pg_create_sequence({name: "temp_seq_test", start: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error (wrong-type numeric param)
+1. `pg.schema.listSchemas()` → verify `public` and `test_schema` in results
+2. `pg.schema.listViews()` → verify `test_order_summary` in results
+3. `pg.schema.listSequences({schema: "test_schema"})` → verify `order_seq` appears
+4. `pg.schema.listFunctions({schema: "public", limit: 5})` → verify response structure
+5. `pg.schema.listConstraints({table: "test_orders"})` → verify FK to `test_products` appears
+6. `pg.schema.listTriggers({schema: "public"})` → verify response structure (may be empty)
+7. 🔴 `pg.schema.listConstraints({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
+8. 🔴 `pg.schema.createSequence({name: "temp_seq_test", start: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error (wrong-type numeric param)
 
-9. `pg_create_schema({name: "temp_schema_cm_test"})` → verify `{success: true}`
-10. 🔴 `pg_create_schema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
-11. `pg_drop_schema({name: "temp_schema_cm_test", cascade: true})` → verify `{success: true}`
-12. 🔴 `pg_drop_schema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
-13. `pg_drop_sequence({name: "temp_seq_cm_test", ifExists: true})` → verify `{success: true}`
-14. 🔴 `pg_drop_sequence({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
-15. `pg_create_view({name: "temp_view_cm_test", query: "SELECT id, name FROM test_products"})` → verify `{success: true}`
-16. 🔴 `pg_create_view({})` → verify structured `VALIDATION_ERROR` (missing required `name`/`query`)
-17. `pg_drop_view({name: "temp_view_cm_test", ifExists: true})` → verify `{success: true}`
-18. 🔴 `pg_drop_view({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+9. `pg.schema.createSchema({name: "temp_schema_cm_test"})` → verify `{success: true}`
+10. 🔴 `pg.schema.createSchema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+11. `pg.schema.dropSchema({name: "temp_schema_cm_test", cascade: true})` → verify `{success: true}`
+12. 🔴 `pg.schema.dropSchema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+13. `pg.schema.dropSequence({name: "temp_seq_cm_test", ifExists: true})` → verify `{success: true}`
+14. 🔴 `pg.schema.dropSequence({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+15. `pg.schema.createView({name: "temp_view_cm_test", query: "SELECT id, name FROM test_products"})` → verify `{success: true}`
+16. 🔴 `pg.schema.createView({})` → verify structured `VALIDATION_ERROR` (missing required `name`/`query`)
+17. `pg.schema.dropView({name: "temp_view_cm_test", ifExists: true})` → verify `{success: true}`
+18. 🔴 `pg.schema.dropView({})` → verify structured `VALIDATION_ERROR` (missing required `name`)

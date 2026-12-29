@@ -10,7 +10,9 @@
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
- * `test-tool-groups/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
+ * `test-tool-groups/`, enforces Code Mode call syntax (`requireCodeModeCalls: true`, rejecting
+ * direct `pg_<tool>()` invocations via `collectDirectToolInvocations`) in
+ * `test-tool-groups-codemode/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, enforces equal non-zero
  * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
@@ -35,6 +37,7 @@ import {
 } from "./verify-ssot-io.ts";
 import {
   CROSS_GROUP_WRAPPERS,
+  collectDirectToolInvocations,
   collectStaleCounts,
   collectStrictDirectProbeDrift,
   collectTokens,
@@ -57,10 +60,10 @@ const DEFAULT_ROOT = path.resolve(__dirname, "..");
 
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
 
-const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireChecklistBody: boolean }[] = [
-  { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, requireChecklistBody: true },
-  { relDir: "test-server/test-tool-groups-codemode", allowCodeModeSyntax: true, requireChecklistBody: true },
-  { relDir: "test-server/test-advanced", allowCodeModeSyntax: true, requireChecklistBody: false },
+const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireCodeModeCalls: boolean; requireChecklistBody: boolean }[] = [
+  { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, requireCodeModeCalls: false, requireChecklistBody: true },
+  { relDir: "test-server/test-tool-groups-codemode", allowCodeModeSyntax: true, requireCodeModeCalls: true, requireChecklistBody: true },
+  { relDir: "test-server/test-advanced", allowCodeModeSyntax: true, requireCodeModeCalls: false, requireChecklistBody: false },
 ];
 
 const DOC_FILES: readonly { relPath: string; requireAllTools: boolean }[] = [
@@ -157,7 +160,7 @@ function checkSuitesParity(
   topLevelBindingNames: ReadonlySet<string>,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
-  for (const { relDir, allowCodeModeSyntax, requireChecklistBody } of SUITE_DIRS) {
+  for (const { relDir, allowCodeModeSyntax, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
     const files = readMarkdownDir(path.join(rootDir, relDir));
     const checklistFiles = files.filter((f) => f.name.toLowerCase() !== "readme.md");
     const bodyByFile = checklistFiles.map((f) => ({
@@ -171,12 +174,16 @@ function checkSuitesParity(
     const foundTopLevelCalls = new Set<string>();
     const tokensByGroup = new Map<string, { tools: Set<string>; calls: Set<string> }>();
     const unknownToolCalls = new Set<string>();
+    const directCallsInCodeMode = new Set<string>();
     for (const f of bodyByFile) {
       const parsed = collectTokens(f.body);
       for (const t of parsed.tools) foundTools.add(t);
       for (const c of parsed.calls) foundCalls.add(c);
       for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
       for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
+      if (requireCodeModeCalls) {
+        for (const d of collectDirectToolInvocations(f.body, allTools)) directCallsInCodeMode.add(d);
+      }
       if (!requireChecklistBody) continue;
       const fileGroup = extractChecklistGroup(f.name);
       if (fileGroup === undefined) continue;
@@ -198,7 +205,8 @@ function checkSuitesParity(
       const checkTools = scoped?.tools ?? foundTools;
       const checkCalls = scoped?.calls ?? foundCalls;
       for (const tool of tools) {
-        if (tool === "pg_execute_code" || checkTools.has(tool)) continue;
+        if (tool === "pg_execute_code") continue;
+        if (!requireCodeModeCalls && checkTools.has(tool)) continue;
         if (allowCodeModeSyntax && hasCodeModeCall(tool, group, toolNameToMethodName(tool, group), byTarget, checkCalls)) {
           continue;
         }
@@ -208,6 +216,9 @@ function checkSuitesParity(
 
     for (const unknownTool of unknownToolCalls) {
       unresolvedCalls.push(`unknown tool ${unknownTool}()`);
+    }
+    for (const directTool of directCallsInCodeMode) {
+      unresolvedCalls.push(`direct call ${directTool}() in codemode suite`);
     }
 
     if (allowCodeModeSyntax) {
@@ -286,8 +297,11 @@ function checkDocsParity(
 /**
  * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
  * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
- * suite file-count mismatch, unresolved Code Mode call (or Code Mode syntax leaked
- * into `test-tool-groups/`), strict direct-probe drift (`strictDirectProbes`), missing source path,
+ * suite file-count mismatch, unresolved Code Mode call, unknown tool invocation
+ * (`unknown tool <tool>()` from `collectUnknownToolInvocations`), direct MCP call
+ * in `test-tool-groups-codemode/` (`direct call <tool>() in codemode suite`),
+ * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
+ * (`strictDirectProbes`), missing source path,
  * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`),
  * or stale count across suites/docs.
  */

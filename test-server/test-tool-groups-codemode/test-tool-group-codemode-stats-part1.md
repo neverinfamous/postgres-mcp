@@ -247,26 +247,26 @@ stats Group (19 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_stats_descriptive({table: "test_measurements", column: "temperature"})` → verify `mean`, `stddev`, `min`, `max` present
-2. `pg_stats_percentiles({table: "test_measurements", column: "temperature", percentiles: [0.25, 0.5, 0.75]})` → verify 3 percentile values
-3. `pg_stats_correlation({table: "test_measurements", column1: "temperature", column2: "humidity"})` → verify correlation value between -1 and 1
+1. `pg.stats.descriptive({table: "test_measurements", column: "temperature"})` → verify `mean`, `stddev`, `min`, `max` present
+2. `pg.stats.percentiles({table: "test_measurements", column: "temperature", percentiles: [0.25, 0.5, 0.75]})` → verify 3 percentile values
+3. `pg.stats.correlation({table: "test_measurements", column1: "temperature", column2: "humidity"})` → verify correlation value between -1 and 1
 4. `pg.stats.regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify `{slope, intercept, rSquared}` regression statistics returned
-5. `pg_stats_time_series({table: "test_measurements", timeColumn: "measured_at", valueColumn: "temperature", interval: "day"})` → verify time series data returned
-6. `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: 10})` → verify `histogram` array with 10 entries
-7. `pg_stats_hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 27})` → verify `results.pValue` present
-8. `pg_stats_sampling({table: "test_measurements", sampleSize: 10})` → verify exactly 10 rows returned
-9. `pg_stats_row_number({table: "test_measurements", orderBy: "measured_at", limit: 5})` → verify 5 rows returned, each with `row_number` field (1-5)
-10. `pg_stats_rank({table: "test_measurements", orderBy: "temperature", limit: 5})` → verify rows with `rank` field
+5. `pg.stats.timeSeries({table: "test_measurements", timeColumn: "measured_at", valueColumn: "temperature", interval: "day"})` → verify time series data returned
+6. `pg.stats.distribution({table: "test_measurements", column: "temperature", buckets: 10})` → verify `histogram` array with 10 entries
+7. `pg.stats.hypothesis({table: "test_measurements", column: "temperature", hypothesizedMean: 27})` → verify `results.pValue` present
+8. `pg.stats.sampling({table: "test_measurements", sampleSize: 10})` → verify exactly 10 rows returned
+9. `pg.stats.rowNumber({table: "test_measurements", orderBy: "measured_at", limit: 5})` → verify 5 rows returned, each with `row_number` field (1-5)
+10. `pg.stats.rank({table: "test_measurements", orderBy: "temperature", limit: 5})` → verify rows with `rank` field
 
 **Domain and Zod error paths (🔴):**
 
-11. 🔴 `pg_stats_descriptive({table: "nonexistent_xyz", column: "x"})` → `{success: false, error: "..."}` handler error
-12. 🔴 `pg_stats_percentiles({})` → `{success: false, error: "..."}` (Zod validation)
-13. 🔴 `pg_stats_row_number({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`, `orderBy`)
-14. 🔴 `pg_stats_sampling({table: "test_measurements", sampleSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
-15. 🔴 `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
-16. 🔴 `pg_stats_correlation({})` → `{success: false, error: "..."}` (Zod validation)
+11. 🔴 `pg.stats.descriptive({table: "nonexistent_xyz", column: "x"})` → `{success: false, error: "..."}` handler error
+12. 🔴 `pg.stats.percentiles({})` → `{success: false, error: "..."}` (Zod validation)
+13. 🔴 `pg.stats.rowNumber({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`, `orderBy`)
+14. 🔴 `pg.stats.sampling({table: "test_measurements", sampleSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+15. 🔴 `pg.stats.distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+16. 🔴 `pg.stats.correlation({})` → `{success: false, error: "..."}` (Zod validation)
 17. 🔴 `pg.stats.regression({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `xColumn`, and `yColumn`)
-18. 🔴 `pg_stats_time_series({})` → `{success: false, error: "..."}` (Zod validation)
-19. 🔴 `pg_stats_hypothesis({})` → `{success: false, error: "..."}` (Zod validation)
-20. 🔴 `pg_stats_rank({})` → `{success: false, error: "..."}` (Zod validation)
+18. 🔴 `pg.stats.timeSeries({})` → `{success: false, error: "..."}` (Zod validation)
+19. 🔴 `pg.stats.hypothesis({})` → `{success: false, error: "..."}` (Zod validation)
+20. 🔴 `pg.stats.rank({})` → `{success: false, error: "..."}` (Zod validation)

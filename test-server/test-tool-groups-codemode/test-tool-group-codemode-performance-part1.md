@@ -243,26 +243,26 @@ performance Tool Group (24 tools +1 code mode)
 
 **Existing performance tools:**
 
-1. `pg_explain({sql: "SELECT * FROM test_products WHERE id = 1"})` → verify plan returned
-2. `pg_explain({sql: "SELECT * FROM test_products WHERE id = $1", params: [1]})` → verify parameterized plan
-3. `pg_table_stats({limit: 3})` → verify `{tables: [...], count: 3, truncated: true, totalCount: N}`
-4. `pg_index_stats({limit: 3})` → verify `{indexes: [...], count: 3, truncated: true, totalCount: N}`
+1. `pg.performance.explain({sql: "SELECT * FROM test_products WHERE id = 1"})` → verify plan returned
+2. `pg.performance.explain({sql: "SELECT * FROM test_products WHERE id = $1", params: [1]})` → verify parameterized plan
+3. `pg.performance.tableStats({limit: 3})` → verify `{tables: [...], count: 3, truncated: true, totalCount: N}`
+4. `pg.performance.indexStats({limit: 3})` → verify `{indexes: [...], count: 3, truncated: true, totalCount: N}`
 
 **Domain error paths (🔴):**
 
-5. 🔴 `pg_table_stats({})` → verify returns handler error (not MCP error) for empty params or returns valid results
-6. 🔴 `pg_explain({})` → `{success: false, error: "..."}` (Zod validation — missing required `sql`)
+5. 🔴 `pg.performance.tableStats({})` → verify returns handler error (not MCP error) for empty params or returns valid results
+6. 🔴 `pg.performance.explain({})` → `{success: false, error: "..."}` (Zod validation — missing required `sql`)
 
 **Wrong-type numeric param coercion (🔴):**
 
-7. 🔴 `pg_table_stats({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+7. 🔴 `pg.performance.tableStats({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 **Remaining tools:**
 
-8. `pg_explain_analyze({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with actual timing
-9. 🔴 `pg_explain_analyze({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
-10. `pg_explain_buffers({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with buffer stats
-11. 🔴 `pg_explain_buffers({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
+8. `pg.performance.explainAnalyze({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with actual timing
+9. 🔴 `pg.performance.explainAnalyze({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
+10. `pg.performance.explainBuffers({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with buffer stats
+11. 🔴 `pg.performance.explainBuffers({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
 12. `pg.performance.locks()` → verify `{locks: [...], count: N}`
 13. 🔴 `pg.performance.locks({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 14. `pg.performance.statStatements({limit: 5})` → verify `{statements: [...]}` (or structured extension-missing error)

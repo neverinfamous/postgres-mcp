@@ -247,14 +247,14 @@ Paths: `electronics`, `electronics.phones`, `electronics.phones.smartphones`, `e
 
 **Checklist:**
 
-1. `pg_ltree_query({table: "test_categories", column: "path", path: "electronics"})` → verify descendants include `phones`, `smartphones`, `accessories`
-2. `pg_ltree_query({table: "test_categories", column: "path", path: "electronics", mode: "exact"})` → exactly 1 result
-3. `pg_ltree_subpath({path: "electronics.phones.smartphones", offset: 1, length: 2})` → `"phones.smartphones"`
-4. `pg_ltree_lca({paths: ["electronics.phones", "electronics.accessories"]})` → `"electronics"`
-5. `pg_ltree_match({table: "test_categories", column: "path", pattern: "electronics.*"})` → results include `phones`, `accessories`
-6. `pg_ltree_list_columns()` → verify `test_categories.path` appears
-7. 🔴 `pg_ltree_query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error: "..."}` handler error
-8. 🔴 `pg_ltree_subpath({})` → `{success: false, error: "..."}` (Zod validation)
+1. `pg.ltree.query({table: "test_categories", column: "path", path: "electronics"})` → verify descendants include `phones`, `smartphones`, `accessories`
+2. `pg.ltree.query({table: "test_categories", column: "path", path: "electronics", mode: "exact"})` → exactly 1 result
+3. `pg.ltree.subpath({path: "electronics.phones.smartphones", offset: 1, length: 2})` → `"phones.smartphones"`
+4. `pg.ltree.lca({paths: ["electronics.phones", "electronics.accessories"]})` → `"electronics"`
+5. `pg.ltree.match({table: "test_categories", column: "path", pattern: "electronics.*"})` → results include `phones`, `accessories`
+6. `pg.ltree.listColumns()` → verify `test_categories.path` appears
+7. 🔴 `pg.ltree.query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error: "..."}` handler error
+8. 🔴 `pg.ltree.subpath({})` → `{success: false, error: "..."}` (Zod validation)
 
 9. `pg.ltree.createExtension()` → verify idempotent `{success: true}`
 10. 🔴 `pg.ltree.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error

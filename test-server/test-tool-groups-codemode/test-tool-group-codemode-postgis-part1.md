@@ -249,8 +249,8 @@ Test distance calculations between cities (e.g., New York ↔ London).
 
 **Checklist:**
 
-1. `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: 100000})` → expect: New York in results
-2. `pg_bounding_box({table: "test_locations", column: "location", minLat: 34, maxLat: 42, minLng: -119, maxLng: -73})` → expect: NY, LA, Chicago
+1. `pg.postgis.distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: 100000})` → expect: New York in results
+2. `pg.postgis.boundingBox({table: "test_locations", column: "location", minLat: 34, maxLat: 42, minLng: -119, maxLng: -73})` → expect: NY, LA, Chicago
 3. `pg.postgis.pointInPolygon({table: "test_locations", column: "location", point: {lat: 40.7128, lng: -74.006}})` → verify boolean containment response (or empty match for point column)
 4. `pg.postgis.buffer({table: "test_locations", column: "location", distance: 1000})` → verify GeoJSON/WKT buffered rows returned
 5. `pg.postgis.intersection({table: "test_locations", column: "location", geometry: "POLYGON((-75 40, -73 40, -73 42, -75 42, -75 40))"})` → verify intersecting rows returned
@@ -260,8 +260,8 @@ Test distance calculations between cities (e.g., New York ↔ London).
 
 **Domain and Zod error paths (🔴):**
 
-9. 🔴 `pg_distance({table: "nonexistent_xyz", column: "geom", lat: 0, lng: 0, distance: 100})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+9. 🔴 `pg.postgis.distance({table: "nonexistent_xyz", column: "geom", lat: 0, lng: 0, distance: 100})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg.postgis.distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 11. 🔴 `pg.postgis.pointInPolygon({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. 🔴 `pg.postgis.buffer({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. 🔴 `pg.postgis.intersection({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

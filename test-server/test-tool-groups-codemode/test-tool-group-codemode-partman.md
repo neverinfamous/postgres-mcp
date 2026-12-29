@@ -247,15 +247,15 @@ partman Tool Group (10 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_partman_create_parent({parentTable: "test_logs", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success
-2. `pg_partman_show_config({table: "test_logs"})` → verify config is returned
-3. `pg_partman_show_partitions({parentTable: "test_logs"})` → verify partitions created
-4. `pg_partman_run_maintenance({parentTable: "test_logs"})` → verify success response
-5. `pg_partman_analyze_partition_health()` → verify `{summary}` with `overallHealth` field
+1. `pg.partman.createParent({parentTable: "test_logs", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success
+2. `pg.partman.showConfig({table: "test_logs"})` → verify config is returned
+3. `pg.partman.showPartitions({parentTable: "test_logs"})` → verify partitions created
+4. `pg.partman.runMaintenance({parentTable: "test_logs"})` → verify success response
+5. `pg.partman.analyzePartitionHealth()` → verify `{summary}` with `overallHealth` field
 6. Cleanup: `pg_partman_undo_partition` if applicable, or note state for reset-database.ps1
-7. 🔴 `pg_partman_show_partitions({parentTable: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
-8. 🔴 `pg_partman_create_parent({})` → `{success: false, error: "..."}` (Zod validation)
-9. 🔴 `pg_partman_partition_data({parentTable: "test_logs", batchSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+7. 🔴 `pg.partman.showPartitions({parentTable: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
+8. 🔴 `pg.partman.createParent({})` → `{success: false, error: "..."}` (Zod validation)
+9. 🔴 `pg.partman.partitionData({parentTable: "test_logs", batchSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 10. `pg.partman.createExtension()` → verify `{success: true}` (idempotent when `pg_partman` is already installed)
 11. 🔴 `pg.partman.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error

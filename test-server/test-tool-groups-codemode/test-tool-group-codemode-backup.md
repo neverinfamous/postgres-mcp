@@ -245,55 +245,55 @@ backup Tool Group (12 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_dump_table({table: "test_products"})` → verify `ddl` contains `CREATE TABLE`
-2. `pg_dump_table({table: "test_products", includeData: true})` → verify `insertStatements` present
-3. `pg_copy_export({table: "test_products", limit: 3})` → verify `{data: "...", rowCount: 3}`
-4. `pg_copy_export({table: "test_products", format: "text"})` → verify tab-delimited output
-5. `pg_create_backup_plan({frequency: "daily", retention: 7})` → verify `{strategy}` present
-6. `pg_restore_command({filename: "backup.dump", database: "testdb"})` → verify `{command}` present
-7. 🔴 `pg_restore_command({})` → `{success: false, error: "..."}` (missing required `backupFile`)
-8. 🔴 `pg_backup_physical({})` → `{success: false, error: "..."}` (missing required `targetDir`)
+1. `pg.backup.dumpTable({table: "test_products"})` → verify `ddl` contains `CREATE TABLE`
+2. `pg.backup.dumpTable({table: "test_products", includeData: true})` → verify `insertStatements` present
+3. `pg.backup.copyExport({table: "test_products", limit: 3})` → verify `{data: "...", rowCount: 3}`
+4. `pg.backup.copyExport({table: "test_products", format: "text"})` → verify tab-delimited output
+5. `pg.backup.createBackupPlan({frequency: "daily", retention: 7})` → verify `{strategy}` present
+6. `pg.backup.restoreCommand({filename: "backup.dump", database: "testdb"})` → verify `{command}` present
+7. 🔴 `pg.backup.restoreCommand({})` → `{success: false, error: "..."}` (missing required `backupFile`)
+8. 🔴 `pg.backup.physical({})` → `{success: false, error: "..."}` (missing required `targetDir`)
 
 **Audit backup tools (require `--audit-backup` enabled on test server):**
 
 > These 3 tools return `{success: false, error: "Audit backup not enabled"}` when `--audit-backup` is not set.
 
-9. Setup: `pg_create_table({name: "temp_backup_test", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})`, then `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Alice"}, {name: "Bob"}]})`
-10. `pg_truncate({table: "temp_backup_test"})` → triggers snapshot creation; verify `{success: true}`
-11. `pg_audit_list_backups({target: "temp_backup_test"})` → verify `{snapshots: [...], count: N}` where `count >= 1`; each snapshot has `timestamp`, `tool`, `target`, `filename`
-12. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify filter returns snapshots created via Code Mode (Code Mode calls attribute snapshots to `logAs` / `pg_execute_code`, not `pg_truncate`)
-13. `pg_audit_list_backups()` → verify returns all snapshots; capture a `filename` from results for diff/restore tests
+9. Setup: `pg.core.createTable({name: "temp_backup_test", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})`, then `pg.core.batchInsert({table: "temp_backup_test", rows: [{name: "Alice"}, {name: "Bob"}]})`
+10. `pg.core.truncate({table: "temp_backup_test"})` → triggers snapshot creation; verify `{success: true}`
+11. `pg.backup.auditListBackups({target: "temp_backup_test"})` → verify `{snapshots: [...], count: N}` where `count >= 1`; each snapshot has `timestamp`, `tool`, `target`, `filename`
+12. `pg.backup.auditListBackups({tool: "pg_execute_code"})` → verify filter returns snapshots created via Code Mode (Code Mode calls attribute snapshots to `logAs` / `pg_execute_code`, not `pg_truncate`)
+13. `pg.backup.auditListBackups()` → verify returns all snapshots; capture a `filename` from results for diff/restore tests
 
 **Audit diff workflow (V2 — volumeDrift):**
 
-14. After item 10: `pg_write_query({sql: "ALTER TABLE temp_backup_test ADD COLUMN drift_col TEXT"})` → introduces schema drift
-15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
-16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
+14. After item 10: `pg.core.writeQuery({sql: "ALTER TABLE temp_backup_test ADD COLUMN drift_col TEXT"})` → introduces schema drift
+15. Also `pg.core.batchInsert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
+16. `pg.backup.auditDiffBackup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
     - `volumeDrift` object present with `rowCountSnapshot: 2` (omitted if `-1` at snapshot time), `rowCountCurrent: 3` (falls back to `SELECT count(*)::int` when live `reltuples` is `-1`; omitted only if unavailable), `summary: "..."` — row count changed
     - `hasDrift: true`
-17. 🔴 `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
+17. 🔴 `pg.backup.auditDiffBackup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
 
 **Audit restore workflow (V2 — restoreAs non-destructive):**
 
-18. `pg_audit_restore_backup({filename: <captured from item 13>, dryRun: true})` → verify dry-run returns DDL preview without executing; `drift_col` still present on live table
-19. `pg_audit_restore_backup({filename: <captured from item 13>, restoreAs: "temp_backup_restored", confirm: true})` → verify:
+18. `pg.backup.auditRestoreBackup({filename: <captured from item 13>, dryRun: true})` → verify dry-run returns DDL preview without executing; `drift_col` still present on live table
+19. `pg.backup.auditRestoreBackup({filename: <captured from item 13>, restoreAs: "temp_backup_restored", confirm: true})` → verify:
     - Response `{success: true}` — snapshot DDL applied under new name `temp_backup_restored`
     - `temp_backup_test` still exists with `drift_col` (original unmodified)
-    - `pg_count({table: "temp_backup_restored"})` → `{count: 0}` (structure restored, data not copied by default)
-20. `pg_audit_restore_backup({filename: <captured from item 13>, confirm: true})` (no `restoreAs`) → verify in-place restore applies DDL (removes `drift_col`)
-21. 🔴 `pg_audit_restore_backup({filename: "nonexistent_snapshot_xyz.json", confirm: true})` → `{success: false, error: "..."}` handler error
-22. 🔴 `pg_audit_restore_backup({filename: <valid filename>})` without `confirm` → `{success: false, error: "..."}` (confirm required)
+    - `pg.core.count({table: "temp_backup_restored"})` → `{count: 0}` (structure restored, data not copied by default)
+20. `pg.backup.auditRestoreBackup({filename: <captured from item 13>, confirm: true})` (no `restoreAs`) → verify in-place restore applies DDL (removes `drift_col`)
+21. 🔴 `pg.backup.auditRestoreBackup({filename: "nonexistent_snapshot_xyz.json", confirm: true})` → `{success: false, error: "..."}` handler error
+22. 🔴 `pg.backup.auditRestoreBackup({filename: <valid filename>})` without `confirm` → `{success: false, error: "..."}` (confirm required)
 
 **Code Mode audit coverage (Audit Interceptor integration):**
 
 23. `await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); await pg.core.createTable({name: 'temp_codemode_audit', columns: [{name: 'id', type: 'SERIAL', primaryKey: true}]}); await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true});` → verify destructive ops succeed then:
-24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify `count >= 1`; snapshots from Code Mode sandbox should appear with `tool: "pg_execute_code"` and a `target` matching `temp_codemode_audit`
+24. `pg.backup.auditListBackups({tool: "pg_execute_code"})` → verify `count >= 1`; snapshots from Code Mode sandbox should appear with `tool: "pg_execute_code"` and a `target` matching `temp_codemode_audit`
 
 **Handler validation / disabled-state error paths (🔴):**
 
-25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
-26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
+25. 🔴 `pg.backup.auditDiffBackup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
+26. 🔴 `pg.backup.auditRestoreBackup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
 
 **Code mode parity:**
 
@@ -302,11 +302,11 @@ backup Tool Group (12 tools +1 for code mode)
 
 **Cleanup:**
 
-29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
-30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
+29. `pg.core.dropTable({table: "temp_backup_test", ifExists: true})` → cleanup
+30. `pg.core.dropTable({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import({table: "test_products", filePath: "/tmp/test_products.csv"})` → verify generated `COPY FROM` command payload (`pg_copy_import` generates SQL without checking filesystem existence)
-32. 🔴 `pg_copy_import({})` → verify structured `VALIDATION_ERROR` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
+31. `pg.backup.copyImport({table: "test_products", filePath: "/tmp/test_products.csv"})` → verify generated `COPY FROM` command payload (`pg_copy_import` generates SQL without checking filesystem existence)
+32. 🔴 `pg.backup.copyImport({})` → verify structured `VALIDATION_ERROR` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
 33. `pg.backup.dumpSchema()` → verify `{success: true, command: "..."}` (`pg_dump` command output)
 34. 🔴 `pg.backup.dumpSchema({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 35. `pg.backup.restoreValidate({backupFile: "/tmp/test_backup.dump"})` → verify generated validation command payload (`pg_restore_validate` does not access the filesystem)

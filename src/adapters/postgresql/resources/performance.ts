@@ -14,6 +14,7 @@ import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { logger } from "../../../utils/logger.js";
 import { asRecordArray, isRecord } from "../../../utils/type-guards.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -39,7 +40,7 @@ async function buildNoQueryData(
   } catch (err: unknown) {
     const rawMsg = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     logger.warn("Unable to check pg_stat_statements visibility across users", {
       error: sanitizeLogText(redactPgSqlLiterals(rawMsg)).slice(0, 1024),
@@ -292,7 +293,7 @@ export function createPerformanceResource(
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,
-          8192,
+          MAX_ERROR_SCAN_CHARS,
         );
         const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
         logger.warn("Performance resource query failed", {

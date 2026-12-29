@@ -246,23 +246,23 @@ admin Tool Group (13 tools +1 code mode):
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_analyze({table: "test_products"})` → `{success: true}`
-2. `pg_vacuum({table: "test_products"})` → `{success: true}`
-3. `pg_reindex({target: "table", name: "test_products"})` → `{success: true}`
-4. `pg_cancel_backend({pid: 99999})` → `{success: false}` (invalid PID, no error thrown)
-5. `pg_set_config({name: "statement_timeout", value: "30000"})` → `{success: true}`
+1. `pg.admin.analyze({table: "test_products"})` → `{success: true}`
+2. `pg.admin.vacuum({table: "test_products"})` → `{success: true}`
+3. `pg.admin.reindex({target: "table", name: "test_products"})` → `{success: true}`
+4. `pg.admin.cancelBackend({pid: 99999})` → `{success: false}` (invalid PID, no error thrown)
+5. `pg.admin.setConfig({name: "statement_timeout", value: "30000"})` → `{success: true}`
 
 **pg_append_insight:**
 
-6. `pg_append_insight({text: "Test insight from checklist"})` → verify `{success: true, insightCount: N, message: "..."}` where `insightCount >= 1`
-7. `pg_append_insight({text: "Second insight for testing"})` → verify `insightCount` is previous value + 1
-8. 🔴 `pg_append_insight({})` → `{success: false, error: "..."}` (Zod validation — missing required `text`)
+6. `pg.admin.appendInsight({text: "Test insight from checklist"})` → verify `{success: true, insightCount: N, message: "..."}` where `insightCount >= 1`
+7. `pg.admin.appendInsight({text: "Second insight for testing"})` → verify `insightCount` is previous value + 1
+8. 🔴 `pg.admin.appendInsight({})` → `{success: false, error: "..."}` (Zod validation — missing required `text`)
 
 **Domain error paths (🔴):**
 
-9. 🔴 `pg_analyze({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_reindex({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_cancel_backend({pid: "abc"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Code Mode invokes handler directly without MCP SDK `inputSchema` validation)
+9. 🔴 `pg.admin.analyze({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg.admin.reindex({})` → `{success: false, error: "..."}` (Zod validation)
+11. 🔴 `pg.admin.cancelBackend({pid: "abc"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Code Mode invokes handler directly without MCP SDK `inputSchema` validation)
 
 12. `pg.admin.terminateBackend({pid: 99999})` → verify structured `PROCESS_NOT_FOUND` (no active backend with PID 99999)
 13. 🔴 `pg.admin.terminateBackend({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

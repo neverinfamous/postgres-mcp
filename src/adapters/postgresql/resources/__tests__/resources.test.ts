@@ -5,6 +5,8 @@
  * status classification, and recommendation generation.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import {
@@ -23,6 +25,7 @@ import { createCronResource } from "../cron.js";
 import { createCryptoResource } from "../crypto.js";
 import { createKcacheResource } from "../kcache.js";
 import { createPartmanResource } from "../partman.js";
+import { getPostgresResources } from "../index.js";
 import { createPostgisResource } from "../postgis.js";
 import { createVectorResource } from "../vector.js";
 import { createActivityResource } from "../activity.js";
@@ -9373,5 +9376,32 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     };
     expect(actRes.connections).toHaveLength(100);
     expect(actRes.truncated).toBe(true);
+  });
+
+  it("enforces ttlMs: 0 and cacheScope: private across all 22 adapter resources", () => {
+    const adapter = createMockPostgresAdapter();
+    const all = getPostgresResources(adapter as unknown as PostgresAdapter);
+    expect(all).toHaveLength(22);
+    for (const r of all) {
+      expect(r.ttlMs, `${r.uri} ttlMs`).toBe(0);
+      expect(r.cacheScope, `${r.uri} cacheScope`).toBe("private");
+    }
+  });
+
+  it("uses MAX_ERROR_SCAN_CHARS instead of magic 8192 on resource error-message slices", () => {
+    const resDir = path.resolve(import.meta.dirname, "..");
+    const files = fs
+      .readdirSync(resDir)
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+    const badErrorSliceRe =
+      /(?:\b(?:err|error|rawError|rawMsg|rawMessage|msg|message|reason)\s*(?:instanceof\s+Error\s*\?\s*[a-zA-Z0-9_.?]+\s*:\s*String\([^)]+\)\s*\))?|\bString\(\s*(?:err|error|rawError|rawMsg|rawMessage|msg|message|reason)\s*\))\s*(?:\?\.|\.)slice\(\s*0,\s*8192\s*,?\s*\)/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(resDir, file), "utf8");
+      if (badErrorSliceRe.test(content)) {
+        offenders.push(file);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

@@ -243,12 +243,12 @@ citext Tool Group (6 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_citext_compare({value1: "JohnDoe", value2: "johndoe"})` → `{citextEqual: true, textEqual: false}`
-2. `pg_citext_list_columns()` → verify `test_users.username` and `test_users.email` appear
-3. `pg_citext_analyze_candidates({schema: "public", limit: 5})` → verify candidates returned
-4. `pg_citext_schema_advisor({table: "test_users"})` → verify recommendations for already-citext columns
-5. 🔴 `pg_citext_compare({})` → `{success: false, error: "..."}` (Zod validation — missing `value1`/`value2`)
-6. 🔴 `pg_citext_schema_advisor({table: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
+1. `pg.citext.compare({value1: "JohnDoe", value2: "johndoe"})` → `{citextEqual: true, textEqual: false}`
+2. `pg.citext.listColumns()` → verify `test_users.username` and `test_users.email` appear
+3. `pg.citext.analyzeCandidates({schema: "public", limit: 5})` → verify candidates returned
+4. `pg.citext.schemaAdvisor({table: "test_users"})` → verify recommendations for already-citext columns
+5. 🔴 `pg.citext.compare({})` → `{success: false, error: "..."}` (Zod validation — missing `value1`/`value2`)
+6. 🔴 `pg.citext.schemaAdvisor({table: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
 
 7. `pg.citext.createExtension()` → verify `{success: true}` (idempotent when `citext` is already installed)
 8. 🔴 `pg.citext.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error

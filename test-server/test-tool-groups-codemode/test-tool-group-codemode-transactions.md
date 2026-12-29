@@ -241,23 +241,23 @@ transactions Tool Group (8 tools +1 for code mode):
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_transaction_begin()` → capture `transactionId`
-2. `pg_read_query({sql: "SELECT 1 AS test", transactionId: <id>})` → `{rows: [{test: 1}]}`
-3. `pg_transaction_savepoint({transactionId: <id>, name: "checklist_sp1"})` → `{success: true}`
-4. `pg_transaction_rollback_to({transactionId: <id>, name: "checklist_sp1"})` → `{success: true}`
-5. `pg_transaction_release({transactionId: <id>, name: "checklist_sp1"})` → note behavior (released savepoints cannot be rolled back to)
-6. `pg_transaction_commit({transactionId: <id>})` → `{success: true}`
-7. `pg_transaction_execute({statements: [{sql: "SELECT 1 AS a"}, {sql: "SELECT 2 AS b"}]})` → `{success: true, statementsExecuted: 2}`
-8. 🔴 `pg_transaction_commit({transactionId: "nonexistent-uuid"})` → `{success: false, error: "..."}` handler error
-9. 🔴 `pg_transaction_execute({})` → `{success: false, error: "..."}` (Zod validation — missing `statements`)
+1. `pg.transactions.transactionBegin()` → capture `transactionId`
+2. `pg.core.readQuery({sql: "SELECT 1 AS test", transactionId: <id>})` → `{rows: [{test: 1}]}`
+3. `pg.transactions.transactionSavepoint({transactionId: <id>, name: "checklist_sp1"})` → `{success: true}`
+4. `pg.transactions.transactionRollbackTo({transactionId: <id>, name: "checklist_sp1"})` → `{success: true}`
+5. `pg.transactions.transactionRelease({transactionId: <id>, name: "checklist_sp1"})` → note behavior (released savepoints cannot be rolled back to)
+6. `pg.transactions.transactionCommit({transactionId: <id>})` → `{success: true}`
+7. `pg.transactions.transactionExecute({statements: [{sql: "SELECT 1 AS a"}, {sql: "SELECT 2 AS b"}]})` → `{success: true, statementsExecuted: 2}`
+8. 🔴 `pg.transactions.transactionCommit({transactionId: "nonexistent-uuid"})` → `{success: false, error: "..."}` handler error
+9. 🔴 `pg.transactions.transactionExecute({})` → `{success: false, error: "..."}` (Zod validation — missing `statements`)
 
 **pg_transaction_status:**
 
-10. `pg_transaction_begin()` → capture `transactionId`, then `pg_transaction_status({transactionId: <id>})` → `{status: "active", transactionId: <id>}`
-11. After item 10: `pg_transaction_commit({transactionId: <id>})`, then `pg_transaction_status({transactionId: <id>})` → `{status: "not_found", transactionId: <id>}`
-12. `pg_transaction_begin()` → capture id, then `pg_read_query({sql: "SELECT FROM nonexistent_xyz", transactionId: <id>})` (force error), then `pg_transaction_status({transactionId: <id>})` → `{status: "aborted", transactionId: <id>}` — then rollback to clean up
-13. 🔴 `pg_transaction_status({transactionId: "nonexistent-uuid"})` → `{status: "not_found", transactionId: "nonexistent-uuid"}` — handler result, NOT MCP error
-14. 🔴 `pg_transaction_status({})` → `{success: false, error: "Validation error: ..."}` — Zod validation
+10. `pg.transactions.transactionBegin()` → capture `transactionId`, then `pg.transactions.transactionStatus({transactionId: <id>})` → `{status: "active", transactionId: <id>}`
+11. After item 10: `pg.transactions.transactionCommit({transactionId: <id>})`, then `pg.transactions.transactionStatus({transactionId: <id>})` → `{status: "not_found", transactionId: <id>}`
+12. `pg.transactions.transactionBegin()` → capture id, then `pg.core.readQuery({sql: "SELECT FROM nonexistent_xyz", transactionId: <id>})` (force error), then `pg.transactions.transactionStatus({transactionId: <id>})` → `{status: "aborted", transactionId: <id>}` — then rollback to clean up
+13. 🔴 `pg.transactions.transactionStatus({transactionId: "nonexistent-uuid"})` → `{status: "not_found", transactionId: "nonexistent-uuid"}` — handler result, NOT MCP error
+14. 🔴 `pg.transactions.transactionStatus({})` → `{success: false, error: "Validation error: ..."}` — Zod validation
 
 **Code mode parity (pg_transaction_status):**
 

@@ -5,7 +5,8 @@
  * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
  * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), source wrapper
  * verification (`verifyWrapperDefinitionsInSource`), unknown-tool scanning
- * (`collectUnknownDocTools`, `collectUnknownToolInvocations`), and per-group checklist
+ * (`collectUnknownDocTools`, `collectUnknownToolInvocations`), direct-call scanning
+ * in Code Mode suites (`collectDirectToolInvocations`), and per-group checklist
  * filename resolution (`extractChecklistGroup`).
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
@@ -23,7 +24,7 @@ const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
 const STALE_COUNT_RE =
-  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
+  /\b(?:(?:2[789]\d|30\d|31[0-8])\s+(?:tools|specialized)|(?:25|26|27|28)\s+tool\s+groups|(?:1[012]|1[4-9])\s+meta-?groups|(?:20|21|22|23|24)\s+prompts|(?:20|21|22|23|24|25|26)\s+resources|(?:14|15|16|17)\s+baseline\s+test_\*\s+tables|(?:29|30|31|32|33)\s+checklists)\b/gi;
 const GROUP_COUNT_RE =
   /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool Group|Group Tools)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool Group|Group Tools)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
@@ -31,13 +32,32 @@ const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
   Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
 );
 const DIRECT_UNKNOWN_KEY_PROBE_RE =
-  /\bpg_[a-z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown)[a-zA-Z0-9_]*\s*:/;
+  /\bpg_[a-z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
 const STRICT_EXPECTATION_RE =
   /\.strict\(\)|code:\s*"VALIDATION_ERROR"|structured\s+`?VALIDATION_ERROR`?/;
 const ALLOWS_STRIPPED_SUCCESS_RE =
   /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
 const DOC_TOOL_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/gm;
-const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*\{/g;
+const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*(?:\{|\))/g;
+const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
+const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
+  "pg_backend_pid",
+  "pg_blocking_pids",
+  "pg_current_wal_lsn",
+  "pg_database_size",
+  "pg_get_expr",
+  "pg_get_indexdef",
+  "pg_get_viewdef",
+  "pg_is_in_recovery",
+  "pg_postmaster_start_time",
+  "pg_relation_size",
+  "pg_sleep",
+  "pg_stat_get_backend_pid",
+  "pg_table_size",
+  "pg_total_relation_size",
+  "pg_typeof",
+  "pg_walfile_name",
+]);
 const CHECKLIST_GROUP_FILE_RE =
   /^test-tool-group-(?:codemode-)?([a-z0-9_-]+?)(?:-part\d+)?\.md$/i;
 
@@ -99,8 +119,8 @@ export function collectUnknownDocTools(
 }
 
 /**
- * Collect unknown/renamed object-argument `pg_<name>({ ... })` calls in checklist
- * bodies (object-arg shape avoids false positives on PostgreSQL SQL built-ins).
+ * Collect unknown/renamed `pg_<name>({ ... })` or zero-arg `pg_<name>()` calls in
+ * checklist bodies, skipping PostgreSQL SQL built-ins via `PG_SQL_BUILTIN_CALLS`.
  */
 export function collectUnknownToolInvocations(
   text: string,
@@ -111,11 +131,40 @@ export function collectUnknownToolInvocations(
   let match: RegExpExecArray | null;
   while ((match = OBJECT_CALL_TOOL_RE.exec(text)) !== null) {
     const tool = match[1];
-    if (tool !== undefined && !allTools.has(tool)) {
+    if (
+      tool !== undefined &&
+      !allTools.has(tool) &&
+      !PG_SQL_BUILTIN_CALLS.has(tool)
+    ) {
       unknown.add(tool);
     }
   }
   return [...unknown].sort();
+}
+
+/**
+ * Collect direct MCP `pg_<name>(...)` invocations inside Code Mode checklist bodies
+ * (excluding `pg_execute_code` and PostgreSQL SQL built-in functions).
+ */
+export function collectDirectToolInvocations(
+  text: string,
+  allTools: ReadonlySet<string>,
+): string[] {
+  const direct = new Set<string>();
+  DIRECT_CHECKLIST_CALL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = DIRECT_CHECKLIST_CALL_RE.exec(text)) !== null) {
+    const tool = match[1];
+    if (
+      tool !== undefined &&
+      tool !== "pg_execute_code" &&
+      allTools.has(tool) &&
+      !PG_SQL_BUILTIN_CALLS.has(tool)
+    ) {
+      direct.add(tool);
+    }
+  }
+  return [...direct].sort();
 }
 
 export function collectStaleCounts(
@@ -211,7 +260,8 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
 }
 
 /**
- * Flag direct-MCP checklist lines that probe `{unexpected*: ...}` / `{unknown*: ...}`
+ * Flag direct-MCP checklist lines that probe `{unexpected*: ...}`, `{unknown*: ...}`,
+ * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}`
  * and assert `.strict()` or `VALIDATION_ERROR` without allowing stripped-key success.
  */
 export function collectStrictDirectProbeDrift(

@@ -249,19 +249,19 @@ vector Tool Group (16 tools +1 for code mode)
 2. `pg.vector.addColumn({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first) → verify vector column added
 3. `pg.vector.insert({table: "temp_vec_test", column: "emb2", vector: [0.1, 0.2, 0.3]})` → verify insert succeeds
 4. `pg.vector.batchInsert({table: "temp_vec_test", column: "emb2", vectors: [{vector: [0.4, 0.5, 0.6]}]})` → verify batch insert succeeds
-5. `pg_vector_search()` via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
+5. `pg.vector.search()` via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
 6. `pg.vector.createIndex({table: "temp_vec_test", column: "emb2", type: "hnsw", metric: "cosine"})` (drop `temp_vec_test` after) → verify HNSW index created
-7. `pg_vector_distance({vector1: [1,0,0], vector2: [0,1,0], metric: "cosine"})` → verify distance returned
-8. `pg_vector_normalize({vector: [3, 4]})` → `{normalized: [0.6, 0.8], magnitude: 5}`
+7. `pg.vector.distance({vector1: [1,0,0], vector2: [0,1,0], metric: "cosine"})` → verify distance returned
+8. `pg.vector.normalize({vector: [3, 4]})` → `{normalized: [0.6, 0.8], magnitude: 5}`
 
 **Domain and Zod error paths (🔴):**
 
-9. 🔴 `pg_vector_search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (not raw MCP `-32602`)
+9. 🔴 `pg.vector.search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg.vector.search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (not raw MCP `-32602`)
 11. 🔴 `pg.vector.insert({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. 🔴 `pg.vector.batchInsert({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. 🔴 `pg.vector.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 14. 🔴 `pg.vector.addColumn({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 15. 🔴 `pg.vector.createIndex({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
-16. 🔴 `pg_vector_distance({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
-17. 🔴 `pg_vector_normalize({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+16. 🔴 `pg.vector.distance({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+17. 🔴 `pg.vector.normalize({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

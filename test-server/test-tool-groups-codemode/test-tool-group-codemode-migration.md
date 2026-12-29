@@ -290,15 +290,15 @@ migration Tool Group (6 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_migration_init()` → `{success: true, tableCreated: true}` on first call
-2. `pg_migration_init()` → `{success: true, tableCreated: false}` on second call (idempotent)
-3. `pg_migration_status()` → verify `{initialized: true, counts}` structure
-4. `pg_migration_apply({version: "test-apply-1.0", migrationSql: "CREATE TABLE temp_migration_test (id SERIAL PRIMARY KEY);", rollbackSql: "DROP TABLE IF EXISTS temp_migration_test;"})` → `{success: true, record: {status: "applied"}}`
-5. `pg_migration_history()` → verify entry from step 4 appears
-6. `pg_migration_rollback({version: "test-apply-1.0", dryRun: true})` → verify rollback SQL returned without execution
-7. 🔴 `pg_migration_apply({})` → `{success: false, error: "Validation error: ..."}` (Zod validation — missing required fields)
-8. 🔴 `pg_migration_apply({version: "v1"})` → `{success: false, error: "Validation error: ..."}` (missing `migrationSql`)
-9. 🔴 `pg_migration_history({offset: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+1. `pg.migration.init()` → `{success: true, tableCreated: true}` on first call
+2. `pg.migration.init()` → `{success: true, tableCreated: false}` on second call (idempotent)
+3. `pg.migration.status()` → verify `{initialized: true, counts}` structure
+4. `pg.migration.apply({version: "test-apply-1.0", migrationSql: "CREATE TABLE temp_migration_test (id SERIAL PRIMARY KEY);", rollbackSql: "DROP TABLE IF EXISTS temp_migration_test;"})` → `{success: true, record: {status: "applied"}}`
+5. `pg.migration.history()` → verify entry from step 4 appears
+6. `pg.migration.rollback({version: "test-apply-1.0", dryRun: true})` → verify rollback SQL returned without execution
+7. 🔴 `pg.migration.apply({})` → `{success: false, error: "Validation error: ..."}` (Zod validation — missing required fields)
+8. 🔴 `pg.migration.apply({version: "v1"})` → `{success: false, error: "Validation error: ..."}` (missing `migrationSql`)
+9. 🔴 `pg.migration.history({offset: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 
 **Code mode parity:**
 

@@ -251,50 +251,50 @@ performance Tool Group (24 tools +1 code mode)
 
 **Existing performance tools:**
 
-1. `pg_cache_hit_ratio()` → verify `{heap_read, heap_hit, cache_hit_ratio}` where all are numbers or null
-2. `pg_bloat_check()` → verify returns `{tables, count}`
-3. `pg_seq_scan_tables({limit: 3, minScans: 1})` → verify `{tables, count: 3, truncated: true, totalCount: N}`
-4. `pg_unused_indexes({limit: 3})` → verify returns `{unusedIndexes, count}`
-5. `pg_duplicate_indexes()` → verify response structure
+1. `pg.performance.cacheHitRatio()` → verify `{heap_read, heap_hit, cache_hit_ratio}` where all are numbers or null
+2. `pg.performance.bloatCheck()` → verify returns `{tables, count}`
+3. `pg.performance.seqScanTables({limit: 3, minScans: 1})` → verify `{tables, count: 3, truncated: true, totalCount: N}`
+4. `pg.performance.unusedIndexes({limit: 3})` → verify returns `{unusedIndexes, count}`
+5. `pg.performance.duplicateIndexes()` → verify response structure
 
 **Diagnostics tool:**
 
-6. `pg_diagnose_database_performance()` → verify `{sections, overallScore, overallStatus, totalRecommendations, allRecommendations}` where `overallStatus` is one of `healthy`, `warning`, `critical`; `overallScore` is 0-100
+6. `pg.performance.diagnoseDatabasePerformance()` → verify `{sections, overallScore, overallStatus, totalRecommendations, allRecommendations}` where `overallStatus` is one of `healthy`, `warning`, `critical`; `overallScore` is 0-100
 
 **Anomaly detection tools — pg_detect_query_anomalies:**
 
-7. `pg_detect_query_anomalies()` → verify `{anomalies, riskLevel, totalAnalyzed, anomalyCount, summary}` where `riskLevel` ∈ `{low, moderate, high, critical}`; `anomalyCount` matches `anomalies.length`
-8. `pg_detect_query_anomalies({threshold: 1.0})` → lower threshold may produce more anomalies; verify `anomalyCount >= 0`
-9. `pg_detect_query_anomalies({threshold: 5.0, minCalls: 100})` → higher threshold + minCalls should reduce noise; verify response structure
+7. `pg.performance.detectQueryAnomalies()` → verify `{anomalies, riskLevel, totalAnalyzed, anomalyCount, summary}` where `riskLevel` ∈ `{low, moderate, high, critical}`; `anomalyCount` matches `anomalies.length`
+8. `pg.performance.detectQueryAnomalies({threshold: 1.0})` → lower threshold may produce more anomalies; verify `anomalyCount >= 0`
+9. `pg.performance.detectQueryAnomalies({threshold: 5.0, minCalls: 100})` → higher threshold + minCalls should reduce noise; verify response structure
 
 **Anomaly detection tools — pg_detect_bloat_risk:**
 
-10. `pg_detect_bloat_risk()` → verify `{tables, highRiskCount, totalAnalyzed, summary}` where `highRiskCount >= 0` and `totalAnalyzed >= 0`
-11. `pg_detect_bloat_risk({schema: "public"})` → verify only `public` schema tables in results
-12. `pg_detect_bloat_risk({minRows: 1})` → lower threshold should include more tables; verify `totalAnalyzed` >= default result's `totalAnalyzed`
-13. 🔴 `pg_detect_bloat_risk({schema: "nonexistent_schema_xyz"})` → structured `{ success: false, error: 'Schema "nonexistent_schema_xyz" does not exist', code: "SCHEMA_NOT_FOUND", category: "schema", recoverable: false }`
+10. `pg.performance.detectBloatRisk()` → verify `{tables, highRiskCount, totalAnalyzed, summary}` where `highRiskCount >= 0` and `totalAnalyzed >= 0`
+11. `pg.performance.detectBloatRisk({schema: "public"})` → verify only `public` schema tables in results
+12. `pg.performance.detectBloatRisk({minRows: 1})` → lower threshold should include more tables; verify `totalAnalyzed` >= default result's `totalAnalyzed`
+13. 🔴 `pg.performance.detectBloatRisk({schema: "nonexistent_schema_xyz"})` → structured `{ success: false, error: 'Schema "nonexistent_schema_xyz" does not exist', code: "SCHEMA_NOT_FOUND", category: "schema", recoverable: false }`
 
 **Anomaly detection tools — pg_detect_connection_spike:**
 
-14. `pg_detect_connection_spike()` → verify `{totalConnections, maxConnections, usagePercent, byState, concentrations, warnings, riskLevel, summary}` where `totalConnections >= 1`, `maxConnections > 0`, `usagePercent` is 0-100, `riskLevel` ∈ `{low, moderate, high, critical}`
-15. `pg_detect_connection_spike({warningPercent: 10})` → lower threshold may produce more warnings; verify `warnings` is an array
-16. `pg_detect_connection_spike({warningPercent: 100})` → maximum threshold should produce fewer warnings; verify response structure
+14. `pg.performance.detectConnectionSpike()` → verify `{totalConnections, maxConnections, usagePercent, byState, concentrations, warnings, riskLevel, summary}` where `totalConnections >= 1`, `maxConnections > 0`, `usagePercent` is 0-100, `riskLevel` ∈ `{low, moderate, high, critical}`
+15. `pg.performance.detectConnectionSpike({warningPercent: 10})` → lower threshold may produce more warnings; verify `warnings` is an array
+16. `pg.performance.detectConnectionSpike({warningPercent: 100})` → maximum threshold should produce fewer warnings; verify response structure
 
 **Domain error paths (🔴):**
 
-17. 🔴 `pg_cache_hit_ratio({})` → verify returns handler error or valid defaults
-18. 🔴 `pg_bloat_check({})` → verify returns handler error or valid defaults
-19. 🔴 `pg_seq_scan_tables({})` → verify returns handler error or valid defaults
-20. 🔴 `pg_unused_indexes({})` → verify returns handler error or valid defaults
-21. 🔴 `pg_duplicate_indexes({})` → verify returns handler error or valid defaults
-22. 🔴 `pg_diagnose_database_performance({})` → verify returns handler error or valid defaults
+17. 🔴 `pg.performance.cacheHitRatio({})` → verify returns handler error or valid defaults
+18. 🔴 `pg.performance.bloatCheck({})` → verify returns handler error or valid defaults
+19. 🔴 `pg.performance.seqScanTables({})` → verify returns handler error or valid defaults
+20. 🔴 `pg.performance.unusedIndexes({})` → verify returns handler error or valid defaults
+21. 🔴 `pg.performance.duplicateIndexes({})` → verify returns handler error or valid defaults
+22. 🔴 `pg.performance.diagnoseDatabasePerformance({})` → verify returns handler error or valid defaults
 
 **Wrong-type numeric param validation (🔴):**
 
-23. 🔴 `pg_detect_query_anomalies({threshold: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (strict numeric parsing rejects non-numeric strings; must NOT silently coerce or return a raw MCP error)
-24. 🔴 `pg_detect_query_anomalies({minCalls: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
-25. 🔴 `pg_detect_bloat_risk({minRows: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
-26. 🔴 `pg_detect_connection_spike({warningPercent: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+23. 🔴 `pg.performance.detectQueryAnomalies({threshold: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (strict numeric parsing rejects non-numeric strings; must NOT silently coerce or return a raw MCP error)
+24. 🔴 `pg.performance.detectQueryAnomalies({minCalls: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+25. 🔴 `pg.performance.detectBloatRisk({minRows: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+26. 🔴 `pg.performance.detectConnectionSpike({warningPercent: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
 **Code mode parity (anomaly detection):**
 
@@ -308,13 +308,13 @@ performance Tool Group (24 tools +1 code mode)
 31. 🔴 `pg.performance.indexRecommendations({table: "nonexistent_table_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
 32. `pg.performance.vacuumStats()` → verify `{tables: [...]}`
 33. 🔴 `pg.performance.vacuumStats({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
-34. `pg_query_plan_compare({sql1: "SELECT * FROM test_products WHERE id = 1", sql2: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify plan comparison
-35. 🔴 `pg_query_plan_compare({})` → verify structured `VALIDATION_ERROR` (missing required `sql1`/`sql2`)
+34. `pg.performance.queryPlanCompare({sql1: "SELECT * FROM test_products WHERE id = 1", sql2: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify plan comparison
+35. 🔴 `pg.performance.queryPlanCompare({})` → verify structured `VALIDATION_ERROR` (missing required `sql1`/`sql2`)
 36. `pg.performance.baseline()` → verify baseline metrics snapshot
 37. 🔴 `pg.performance.baseline({name: 123})` → verify structured `VALIDATION_ERROR` or clean handling (schema only accepts optional `name?: string`)
 38. `pg.performance.connectionPoolOptimize()` → verify pool sizing recommendations
 39. 🔴 `pg.performance.connectionPoolOptimize({unexpectedKey: true})` → verify structured `VALIDATION_ERROR` (`ConnectionPoolOptimizeInputSchema` is `z.object({}).strict()`)
-40. `pg_partition_strategy_suggest({table: "test_events"})` → verify partitioning suggestion
-41. 🔴 `pg_partition_strategy_suggest({})` → verify structured `VALIDATION_ERROR` (missing required `table`)
+40. `pg.performance.partitionStrategySuggest({table: "test_events"})` → verify partitioning suggestion
+41. 🔴 `pg.performance.partitionStrategySuggest({})` → verify structured `VALIDATION_ERROR` (missing required `table`)
 42. `pg.performance.queryPlanStats()` → verify plan cache / stats output
 43. 🔴 `pg.performance.queryPlanStats({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

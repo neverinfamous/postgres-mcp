@@ -253,29 +253,29 @@ jsonb Tool Group (20 tools +1 for code mode):
 
 **Checklist:**
 
-1. `pg_jsonb_strip_nulls({json: {"a": 1, "b": null}})` → verify `{"a": 1}`
-2. `pg_jsonb_typeof({table: "test_jsonb_docs", column: "tags", where: "id = 1"})` → `"array"`
-3. `pg_jsonb_typeof({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → `"object"`
-4. `pg_jsonb_validate_path({path: "$.a.b.c"})` → valid (note: validates JSONPath syntax, not dot-notation — `"a.b.c"` is invalid JSONPath)
-5. `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata"})` → verify `topKeys` present, `typeDistribution` present
-6. `pg_jsonb_merge({json1: {"a": 1}, json2: {"b": 2}})` → verify `{"a": 1, "b": 2}`
-7. `pg_jsonb_normalize({json: "{\"a\": 1, \"b\": 2}"})` → verify parsed json
-8. `pg_jsonb_diff({doc1: {"a": 1, "b": 2}, doc2: {"a": 1, "c": 3}})` → verify `differences` array with `status` field (`"added"`, `"removed"`, `"modified"`), `hasDifferences: true`
-9. `pg_jsonb_index_suggest({table: "test_jsonb_docs", column: "metadata"})` → verify expected behavior
-10. `pg_jsonb_security_scan({table: "test_jsonb_docs", column: "metadata"})` → verify expected behavior
-11. `pg_jsonb_pretty({json: "{\"a\":1,\"b\":2}"})` → verify pretty-printed JSON string with indentation
-12. `pg_jsonb_pretty({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → verify formatted output contains `"author": "Alice"` with indentation
+1. `pg.jsonb.stripNulls({json: {"a": 1, "b": null}})` → verify `{"a": 1}`
+2. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "tags", where: "id = 1"})` → `"array"`
+3. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → `"object"`
+4. `pg.jsonb.validatePath({path: "$.a.b.c"})` → valid (note: validates JSONPath syntax, not dot-notation — `"a.b.c"` is invalid JSONPath)
+5. `pg.jsonb.stats({table: "test_jsonb_docs", column: "metadata"})` → verify `topKeys` present, `typeDistribution` present
+6. `pg.jsonb.merge({json1: {"a": 1}, json2: {"b": 2}})` → verify `{"a": 1, "b": 2}`
+7. `pg.jsonb.normalize({json: "{\"a\": 1, \"b\": 2}"})` → verify parsed json
+8. `pg.jsonb.diff({doc1: {"a": 1, "b": 2}, doc2: {"a": 1, "c": 3}})` → verify `differences` array with `status` field (`"added"`, `"removed"`, `"modified"`), `hasDifferences: true`
+9. `pg.jsonb.indexSuggest({table: "test_jsonb_docs", column: "metadata"})` → verify expected behavior
+10. `pg.jsonb.securityScan({table: "test_jsonb_docs", column: "metadata"})` → verify expected behavior
+11. `pg.jsonb.pretty({json: "{\"a\":1,\"b\":2}"})` → verify pretty-printed JSON string with indentation
+12. `pg.jsonb.pretty({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → verify formatted output contains `"author": "Alice"` with indentation
 
 **Domain and Zod error paths (🔴):**
 
-13. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → verify structured `VALIDATION_ERROR` rejecting non-numeric `sampleSize` (`coerceStrictNumber`)
-14. 🔴 `pg_jsonb_strip_nulls({})` → `{success: false, error: "..."}` (Zod validation)
-15. 🔴 `pg_jsonb_typeof({})` → `{success: false, error: "..."}` (Zod validation)
-16. 🔴 `pg_jsonb_validate_path({})` → `{success: false, error: "..."}` (Zod validation)
-17. 🔴 `pg_jsonb_stats({})` → `{success: false, error: "..."}` (Zod validation)
-18. 🔴 `pg_jsonb_merge({})` → `{success: false, error: "..."}` (Zod validation)
-19. 🔴 `pg_jsonb_normalize({})` → `{success: false, error: "..."}` (Zod validation)
-20. 🔴 `pg_jsonb_diff({})` → `{success: false, error: "..."}` (Zod validation)
-21. 🔴 `pg_jsonb_index_suggest({})` → `{success: false, error: "..."}` (Zod validation)
-22. 🔴 `pg_jsonb_security_scan({})` → `{success: false, error: "..."}` (Zod validation)
-23. 🔴 `pg_jsonb_pretty({})` → `{success: false, error: "..."}` (Zod validation — must provide either `json` or `table`+`column`)
+13. 🔴 `pg.jsonb.stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → verify structured `VALIDATION_ERROR` rejecting non-numeric `sampleSize` (`coerceStrictNumber`)
+14. 🔴 `pg.jsonb.stripNulls({})` → `{success: false, error: "..."}` (Zod validation)
+15. 🔴 `pg.jsonb.typeof({})` → `{success: false, error: "..."}` (Zod validation)
+16. 🔴 `pg.jsonb.validatePath({})` → `{success: false, error: "..."}` (Zod validation)
+17. 🔴 `pg.jsonb.stats({})` → `{success: false, error: "..."}` (Zod validation)
+18. 🔴 `pg.jsonb.merge({})` → `{success: false, error: "..."}` (Zod validation)
+19. 🔴 `pg.jsonb.normalize({})` → `{success: false, error: "..."}` (Zod validation)
+20. 🔴 `pg.jsonb.diff({})` → `{success: false, error: "..."}` (Zod validation)
+21. 🔴 `pg.jsonb.indexSuggest({})` → `{success: false, error: "..."}` (Zod validation)
+22. 🔴 `pg.jsonb.securityScan({})` → `{success: false, error: "..."}` (Zod validation)
+23. 🔴 `pg.jsonb.pretty({})` → `{success: false, error: "..."}` (Zod validation — must provide either `json` or `table`+`column`)

@@ -11,6 +11,7 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -168,7 +169,7 @@ async function collectAllPartitionSetInfo(
       }
     }
   } catch (error: unknown) {
-    const rawError = (error instanceof Error ? error.message : String(error)).slice(0, 8192);
+    const rawError = (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_SCAN_CHARS);
     logger.warn("Failed to collect pg_partman partition set details", {
       module: "RESOURCES" as const,
       error: sanitizeLogText(redactPgSqlLiterals(rawError)).slice(0, 1024),
@@ -211,7 +212,7 @@ async function checkMaintenanceScheduling(
     if (state !== "42P01" && state !== "3F000") {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn("pg_partman cron.job lookup failed", {
-        error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
+        error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, MAX_ERROR_SCAN_CHARS))).slice(0, 1024),
       });
       result.maintenanceMethod = "unknown";
       if (result.partitionSetCount > 0) {
@@ -299,7 +300,7 @@ async function populatePartmanData(
           outcome.reason instanceof Error
             ? outcome.reason.message
             : String(outcome.reason)
-        ).slice(0, 8192);
+        ).slice(0, MAX_ERROR_SCAN_CHARS);
         logger.warn("pg_partman resource sub-task rejected unexpectedly", {
           error: sanitizeLogText(redactPgSqlLiterals(reason)).slice(0, 1024),
         });
@@ -314,7 +315,7 @@ async function populatePartmanData(
   } catch (err: unknown) {
     const message = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
     logger.warn("pg_partman resource query failed", {

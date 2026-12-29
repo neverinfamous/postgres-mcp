@@ -255,15 +255,15 @@ introspection Tool Group (6 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_dependency_graph()` → verify multi-table graph with `test_departments`, `test_employees`, `test_projects`, `test_assignments`, edge annotations
-2. `pg_topological_sort({direction: "create"})` → verify `test_departments` appears before `test_employees`
-3. `pg_topological_sort({direction: "drop"})` → verify reversed order
-4. `pg_cascade_simulator({table: "test_departments", operation: "DELETE"})` → verify CASCADE path to employees→assignments, RESTRICT block from projects
-5. `pg_schema_snapshot({compact: true})` → verify tables section omits column details
-6. `pg_constraint_analysis()` → verify detects missing PK on `test_audit_log`, unindexed FK on `test_audit_log.employee_id`
-7. `pg_migration_risks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date"]})` → verify data loss risk flagged
-8. 🔴 `pg_dependency_graph({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
-9. 🔴 `pg_cascade_simulator({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`)
+1. `pg.introspection.dependencyGraph()` → verify multi-table graph with `test_departments`, `test_employees`, `test_projects`, `test_assignments`, edge annotations
+2. `pg.introspection.topologicalSort({direction: "create"})` → verify `test_departments` appears before `test_employees`
+3. `pg.introspection.topologicalSort({direction: "drop"})` → verify reversed order
+4. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "DELETE"})` → verify CASCADE path to employees→assignments, RESTRICT block from projects
+5. `pg.introspection.schemaSnapshot({compact: true})` → verify tables section omits column details
+6. `pg.introspection.constraintAnalysis()` → verify detects missing PK on `test_audit_log`, unindexed FK on `test_audit_log.employee_id`
+7. `pg.introspection.migrationRisks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date"]})` → verify data loss risk flagged
+8. 🔴 `pg.introspection.dependencyGraph({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
+9. 🔴 `pg.introspection.cascadeSimulator({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`)
 
 **Code mode parity:**
 

@@ -242,16 +242,16 @@ monitoring group (9 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-1. `pg_database_size()` → `{bytes: N, size: "X MB/GB"}`
-2. `pg_table_sizes({limit: 3})` → verify `{tables, count, truncated}`
-3. `pg_connection_stats()` → verify `{totalConnections: N, maxConnections: N}`
-4. `pg_server_version()` → verify `{version: "X.Y", version_num: N}`
-5. `pg_uptime()` → verify `{uptime: {days, hours, minutes, seconds}}`
-6. `pg_show_settings({setting: "max_connections"})` → verify exact match returned
-7. `pg_alert_threshold_set({metric: "connection_usage"})` → verify thresholds returned
-8. `pg_alert_threshold_set({metric: "invalid_metric_xyz"})` → `{success: false}` structured error
-9. 🔴 `pg_table_sizes({})` → verify returns handler error or valid defaults (not MCP error)
-10. 🔴 `pg_table_sizes({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+1. `pg.monitoring.databaseSize()` → `{bytes: N, size: "X MB/GB"}`
+2. `pg.monitoring.tableSizes({limit: 3})` → verify `{tables, count, truncated}`
+3. `pg.monitoring.connectionStats()` → verify `{totalConnections: N, maxConnections: N}`
+4. `pg.monitoring.serverVersion()` → verify `{version: "X.Y", version_num: N}`
+5. `pg.monitoring.uptime()` → verify `{uptime: {days, hours, minutes, seconds}}`
+6. `pg.monitoring.showSettings({setting: "max_connections"})` → verify exact match returned
+7. `pg.monitoring.alertThresholdSet({metric: "connection_usage"})` → verify thresholds returned
+8. `pg.monitoring.alertThresholdSet({metric: "invalid_metric_xyz"})` → `{success: false}` structured error
+9. 🔴 `pg.monitoring.tableSizes({})` → verify returns handler error or valid defaults (not MCP error)
+10. 🔴 `pg.monitoring.tableSizes({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
 11. `pg.monitoring.capacityPlanning({projectionDays: 90})` → verify `{success: true}` with growth projection metrics
 12. 🔴 `pg.monitoring.capacityPlanning({projectionDays: -1})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (strict `.int().min(0).max(36500)` bound)
 13. `pg.monitoring.systemHealth()` → verify `{success: true}` with database health summary

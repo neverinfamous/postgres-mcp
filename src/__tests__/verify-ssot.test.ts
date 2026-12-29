@@ -15,12 +15,20 @@ import {
   validateGroupExamples,
 } from "../../scripts/verify-ssot-io.ts";
 import {
+  collectDirectToolInvocations,
   collectStaleCounts,
   collectStrictDirectProbeDrift,
+  collectUnknownToolInvocations,
   sliceChecklistBody,
   verifyWrapperDefinitionsInSource,
 } from "../../scripts/verify-ssot-checks.ts";
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
+
+const ALL_CODEMODE_CALLS = Object.entries(TOOL_GROUPS)
+  .filter(([g]) => g !== "codemode")
+  .flatMap(([g, tools]) =>
+    tools.map((t) => `pg.${g}.${toolNameToMethodName(t, g)}()`),
+  );
 
 describe("scripts/verify-ssot.ts", () => {
   describe("parseCliArgs", () => {
@@ -244,7 +252,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.nonexistentHelper()\npg.readQuery("SELECT 1")\npg.nonexistentTopLevel()\n`,
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\npg.core.nonexistentHelper()\npg.readQuery("SELECT 1")\npg.nonexistentTopLevel()\npg_read_query({ sql: "SELECT 1" })\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -262,6 +270,7 @@ describe("scripts/verify-ssot.ts", () => {
           { file: "README.md", line: 2, match: "24 prompts" },
         ]);
         expect(report.suites["test-server/test-tool-groups-codemode"]?.unresolvedCalls).toEqual([
+          "direct call pg_read_query() in codemode suite",
           "pg.core.nonexistentHelper()",
           "pg.nonexistentTopLevel()",
         ]);
@@ -301,7 +310,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}`,
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}`,
           "utf8",
         );
 
@@ -366,7 +375,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}`,
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}`,
           "utf8",
         );
         fs.writeFileSync(
@@ -431,7 +440,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}\n33 checklists\n`,
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\n33 checklists\n12 meta-groups\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -451,7 +460,10 @@ describe("scripts/verify-ssot.ts", () => {
         ).toEqual([{ file: "all.md", line: 324, match: "28 tool groups" }]);
         expect(
           report.suites["test-server/test-tool-groups-codemode"]?.staleCounts,
-        ).toEqual([{ file: "all.md", line: 321, match: "33 checklists" }]);
+        ).toEqual([
+          { file: "all.md", line: 321, match: "33 checklists" },
+          { file: "all.md", line: 322, match: "12 meta-groups" },
+        ]);
         expect(formatSsotMarkdown(report)).toContain(
           "- **Suite File Count Mismatch:** true",
         );
@@ -555,7 +567,7 @@ describe("scripts/verify-ssot.ts", () => {
         );
         fs.writeFileSync(
           path.join(cmDir, "test-tool-group-codemode-all.md"),
-          `**Checklist:**\n${allTools.filter((t) => t !== "pg_execute_code").join("\n")}\n`,
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -583,6 +595,35 @@ describe("scripts/verify-ssot.ts", () => {
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
+    });
+
+    it("detects invalidParam/extraKey/bogusKey probes, zero-arg unknown tools, and direct codemode calls", () => {
+      const probeHits = collectStrictDirectProbeDrift([
+        {
+          name: "test-tool-group-sample.md",
+          text: [
+            '1. 🔴 `pg_sample({invalidParam: true})` → `{success: false, code: "VALIDATION_ERROR"}`',
+            '2. 🔴 `pg_sample({extraKey: 1})` → `.strict()`',
+            '3. 🔴 `pg_sample({bogusKey: "x"})` → structured `VALIDATION_ERROR`',
+          ].join("\n"),
+        },
+      ]);
+      expect(probeHits).toHaveLength(3);
+
+      const allTools = new Set(["pg_read_query", "pg_execute_code"]);
+      expect(
+        collectUnknownToolInvocations(
+          "pg_nonexistent_zero_arg()\npg_database_size()\npg_read_query({})\n",
+          allTools,
+        ),
+      ).toEqual(["pg_nonexistent_zero_arg"]);
+
+      expect(
+        collectDirectToolInvocations(
+          "pg_read_query({sql: 'SELECT 1'})\npg_execute_code({code: '1'})\npg_database_size()\n",
+          allTools,
+        ),
+      ).toEqual(["pg_read_query"]);
     });
   });
 });
