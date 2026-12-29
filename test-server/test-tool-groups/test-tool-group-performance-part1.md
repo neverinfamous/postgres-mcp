@@ -257,7 +257,7 @@ performance Tool Group (24 tools +1 code mode)
 
 **Wrong-type numeric param coercion (🔴):**
 
-23. 🔴 `pg_table_stats({limit: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
+23. 🔴 `pg_table_stats({limit: "abc"})` → intentionally falls back to default limit `10` via `coerceLimitFallback` (`{ success: true, tables: [...], count: 10, truncated: true, totalCount: N }`, verified in `performance.test.ts`); negative numeric `limit` (e.g. `pg_table_stats({limit: -1})`) must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`)
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-performance-part1.md`.)*
 
