@@ -108,6 +108,7 @@ export const ConfigFileSchema = z
     pgbackrestStanza: z.string().trim().min(1).optional(),
     pgbackrestRepoPath: rawNonEmptyPathSchema.optional(),
     pgbackrestDockerContainer: z.string().trim().min(1).optional(),
+    pgbackrestDockerUser: z.string().trim().min(1).optional(),
     pgbackrestTimeout: z.number().int().min(1000).max(600000).optional(),
     allowPgbackrestRestore: z.boolean().optional(),
   })
@@ -218,6 +219,7 @@ export const OPTION_ENV_OVERRIDES: Readonly<
   pgbackrestStanza: ["PGBACKREST_STANZA"],
   pgbackrestRepoPath: ["PGBACKREST_REPO_PATH"],
   pgbackrestDockerContainer: ["PGBACKREST_DOCKER_CONTAINER"],
+  pgbackrestDockerUser: ["PGBACKREST_DOCKER_USER"],
   pgbackrestTimeout: ["PGBACKREST_TIMEOUT_MS"],
   allowPgbackrestRestore: ["ALLOW_PGBACKREST_RESTORE"],
 };

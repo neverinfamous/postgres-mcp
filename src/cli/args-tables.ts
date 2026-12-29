@@ -1,6 +1,6 @@
 /**
  * postgres-mcp — CLI Argument Tables & Help Text
- * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, ecosystem-options-cli.ts, and config-file-schema.ts.
+ * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, ecosystem-options-cli.ts, pgbackrest-options.ts, and config-file-schema.ts.
  */
 
 import type {
@@ -65,6 +65,7 @@ export interface ArgAccumulator {
   pgbackrestStanza?: string | undefined;
   pgbackrestRepoPath?: string | undefined;
   pgbackrestDockerContainer?: string | undefined;
+  pgbackrestDockerUser?: string | undefined;
   pgbackrestTimeout?: number | undefined;
   allowPgbackrestRestore: boolean;
   transportExplicit?: boolean;
@@ -139,6 +140,7 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   | "pgbackrestStanza"
   | "pgbackrestRepoPath"
   | "pgbackrestDockerContainer"
+  | "pgbackrestDockerUser"
 > = new Map([
   ["--postgres", "pgConnectionString"],
   ["--host", "pgHost"],
@@ -167,6 +169,7 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   ["--pgbackrest-stanza", "pgbackrestStanza"],
   ["--pgbackrest-repo-path", "pgbackrestRepoPath"],
   ["--pgbackrest-docker-container", "pgbackrestDockerContainer"],
+  ["--pgbackrest-docker-user", "pgbackrestDockerUser"],
 ]);
 
 export const INT_ACC_FLAGS: ReadonlyMap<
@@ -277,6 +280,7 @@ Ecosystem Options (opt-in):
   --pgbackrest-stanza <name>      Default pgBackRest stanza name
   --pgbackrest-repo-path <path>   pgBackRest repository path
   --pgbackrest-docker-container <name>  Run pgbackrest inside a Docker container
+  --pgbackrest-docker-user <user>       User for Docker exec when running pgbackrest
   --pgbackrest-timeout <ms>       pgBackRest command timeout in ms (1000-600000)
   --allow-pgbackrest-restore      Permit live PITR restores via pgBackRest
 
@@ -425,6 +429,7 @@ export function buildEcosystemFromAcc(
       ...(acc.pgbackrestStanza !== undefined ? { pgbackrestStanza: acc.pgbackrestStanza } : {}),
       ...(acc.pgbackrestRepoPath !== undefined ? { pgbackrestRepoPath: acc.pgbackrestRepoPath } : {}),
       ...(acc.pgbackrestDockerContainer !== undefined ? { pgbackrestDockerContainer: acc.pgbackrestDockerContainer } : {}),
+      ...(acc.pgbackrestDockerUser !== undefined ? { pgbackrestDockerUser: acc.pgbackrestDockerUser } : {}),
       ...(acc.pgbackrestTimeout !== undefined ? { pgbackrestTimeout: acc.pgbackrestTimeout } : {}),
       ...(acc.allowPgbackrestRestore ? { allowPgbackrestRestore: true } : {}),
     },

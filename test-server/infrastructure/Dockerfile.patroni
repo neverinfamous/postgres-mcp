@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# Patroni HA sidecar image for postgres-mcp (PostgreSQL 18.7 + etcd3 DCS)
+FROM postgres:18.7
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        patroni \
+        python3-psycopg2 \
+        python3-etcd3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /etc/patroni /var/lib/postgresql/patroni/data \
+    && chown -R postgres:postgres /etc/patroni /var/lib/postgresql/patroni \
+    && chmod 0700 /var/lib/postgresql/patroni/data
+
+COPY --chown=postgres:postgres config/patroni.yml /etc/patroni/patroni.yml
+
+USER postgres
+EXPOSE 5432 8008
+ENTRYPOINT ["patroni", "/etc/patroni/patroni.yml"]

@@ -10,10 +10,7 @@ RUN apt-get update \
         build-essential \
         git \
         postgresql-server-dev-${PG_MAJOR} \
-        # For PostGIS
-        libgeos-dev \
-        libproj-dev \
-        libgdal-dev \
+        # For PostGIS (prebuilt package pulls runtime libs)
         postgresql-${PG_MAJOR}-postgis-3 \
         # For pgvector
         postgresql-${PG_MAJOR}-pgvector \
@@ -21,13 +18,15 @@ RUN apt-get update \
         postgresql-${PG_MAJOR}-cron \
         # For pg_partman (partition management)
         postgresql-${PG_MAJOR}-partman \
+        # For pgBackRest backup & WAL archiving
+        pgbackrest \
     # Build hypopg from source (not in apt for PG18; pinned SHA for reproducibility)
     && mkdir -p /tmp/hypopg \
     && cd /tmp/hypopg \
     && git init -q \
     && git fetch --depth 1 https://github.com/HypoPG/hypopg.git b11f08b8556d551115c9fd65cf304c290fdc9e64 \
     && git checkout -q FETCH_HEAD \
-    && make \
+    && make -j"$(nproc)" \
     && make install \
     && rm -rf /tmp/hypopg \
     && cd / \
@@ -37,14 +36,17 @@ RUN apt-get update \
     && git init -q \
     && git fetch --depth 1 https://github.com/powa-team/pg_stat_kcache.git 1e39814453ab747a3817cfdf4f6f6bd5c0fb9507 \
     && git checkout -q FETCH_HEAD \
-    && make \
+    && make -j"$(nproc)" \
     && make install \
     && rm -rf /tmp/pg_stat_kcache \
     && cd / \
     # Cleanup build deps but keep runtime deps
     && apt-get remove -y build-essential git postgresql-server-dev-${PG_MAJOR} \
     && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest \
+    && chown -R postgres:postgres /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest \
+    && chmod 0750 /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest
 
 # Configure shared_preload_libraries for pg_cron, pg_stat_statements, and pg_stat_kcache
 RUN echo "shared_preload_libraries = 'pg_cron,pg_stat_statements,pg_stat_kcache'" >> /usr/share/postgresql/postgresql.conf.sample \

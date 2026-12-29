@@ -77,6 +77,10 @@ export function buildRedactedEcosystemDump(
             cfg.pgbackrest.dockerContainer !== undefined
               ? sanitizeLogText(cfg.pgbackrest.dockerContainer)
               : null,
+          dockerUser:
+            cfg.pgbackrest.dockerUser !== undefined
+              ? sanitizeLogText(cfg.pgbackrest.dockerUser)
+              : null,
           timeoutMs: cfg.pgbackrest.timeoutMs,
           allowRestore: cfg.pgbackrest.allowRestore,
         }
@@ -125,6 +129,7 @@ export function registerEcosystemCliOptions(
     .option("--pgbackrest-stanza <name>", "Default pgBackRest stanza name (env: PGBACKREST_STANZA)")
     .option("--pgbackrest-repo-path <dir>", "pgBackRest repository path (env: PGBACKREST_REPO_PATH)")
     .option("--pgbackrest-docker-container <name>", "Execute pgbackrest inside a Docker container (env: PGBACKREST_DOCKER_CONTAINER)")
+    .option("--pgbackrest-docker-user <user>", "User inside Docker container for pgbackrest exec (env: PGBACKREST_DOCKER_USER)")
     .option(
       "--pgbackrest-timeout <ms>",
       "pgBackRest subprocess timeout in ms (default: 60000, env: PGBACKREST_TIMEOUT_MS)",

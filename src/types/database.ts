@@ -310,6 +310,7 @@ export interface PgBackRestConfig {
   readonly stanza?: string;
   readonly repoPath?: string;
   readonly dockerContainer?: string;
+  readonly dockerUser?: string;
   readonly timeoutMs: number;
   readonly allowRestore: boolean;
 }

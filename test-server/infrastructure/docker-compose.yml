@@ -23,8 +23,12 @@ services:
       -c track_io_timing=on
       -c track_functions=all
       -c track_activity_query_size=4096
+      -c archive_mode=on
+      -c archive_command='pgbackrest --stanza=main archive-push %p'
     volumes:
       - postgres-data-v2:/var/lib/postgresql
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - ./config/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -130,7 +134,7 @@ services:
         ]
       com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -258,8 +262,131 @@ services:
         ]
       com.datadoghq.ad.logs: '[{"source":"pgbouncer","service":"pgbouncer"}]'
 
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.21
+    container_name: postgres-etcd
+    restart: unless-stopped
+    command: >
+      /usr/local/bin/etcd
+      --name=etcd0
+      --data-dir=/etcd-data
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://postgres-etcd:2379
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://postgres-etcd:2380
+      --initial-cluster=etcd0=http://postgres-etcd:2380
+      --initial-cluster-token=postgres-mcp-etcd
+      --initial-cluster-state=new
+    volumes:
+      - patroni-etcd-data:/etcd-data
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  patroni-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    image: postgres-patroni:18.7
+    container_name: postgres-patroni-1
+    restart: unless-stopped
+    depends_on:
+      etcd:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8008:8008"
+    environment:
+      PATRONI_NAME: patroni-1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-1:5432
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD:?Set PATRONI_SUPERUSER_PASSWORD in .env}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD:?Set PATRONI_REPLICATION_PASSWORD in .env}
+    volumes:
+      - patroni-1-data:/var/lib/postgresql/patroni
+      - ./config/patroni.yml:/etc/patroni/patroni.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8008/liveness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: patroni
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-1"}]'
+
+  patroni-2:
+    image: postgres-patroni:18.7
+    container_name: postgres-patroni-2
+    restart: unless-stopped
+    depends_on:
+      etcd:
+        condition: service_healthy
+      patroni-1:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8009:8008"
+    environment:
+      PATRONI_NAME: patroni-2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-2:5432
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD:?Set PATRONI_SUPERUSER_PASSWORD in .env}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD:?Set PATRONI_REPLICATION_PASSWORD in .env}
+    volumes:
+      - patroni-2-data:/var/lib/postgresql/patroni
+      - ./config/patroni.yml:/etc/patroni/patroni.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8008/liveness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: patroni
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-2"}]'
+
 volumes:
   postgres-data-v2:
+  pgbackrest-repo:
+  patroni-etcd-data:
+  patroni-1-data:
+  patroni-2-data:
 
 networks:
   default:

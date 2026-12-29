@@ -23,7 +23,7 @@
 | Host      | `localhost`       |
 | Port      | `5432`            |
 | Database  | `postgres`        |
-| Container | `postgres-server` (managed in `test-server/infrastructure` alongside `postgres-pgbouncer` on `:6432` and `postgres-mcp-exporter` on `:3004`) |
+| Container | `postgres-server` (managed in `test-server/infrastructure` alongside `postgres-pgbouncer` on `:6432`, `postgres-etcd`, `postgres-patroni-1` on `:8008`, `postgres-patroni-2` on `:8009`, and `postgres-mcp-exporter` on `:3004`; `pgBackRest` `stanza=main` runs inside `postgres-server`) |
 | Password  | `postgres`        |
 | User      | `postgres`        |
 
@@ -119,4 +119,4 @@
 ## Automated Live E2E Coverage
 
 - **Default `api` project (`pnpm run test:e2e`):** Covers **320 / 320** tools across all 29 groups (enforced mechanically by `src/__tests__/e2e-tool-coverage-gate.test.ts` in default Vitest with zero `test.skip()`). Opt-in ecosystem groups (`pgbouncer`, `patroni`, `pgbackrest`) run against deterministic loopback/container protocol stubs so default E2E requires zero extra containers.
-- **Live ecosystem project (`pnpm run test:e2e:ecosystem`):** Runs `scripts/run-ecosystem-e2e.ts` to ensure Docker Compose `postgres-pgbouncer` (`127.0.0.1:6432`) is running, execute `tests/e2e/ecosystem-live.spec.ts` (plus optional `PATRONI_TEST_URL` / `PGBACKREST_E2E_CONTAINER`), and stop `postgres-pgbouncer` on exit only if started by the runner (or when `--teardown` is passed).
+- **Live ecosystem project (`pnpm run test:e2e:ecosystem`):** Runs `scripts/run-ecosystem-e2e.ts` to ensure Docker Compose `postgres-pgbouncer` (`127.0.0.1:6432`), `postgres-etcd`, `postgres-patroni-1` (`127.0.0.1:8008`), and `postgres-patroni-2` (`127.0.0.1:8009`) are running and `postgres-server` has `pgBackRest` (`stanza=main`), executes `tests/e2e/ecosystem-live.spec.ts` across all 3 live ecosystem groups (`pgbouncer`, `patroni`, `pgbackrest`), and stops only containers started by the runner (or when `--teardown` is passed).

@@ -1,19 +1,32 @@
 /**
  * Automated live ecosystem E2E runner (`pnpm run test:e2e:ecosystem`).
  *
- * [BOUNDARY]: Uses `execFileSync` (default `shell: false`, `windowsHide: true`) to boot
- * Docker Compose profile `ecosystem` (`postgres-pgbouncer`), runs Playwright
- * `--project=ecosystem` (via `cmd.exe /d /s /c` for `pnpm` on Windows), and stops `pgbouncer` on exit ONLY if this runner
- * started it (or when `--teardown` is explicitly passed).
+ * [BOUNDARY]: Uses `execFileSync` (default `shell: false`, `windowsHide: true`, explicit timeouts) to ensure
+ * `postgres-pgbouncer`, `postgres-etcd`, `postgres-patroni-1`, and `postgres-patroni-2`
+ * are running in `test-server/infrastructure/docker-compose.yml` (default always-on stack),
+ * performs a read-only running-state probe on `postgres-server` (never started/stopped, even with
+ * `--teardown`) to conditionally wire `PGBACKREST_E2E_CONTAINER`, `PGBACKREST_E2E_DOCKER_USER`,
+ * and `PGBACKREST_E2E_STANZA`, runs Playwright `--project=ecosystem` (via `cmd.exe /d /s /c` for
+ * `pnpm` on Windows), and stops ONLY services started by this runner (or all listed services with
+ * `--teardown`).
  */
 
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
 const COMPOSE_FILE = "test-server/infrastructure/docker-compose.yml";
-const PGBOUNCER_CONTAINER = "postgres-pgbouncer";
+const ECOSYSTEM_SERVICES = [
+  { service: "pgbouncer", container: "postgres-pgbouncer" },
+  { service: "etcd", container: "postgres-etcd" },
+  { service: "patroni-1", container: "postgres-patroni-1" },
+  { service: "patroni-2", container: "postgres-patroni-2" },
+] as const;
 
-function runDocker(args: readonly string[], stdio: "pipe" | "inherit" = "pipe"): string {
+function runDocker(
+  args: readonly string[],
+  stdio: "pipe" | "inherit" = "pipe",
+  timeoutMs = 180_000,
+): string {
   const isWin = process.platform === "win32";
   const cmd = isWin ? "wsl" : "docker";
   const finalArgs = isWin ? ["--exec", "docker", ...args] : [...args];
@@ -21,32 +34,57 @@ function runDocker(args: readonly string[], stdio: "pipe" | "inherit" = "pipe"):
     stdio,
     windowsHide: true,
     encoding: "utf8",
+    timeout: timeoutMs,
   });
   return typeof out === "string" ? out.trim() : "";
 }
 
-function isPgBouncerRunning(): boolean {
+function getRunningContainers(containers: readonly string[]): Set<string> {
+  const running = new Set<string>();
   try {
-    const state = runDocker([
-      "inspect",
-      "-f",
-      "{{.State.Running}}",
-      PGBOUNCER_CONTAINER,
-    ]);
-    return state === "true";
-  } catch {
-    return false;
+    const out = runDocker(
+      ["inspect", "-f", "{{.Name}}|{{.State.Running}}", ...containers],
+      "pipe",
+      15_000,
+    );
+    for (const line of out.split(/\r?\n/)) {
+      const [rawName, state] = line.split("|");
+      if (rawName && state === "true") {
+        running.add(rawName.replace(/^\//, ""));
+      }
+    }
+  } catch (err: unknown) {
+    // One or more containers may not exist yet; parse any valid stdout lines.
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "stdout" in err &&
+      typeof err.stdout === "string"
+    ) {
+      for (const line of err.stdout.split(/\r?\n/)) {
+        const [rawName, state] = line.split("|");
+        if (rawName && state === "true") {
+          running.add(rawName.replace(/^\//, ""));
+        }
+      }
+    }
   }
+  return running;
 }
 
-function runPlaywrightEcosystem(): number {
+function runPlaywrightEcosystem(envOverrides: NodeJS.ProcessEnv): number {
   const isWin = process.platform === "win32";
   const cmd = isWin ? "cmd.exe" : "pnpm";
   const args = isWin
     ? ["/d", "/s", "/c", "pnpm exec playwright test --project=ecosystem"]
     : ["exec", "playwright", "test", "--project=ecosystem"];
   try {
-    execFileSync(cmd, args, { stdio: "inherit", windowsHide: true });
+    execFileSync(cmd, args, {
+      stdio: "inherit",
+      windowsHide: true,
+      timeout: 300_000,
+      env: { ...process.env, ...envOverrides },
+    });
     return 0;
   } catch (err: unknown) {
     if (
@@ -72,56 +110,81 @@ function main(): void {
     strict: true,
   });
 
-  const wasRunning = isPgBouncerRunning();
-  let startedByRunner = false;
+  const startedServices: string[] = [];
   let exitCode = 0;
 
   try {
-    if (!wasRunning) {
-      console.log("Starting postgres-pgbouncer via Docker Compose ecosystem profile...");
-      startedByRunner = true;
+    const allContainers = [
+      ...ECOSYSTEM_SERVICES.map((e) => e.container),
+      "postgres-server",
+    ];
+    const runningSet = getRunningContainers(allContainers);
+    const missingServices = ECOSYSTEM_SERVICES.filter(
+      (entry) => !runningSet.has(entry.container),
+    ).map((entry) => entry.service);
+
+    if (missingServices.length > 0) {
+      console.log(
+        `Starting ecosystem services: ${missingServices.join(", ")}...`,
+      );
       runDocker(
         [
           "compose",
           "-f",
           COMPOSE_FILE,
-          "--profile",
-          "ecosystem",
           "up",
           "-d",
           "--wait",
-          "pgbouncer",
+          "--wait-timeout",
+          "120",
+          ...missingServices,
         ],
         "inherit",
+        180_000,
       );
+      startedServices.push(...missingServices);
     } else {
-      console.log("postgres-pgbouncer is already running; reusing existing container.");
+      console.log(
+        "All ecosystem containers (pgbouncer, etcd, patroni-1, patroni-2) are already running.",
+      );
     }
 
-    exitCode = runPlaywrightEcosystem();
+    const pgRunning = runningSet.has("postgres-server");
+    const envOverrides: NodeJS.ProcessEnv = {
+      PATRONI_TEST_URLS:
+        process.env["PATRONI_TEST_URLS"] ??
+        process.env["PATRONI_TEST_URL"] ??
+        "http://127.0.0.1:8008,http://127.0.0.1:8009",
+      ...(pgRunning
+        ? {
+            PGBACKREST_E2E_CONTAINER:
+              process.env["PGBACKREST_E2E_CONTAINER"] ?? "postgres-server",
+            PGBACKREST_E2E_DOCKER_USER:
+              process.env["PGBACKREST_E2E_DOCKER_USER"] ?? "postgres",
+            PGBACKREST_E2E_STANZA:
+              process.env["PGBACKREST_E2E_STANZA"] ?? "main",
+          }
+        : {
+            PGBACKREST_E2E_CONTAINER: "",
+          }),
+    };
+
+    exitCode = runPlaywrightEcosystem(envOverrides);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Ecosystem E2E setup failed: ${msg}`);
     exitCode = 1;
   } finally {
-    if (startedByRunner || values.teardown) {
-      console.log("Stopping postgres-pgbouncer...");
+    const toStop = values.teardown
+      ? ECOSYSTEM_SERVICES.map((e) => e.service)
+      : startedServices;
+    if (toStop.length > 0) {
+      console.log(`Stopping ecosystem services: ${toStop.join(", ")}...`);
       try {
-        runDocker(
-          [
-            "compose",
-            "-f",
-            COMPOSE_FILE,
-            "--profile",
-            "ecosystem",
-            "stop",
-            "pgbouncer",
-          ],
-          "inherit",
-        );
+        runDocker(["compose", "-f", COMPOSE_FILE, "stop", ...toStop], "inherit");
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`Warning: failed to stop postgres-pgbouncer: ${msg}`);
+        console.warn(`Warning: failed to stop ecosystem services: ${msg}`);
         if (exitCode === 0) exitCode = 1;
       }
     }

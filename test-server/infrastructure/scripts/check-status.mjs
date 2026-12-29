@@ -1,9 +1,10 @@
 /**
  * postgres-mcp Infrastructure & Observability Status Checker
  *
- * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check),
+ * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check + pgbackrest check),
  * postgres-mcp-exporter (/metrics availability + image freshness),
- * postgres-pgbouncer, and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`).
+ * postgres-pgbouncer, postgres-etcd, postgres-patroni-{1,2} (2-node cluster check),
+ * and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`).
  */
 
 import { execFile } from "node:child_process";
@@ -49,7 +50,15 @@ let allOk = true;
 console.log("=== postgres-mcp Infrastructure & Observability Status ===\n");
 
 // 0. Batch inspect all relevant containers in one subprocess round-trip
-const inspectTargets = ["postgres-server", "postgres-mcp-exporter", "postgres-pgbouncer", "datadog-unified"];
+const inspectTargets = [
+  "postgres-server",
+  "postgres-mcp-exporter",
+  "postgres-pgbouncer",
+  "postgres-etcd",
+  "postgres-patroni-1",
+  "postgres-patroni-2",
+  "datadog-unified",
+];
 const inspectRaw = await runDocker(
   [
     "inspect",
@@ -69,7 +78,14 @@ if (inspectRaw) {
 }
 
 // 1. Containers
-for (const name of ["postgres-server", "postgres-mcp-exporter", "postgres-pgbouncer"]) {
+for (const name of [
+  "postgres-server",
+  "postgres-mcp-exporter",
+  "postgres-pgbouncer",
+  "postgres-etcd",
+  "postgres-patroni-1",
+  "postgres-patroni-2",
+]) {
   const info = containerInfo.get(name);
   if (!info) {
     console.log(`❌ ${name.padEnd(24)} : Not Found / Offline`);
@@ -85,10 +101,17 @@ for (const name of ["postgres-server", "postgres-mcp-exporter", "postgres-pgboun
 const pgRunning = containerInfo.get("postgres-server")?.state === "running";
 const exporterInfo = containerInfo.get("postgres-mcp-exporter");
 const exporterRunning = exporterInfo?.state === "running";
+const patroni1Running = containerInfo.get("postgres-patroni-1")?.state === "running";
+const patroni2Running = containerInfo.get("postgres-patroni-2")?.state === "running";
+const patroniProbeUrl = patroni1Running
+  ? "http://127.0.0.1:8008/cluster"
+  : patroni2Running
+    ? "http://127.0.0.1:8009/cluster"
+    : null;
 const ddRunning = containerInfo.get("datadog-unified")?.state === "running";
 const gitPaths = ["src/", "Dockerfile", "package.json", "pnpm-lock.yaml"];
 
-const [ready, extRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
+const [ready, extRaw, pgBackRestOut, patroniClusterRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
   pgRunning
     ? runDocker(["exec", "postgres-server", "pg_isready", "-U", "postgres", "-d", "postgres"])
     : Promise.resolve(null),
@@ -97,6 +120,14 @@ const [ready, extRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
         "exec", "postgres-server", "psql", "-U", "postgres", "-d", "postgres", "-tAc",
         "SELECT COUNT(*) FROM pg_extension WHERE extname IN ('pg_stat_statements','pg_stat_kcache','hypopg','pg_trgm','fuzzystrmatch','citext','ltree','pgcrypto','vector','postgis','pg_cron','pg_partman')",
       ])
+    : Promise.resolve(null),
+  pgRunning
+    ? runDocker(["exec", "-u", "postgres", "postgres-server", "pgbackrest", "--stanza=main", "check"])
+    : Promise.resolve(null),
+  patroniProbeUrl
+    ? fetch(patroniProbeUrl, { signal: AbortSignal.timeout(5000) })
+        .then((r) => (r.ok ? r.text() : null))
+        .catch(() => null)
     : Promise.resolve(null),
   exporterRunning
     ? runDocker([
@@ -122,6 +153,37 @@ if (ready && ready.includes("accepting connections")) {
 
 const extCountStr = extRaw && /^\d+$/.test(extRaw) ? extRaw : "0";
 console.log(`${Number(extCountStr) >= 11 ? "✅" : "⚠️"} PostgreSQL Extensions    : ${extCountStr}/12 loaded`);
+
+// 2b. pgBackRest stanza check
+if (pgBackRestOut !== null) {
+  console.log("✅ pgBackRest stanza 'main' : check passed");
+} else {
+  console.log("❌ pgBackRest stanza 'main' : check failed or uninitialized (run node scripts/init-pgbackrest.mjs)");
+  allOk = false;
+}
+
+// 2c. Patroni 2-node cluster check
+if (patroniClusterRaw) {
+  try {
+    const cluster = JSON.parse(patroniClusterRaw);
+    const members = Array.isArray(cluster?.members) ? cluster.members : [];
+    const leaders = members.filter((m) => m?.role === "leader" && m?.state === "running");
+    const streaming = members.filter(
+      (m) => m?.role === "replica" && (m?.state === "running" || m?.state === "streaming"),
+    );
+    const ok = members.length >= 2 && leaders.length === 1 && streaming.length >= 1;
+    console.log(
+      `${ok ? "✅" : "⚠️"} Patroni cluster          : ${members.length} members (${leaders.length} leader, ${streaming.length} replica)`,
+    );
+    if (!ok) allOk = false;
+  } catch {
+    console.log("❌ Patroni cluster          : invalid JSON from :8008/cluster");
+    allOk = false;
+  }
+} else {
+  console.log("❌ Patroni cluster          : :8008/cluster unreachable");
+  allOk = false;
+}
 
 // 3. Exporter /metrics & image freshness
 if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {

@@ -138,7 +138,9 @@ async function validateExplicitBinPath(binPath: string): Promise<void> {
   }
 }
 
-function buildSpawnSpec(
+import { DOCKER_USER_RE } from "../../../../cli/pgbackrest-options.js";
+
+export function buildSpawnSpec(
   cfg: PgBackRestConfig,
   args: readonly string[],
 ): { cmd: string; finalArgs: string[] } {
@@ -161,11 +163,25 @@ function buildSpawnSpec(
         "Invalid pgBackRest dockerContainer name: must be non-empty, not start with '-', and contain no whitespace.",
       );
     }
+    const userArgs: string[] = [];
+    if (cfg.dockerUser !== undefined) {
+      if (
+        cfg.dockerUser === "" ||
+        cfg.dockerUser.length > 64 ||
+        cfg.dockerUser.startsWith("-") ||
+        !DOCKER_USER_RE.test(cfg.dockerUser)
+      ) {
+        throw new ValidationError(
+          "Invalid pgBackRest dockerUser: must be a valid Docker user[:group] (<= 64 chars) and not start with '-'.",
+        );
+      }
+      userArgs.push("-u", cfg.dockerUser);
+    }
     const cmd = process.platform === "win32" ? "wsl" : "docker";
     const dockerArgs =
       process.platform === "win32"
-        ? ["--exec", "docker", "exec", cfg.dockerContainer, cfg.binPath]
-        : ["exec", cfg.dockerContainer, cfg.binPath];
+        ? ["--exec", "docker", "exec", ...userArgs, cfg.dockerContainer, cfg.binPath]
+        : ["exec", ...userArgs, cfg.dockerContainer, cfg.binPath];
     return { cmd, finalArgs: [...dockerArgs, ...fullPgBackRestArgs] };
   }
 
