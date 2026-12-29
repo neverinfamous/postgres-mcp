@@ -218,7 +218,7 @@ Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + gua
 | `pg_bouncer_servers`    | List backend PostgreSQL server connections (`SHOW SERVERS`).                            |
 | `pg_bouncer_databases`  | List configured PgBouncer databases and pool sizes (`SHOW DATABASES`).                  |
 | `pg_bouncer_lists`      | Show PgBouncer internal lists, memory, and version (`SHOW LISTS`/`MEM`/`VERSION`).      |
-| `pg_bouncer_config`     | Show active PgBouncer configuration with sensitive keys redacted (`SHOW CONFIG`).       |
+| `pg_bouncer_config`     | Show active PgBouncer configuration with sensitive keys redacted (`SHOW CONFIG`; pass `pattern` to filter keys and avoid ~15K-token unfiltered output). |
 | `pg_bouncer_reload`     | Reload PgBouncer configuration (`RELOAD`, admin scope).                                 |
 | `pg_bouncer_pause`      | Pause client queries for a database or all databases (`PAUSE`, admin scope).            |
 | `pg_bouncer_resume`     | Resume paused client queries (`RESUME`, admin scope).                                   |

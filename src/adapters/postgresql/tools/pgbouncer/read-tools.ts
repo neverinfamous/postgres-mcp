@@ -300,7 +300,7 @@ export function createPgBouncerConfigTool(adapter: PostgresAdapter): ToolDefinit
   return {
     name: "pg_bouncer_config",
     description:
-      "Inspect active PgBouncer configuration settings with sensitive auth/key values redacted (SHOW CONFIG).",
+      "Inspect active PgBouncer configuration settings with sensitive auth/key values redacted (SHOW CONFIG). Pass pattern to filter by key substring and reduce payload size (~15K tokens unfiltered).",
     group: "pgbouncer",
     inputSchema: PgBouncerConfigSchemaBase,
     outputSchema: PgBouncerRowsOutputSchema,

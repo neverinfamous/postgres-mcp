@@ -76,7 +76,10 @@ export const PgBouncerServersSchema = z.preprocess(
 );
 
 export const PgBouncerConfigSchemaBase = z.object({
-  pattern: z.string().optional().describe("Case-insensitive substring filter on config key"),
+  pattern: z
+    .string()
+    .optional()
+    .describe("Case-insensitive substring filter on config key (recommended to avoid ~15K-token unfiltered responses)"),
 });
 
 export const PgBouncerConfigSchema = z.preprocess(
