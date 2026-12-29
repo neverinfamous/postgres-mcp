@@ -167,6 +167,51 @@ export function collectDirectToolInvocations(
   return [...direct].sort();
 }
 
+function collectStaleCountsInLine(
+  fileName: string,
+  lineNumber: number,
+  line: string,
+  hits: StaleCountHit[],
+): void {
+  STALE_COUNT_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = STALE_COUNT_RE.exec(line)) !== null) {
+    hits.push({ file: fileName, line: lineNumber, match: match[0] });
+  }
+  const hdr = GROUP_COUNT_RE.exec(line);
+  const groupName = hdr?.[1] ?? hdr?.[2];
+  const countStr = hdr?.[3];
+  const hdrExpected =
+    groupName !== undefined ? TOOL_GROUP_COUNTS.get(groupName.toLowerCase()) : undefined;
+  if (hdrExpected !== undefined && groupName !== undefined && countStr !== undefined) {
+    const actual = Number.parseInt(countStr, 10);
+    if (actual !== hdrExpected) {
+      hits.push({
+        file: fileName,
+        line: lineNumber,
+        match: `${groupName} (${String(actual)} != ${String(hdrExpected)} tools)`,
+      });
+    }
+    return;
+  }
+  TABLE_GROUP_COUNT_RE.lastIndex = 0;
+  let tm: RegExpExecArray | null;
+  while ((tm = TABLE_GROUP_COUNT_RE.exec(line)) !== null) {
+    const gName = tm[1];
+    const tCountStr = tm[2];
+    if (gName === undefined || tCountStr === undefined) continue;
+    const expected = TOOL_GROUP_COUNTS.get(gName.toLowerCase());
+    const actual = Number.parseInt(tCountStr, 10);
+    if (expected !== undefined && actual !== expected) {
+      hits.push({
+        file: fileName,
+        line: lineNumber,
+        match: `${gName} (${String(actual)} != ${String(expected)} tools)`,
+      });
+    }
+  }
+}
+
 export function collectStaleCounts(
   files: readonly { name: string; text: string }[],
 ): StaleCountHit[] {
@@ -174,44 +219,7 @@ export function collectStaleCounts(
   for (const file of files) {
     const lines = file.text.split(LINE_SPLIT_RE);
     for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      STALE_COUNT_RE.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = STALE_COUNT_RE.exec(line)) !== null) {
-        hits.push({ file: file.name, line: idx + 1, match: match[0] });
-      }
-      const hdr = GROUP_COUNT_RE.exec(line);
-      const groupName = hdr?.[1] ?? hdr?.[2];
-      const countStr = hdr?.[3];
-      const hdrExpected =
-        groupName !== undefined ? TOOL_GROUP_COUNTS.get(groupName.toLowerCase()) : undefined;
-      if (hdrExpected !== undefined && groupName !== undefined && countStr !== undefined) {
-        const actual = Number.parseInt(countStr, 10);
-        if (actual !== hdrExpected) {
-          hits.push({
-            file: file.name,
-            line: idx + 1,
-            match: `${groupName} (${String(actual)} != ${String(hdrExpected)} tools)`,
-          });
-        }
-      } else {
-        TABLE_GROUP_COUNT_RE.lastIndex = 0;
-        let tm: RegExpExecArray | null;
-        while ((tm = TABLE_GROUP_COUNT_RE.exec(line)) !== null) {
-          const gName = tm[1];
-          const tCountStr = tm[2];
-          if (gName === undefined || tCountStr === undefined) continue;
-          const expected = TOOL_GROUP_COUNTS.get(gName.toLowerCase());
-          const actual = Number.parseInt(tCountStr, 10);
-          if (expected !== undefined && actual !== expected) {
-            hits.push({
-              file: file.name,
-              line: idx + 1,
-              match: `${gName} (${String(actual)} != ${String(expected)} tools)`,
-            });
-          }
-        }
-      }
+      collectStaleCountsInLine(file.name, idx + 1, lines[idx] ?? "", hits);
     }
   }
   return hits;

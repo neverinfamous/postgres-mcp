@@ -4,7 +4,9 @@
  * Input validation schemas for index operations (get + create).
  */
 
+import { createHash } from "node:crypto";
 import { z } from "zod";
+import { truncatePgIdentifier } from "../../../../utils/identifiers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import {
@@ -179,6 +181,34 @@ const CreateIndexSchemaStrict = CreateIndexSchemaBase.extend({
   method: INDEX_TYPE_ENUM.optional(),
 });
 
+const NON_IDENT_CHARS_RE = /[^a-zA-Z0-9_$]+/g;
+const EDGE_UNDERSCORES_RE = /^_+|_+$/g;
+
+function buildAutoIndexName(
+  table: string,
+  columns: readonly string[],
+): string {
+  let altered = false;
+  const sanitizedColumns = columns.map((col) => {
+    const cleaned = col
+      .replace(NON_IDENT_CHARS_RE, "_")
+      .replace(EDGE_UNDERSCORES_RE, "");
+    if (cleaned !== col) {
+      altered = true;
+    }
+    return cleaned !== "" ? cleaned : "expr";
+  });
+  const base = `idx_${table}_${sanitizedColumns.join("_")}`;
+  if (!altered) {
+    return truncatePgIdentifier(base);
+  }
+  const hashSuffix = createHash("sha256")
+    .update(JSON.stringify(columns), "utf8")
+    .digest("hex")
+    .slice(0, 8);
+  return truncatePgIdentifier(`${base}_${hashSuffix}`);
+}
+
 // Transformed schema with alias resolution and preprocessing
 export const CreateIndexSchema = z
   .preprocess(preprocessCreateIndexParams, CreateIndexSchemaStrict)
@@ -190,7 +220,7 @@ export const CreateIndexSchema = z
     let name = data.name ?? data.indexName ?? data.index ?? "";
 
     if (name === "" && table !== "" && columns.length > 0) {
-      name = `idx_${table}_${columns.join("_")}`;
+      name = buildAutoIndexName(table, columns);
     }
 
     return {

@@ -10,13 +10,11 @@ import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import { isWinReservedDeviceName } from "../utils/validate-path.js";
 import type { SnapshotContent } from "./types.js";
 
 export const SNAPSHOT_META_EXT = ".meta.json";
 const MAX_SNAPSHOT_META_BYTES = 64 * 1024;
-
-const WIN32_RESERVED_DEVICE_RE =
-  /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
 export function assertSafeSnapshotFilename(filename: string): void {
   if (
@@ -28,7 +26,8 @@ export function assertSafeSnapshotFilename(filename: string): void {
     filename.includes("/") ||
     filename.includes("\\") ||
     filename.includes("..") ||
-    WIN32_RESERVED_DEVICE_RE.test(filename.replace(/[. ]+$/, ""))
+    /[. ]$/.test(filename) ||
+    isWinReservedDeviceName(filename)
   ) {
     throw new Error(`Invalid snapshot filename: ${sanitizeLogText(filename)}`);
   }

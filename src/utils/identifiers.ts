@@ -11,6 +11,8 @@
  * - Case-insensitive unless quoted
  */
 
+import { createHash } from "node:crypto";
+
 /**
  * Regex pattern for valid PostgreSQL identifiers
  * Must start with letter or underscore, followed by letters, digits, underscores, or dollar signs
@@ -139,18 +141,22 @@ export function validateIdentifier(name: string): void {
     );
   }
 
-  if (
-    name.length > MAX_IDENTIFIER_LENGTH ||
-    (!IDENTIFIER_PATTERN.test(name) &&
-      Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH)
-  ) {
+  if (name.length > MAX_IDENTIFIER_LENGTH) {
     throw new InvalidIdentifierError(
       name,
       `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
     );
   }
 
-  if (!IDENTIFIER_PATTERN.test(name)) {
+  const isValidSyntax = IDENTIFIER_PATTERN.test(name);
+  if (!isValidSyntax && Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
+    throw new InvalidIdentifierError(
+      name,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
+    );
+  }
+
+  if (!isValidSyntax) {
     if (name.includes(".")) {
       throw new InvalidIdentifierError(
         name,
@@ -324,13 +330,26 @@ export function truncateUtf8Bytes(input: string, maxBytes: number): string {
   if (Buffer.byteLength(input, "utf8") <= maxBytes) return input;
   let result = "";
   let bytes = 0;
-  for (const ch of Array.from(input)) {
+  for (const ch of input) {
     const chBytes = Buffer.byteLength(ch, "utf8");
     if (bytes + chBytes > maxBytes) break;
     result += ch;
     bytes += chBytes;
   }
   return result;
+}
+
+// [INVARIANT]: Appends an 8-hex SHA-256 suffix when truncating past PostgreSQL's 63-byte NAMEDATALEN - 1 limit to avoid collisions.
+export function truncatePgIdentifier(raw: string): string {
+  if (Buffer.byteLength(raw, "utf8") <= MAX_IDENTIFIER_LENGTH) {
+    return raw;
+  }
+  const hashSuffix = `_${createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 8)}`;
+  const prefix = truncateUtf8Bytes(
+    raw,
+    MAX_IDENTIFIER_LENGTH - Buffer.byteLength(hashSuffix, "utf8"),
+  );
+  return `${prefix}${hashSuffix}`;
 }
 
 /**

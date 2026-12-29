@@ -14,11 +14,13 @@ import { classifySqlForRead } from "../utils/pg-sql-classifier.js";
 const readonlyStorage = new AsyncLocalStorage<boolean>();
 const EMPTY_SQL_RE = /^[\s;]*$/;
 
+// [INVARIANT]: Monotonic barrier — nested callers cannot downgrade an active readonly context to false.
 export function runInReadonlyContext<T>(
   readonly: boolean,
   fn: () => T,
 ): T {
-  return readonlyStorage.run(readonly, fn);
+  const effectiveReadonly = readonly || readonlyStorage.getStore() === true;
+  return readonlyStorage.run(effectiveReadonly, fn);
 }
 
 export function isReadonlyContextActive(): boolean {

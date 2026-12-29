@@ -3,7 +3,7 @@
  *
  * Rejects Win32 device namespaces (`\\.\`, `\\?\`), UNC paths (`\\server\share`),
  * NTFS Alternate Data Streams (`file:stream`), reserved Win32 device names
- * (`CON`, `PRN`, `AUX`, `NUL`, `COM1..9`, `LPT1..9`), trailing dots/spaces,
+ * (`CON`, `PRN`, `AUX`, `NUL`, `COM0..9`, `LPT0..9`), trailing dots/spaces,
  * and percent-encoded separator/colon/null-byte smuggling.
  */
 
@@ -16,7 +16,11 @@ export function resolveRealpath(target: string): string {
 }
 
 const WIN32_RESERVED_DEVICE_RE =
-  /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+  /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
+
+export function isWinReservedDeviceName(segment: string): boolean {
+  return WIN32_RESERVED_DEVICE_RE.test(segment.replace(/[. ]+$/, ""));
+}
 
 function getUnsafeWin32SegmentReason(pathStr: string): string | undefined {
   const afterDrive = /^[A-Za-z]:/.test(pathStr) ? pathStr.slice(2) : pathStr;
@@ -29,11 +33,7 @@ function getUnsafeWin32SegmentReason(pathStr: string): string | undefined {
   ) {
     return "Security: Path segments with trailing dots or spaces are not allowed.";
   }
-  if (
-    segments.some((seg) =>
-      WIN32_RESERVED_DEVICE_RE.test(seg.replace(/[. ]+$/, "")),
-    )
-  ) {
+  if (segments.some((seg) => isWinReservedDeviceName(seg))) {
     return "Security: Win32 reserved device names are not allowed.";
   }
   return undefined;
