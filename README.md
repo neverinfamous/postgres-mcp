@@ -504,6 +504,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `PGBACKREST_STANZA`          | —            | Default pgBackRest stanza name                                                     | `--pgbackrest-stanza`            |
 | `PGBACKREST_REPO_PATH`       | —            | Repository path override (`--repo1-path`)                                          | `--pgbackrest-repo-path`         |
 | `PGBACKREST_DOCKER_CONTAINER`| —            | Optional container name for Docker/WSL2 `pgbackrest` exec bridge                   | `--pgbackrest-docker-container`  |
+| `PGBACKREST_DOCKER_USER`     | —            | Optional Docker exec user (`-u`, e.g., `postgres`); requires `--pgbackrest-docker-container` | `--pgbackrest-docker-user`       |
 | `PGBACKREST_TIMEOUT_MS`      | `60000`      | pgBackRest CLI timeout (ms, `1000–600000`)                                         | `--pgbackrest-timeout`           |
 | `ALLOW_PGBACKREST_RESTORE`   | `false`      | Permit live `pg_backrest_restore` (requires `confirm: true` + `ALLOWED_IO_ROOTS`)  | `--allow-pgbackrest-restore`     |
 
