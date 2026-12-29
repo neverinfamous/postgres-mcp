@@ -343,7 +343,7 @@ services:
         max-file: "3"
 
   dozzle:
-    image: amir20/dozzle:v11.6.5
+    image: amir20/dozzle:v11.6.7
     container_name: pg-obs-dozzle
     restart: unless-stopped
     depends_on:
@@ -380,7 +380,7 @@ services:
       retries: 3
 
   adminer:
-    image: adminer:6.3.2
+    image: adminer:6.3.4
     container_name: pg-obs-adminer
     restart: unless-stopped
     ports:
