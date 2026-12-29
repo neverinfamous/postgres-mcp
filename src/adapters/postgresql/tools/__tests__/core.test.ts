@@ -180,6 +180,19 @@ describe("parsePostgresError", () => {
   });
 
   // ── 42P07 with objectType context ───────────────────────────────────
+  it("should throw table not found for pg_create_sequence 42P01 ownedBy relation errors", () => {
+    const err = makePgError('relation "missing_tbl" does not exist', "42P01");
+    expect(() =>
+      parsePostgresError(err, {
+        tool: "pg_create_sequence",
+        objectType: "sequence",
+        schema: "public",
+      }),
+    ).toThrow(
+      'Table "missing_tbl" does not exist in schema "public". Use pg_list_tables to see available tables.',
+    );
+  });
+
   it("should throw sequence already exists for pg_create_sequence with objectType", () => {
     const err = makePgError('relation "test_seq" already exists', "42P07");
     expect(() =>
