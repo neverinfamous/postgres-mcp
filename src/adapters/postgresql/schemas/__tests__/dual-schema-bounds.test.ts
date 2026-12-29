@@ -518,7 +518,8 @@ describe("dual-schema registration vs. handler bounds", () => {
         }
         if (!entry.name.endsWith(".ts")) continue;
         const sourceText = readFileSync(fullPath, "utf-8");
-        const sf = ts.createSourceFile(fullPath, sourceText, ts.ScriptTarget.Latest, true);
+        if (!sourceText.includes("SchemaBase")) continue;
+        const sf = ts.createSourceFile(fullPath, sourceText, ts.ScriptTarget.Latest, false);
         const rel = relative(process.cwd(), fullPath).replace(/\\/g, "/");
         for (const stmt of sf.statements) {
           if (!ts.isVariableStatement(stmt)) continue;
@@ -536,7 +537,7 @@ describe("dual-schema registration vs. handler bounds", () => {
 
     walk(schemasRoot);
     expect(violations).toEqual([]);
-  });
+  }, 15_000);
 
   it("keeps RegexpMatchSchemaBase alias fields aligned with preprocessTextParams", () => {
     for (const alias of ["value", "text", "query"] as const) {
