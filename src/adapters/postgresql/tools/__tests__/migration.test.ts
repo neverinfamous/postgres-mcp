@@ -6,8 +6,13 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getMigrationTools } from "../migration/index.js";
+import { ensureTrackingTable } from "../migration/helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import { createMockPostgresAdapter } from "../../../../__tests__/mocks/index.js";
+import { ValidationError } from "../../../../types/index.js";
+import {
+  createMockPostgresAdapter,
+  createMockRequestContext,
+} from "../../../../__tests__/mocks/index.js";
 
 describe("getMigrationTools", () => {
   let adapter: PostgresAdapter;
@@ -43,5 +48,77 @@ describe("getMigrationTools", () => {
     for (const tool of tools) {
       expect(tool.outputSchema).toBeDefined();
     }
+  });
+});
+
+describe("migration tracking table relkind guard", () => {
+  it.each(["v", "S"])(
+    "pg_migration_init fails closed for incompatible relkind '%s'",
+    async (relkind) => {
+      const mockAdapter = createMockPostgresAdapter();
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ relkind }] });
+      const tool = getMigrationTools(
+        mockAdapter as unknown as PostgresAdapter,
+      ).find((t) => t.name === "pg_migration_init")!;
+
+      const res = (await tool.handler({}, createMockRequestContext())) as {
+        success: boolean;
+        code?: string;
+        error?: string;
+      };
+
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("OBJECT_ALREADY_EXISTS");
+      expect(res.error).toContain(`relkind='${relkind}'`);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["r", "p"])(
+    "pg_migration_init returns tableCreated=false for table relkind '%s'",
+    async (relkind) => {
+      const mockAdapter = createMockPostgresAdapter();
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ relkind }] })
+        .mockResolvedValueOnce({ rows: [{ count: 2 }] });
+      const tool = getMigrationTools(
+        mockAdapter as unknown as PostgresAdapter,
+      ).find((t) => t.name === "pg_migration_init")!;
+
+      const res = (await tool.handler({}, createMockRequestContext())) as {
+        success: boolean;
+        tableCreated?: boolean;
+        existingRecords?: number;
+      };
+
+      expect(res.success).toBe(true);
+      expect(res.tableCreated).toBe(false);
+      expect(res.existingRecords).toBe(2);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("ensureTrackingTable and pg_migration_record fail closed for materialized view relkind 'm'", async () => {
+    const helperAdapter = createMockPostgresAdapter();
+    helperAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ relkind: "m" }] });
+    await expect(
+      ensureTrackingTable(helperAdapter as unknown as PostgresAdapter),
+    ).rejects.toThrow(ValidationError);
+
+    const recordAdapter = createMockPostgresAdapter();
+    recordAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ relkind: "m" }] });
+    const tool = getMigrationTools(
+      recordAdapter as unknown as PostgresAdapter,
+    ).find((t) => t.name === "pg_migration_record")!;
+
+    const res = (await tool.handler(
+      { version: "1.0.0", migrationSql: "SELECT 1;" },
+      createMockRequestContext(),
+    )) as { success: boolean; code?: string; error?: string };
+
+    expect(res.success).toBe(false);
+    expect(res.code).toBe("OBJECT_ALREADY_EXISTS");
+    expect(res.error).toContain("relkind='m'");
+    expect(recordAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
 });

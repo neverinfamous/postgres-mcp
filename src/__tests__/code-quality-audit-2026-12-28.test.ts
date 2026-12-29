@@ -157,7 +157,7 @@ describe("code-quality audit 2026-12-28 regressions", () => {
   it("reports unconfirmed rollback outcome when pg_migration_apply rollback throws", async () => {
     const executeQuery = vi
       .fn()
-      .mockResolvedValueOnce({ rows: [{ exists: true }] }) // ensureTrackingTable
+      .mockResolvedValueOnce({ rows: [{ relkind: "r" }] }) // ensureTrackingTable
       .mockResolvedValueOnce({ rows: [] }) // checkDuplicateHash
       .mockResolvedValueOnce({ rows: [] }); // recordMigrationFailure
     const executeOnConnection = vi
@@ -312,7 +312,7 @@ describe("code-quality audit 2026-12-28 regressions", () => {
     const applyAdapter = {
       executeQuery: vi
         .fn()
-        .mockResolvedValueOnce({ rows: [{ exists: true }] })
+        .mockResolvedValueOnce({ rows: [{ relkind: "r" }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] }),
       executeOnConnection: vi.fn().mockResolvedValue({ rows: [{ id: 1 }] }),

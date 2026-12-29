@@ -1342,7 +1342,7 @@ describe("pg_migration_init", () => {
   it("should create tracking table on first call", async () => {
     // Table does not exist
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: false }],
+      rows: [],
     });
     // CREATE TABLE IF NOT EXISTS
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1366,7 +1366,7 @@ describe("pg_migration_init", () => {
   it("should be idempotent when table already exists", async () => {
     // Table already exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // COUNT query
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1388,7 +1388,7 @@ describe("pg_migration_init", () => {
   it("should create tracking table in custom schema", async () => {
     // Table does not exist in custom schema
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: false }],
+      rows: [],
     });
     // CREATE TABLE IF NOT EXISTS in custom schema
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1436,7 +1436,7 @@ describe("pg_migration_record", () => {
   it("should record a migration successfully with status 'recorded'", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1482,7 +1482,7 @@ describe("pg_migration_record", () => {
   it("should detect duplicate migration by hash", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: found duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1550,7 +1550,7 @@ describe("pg_migration_apply", () => {
   it("should execute migration SQL and record atomically", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1606,7 +1606,7 @@ describe("pg_migration_apply", () => {
   it("should rollback and record failed entry on SQL error", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1642,7 +1642,7 @@ describe("pg_migration_apply", () => {
   it("should detect duplicate migration by hash", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: found duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1695,7 +1695,7 @@ describe("pg_migration_apply", () => {
   it("should still return migration error when failed-record INSERT also throws", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2214,7 +2214,7 @@ describe("pg_migration_init — uncovered branches", () => {
   });
 
   it("should handle outer error gracefully", async () => {
-    // pg_tables check throws
+    // ensureTrackingTable pg_class check throws
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("connection refused"),
     );
@@ -2245,7 +2245,7 @@ describe("pg_migration_record — uncovered branches", () => {
   it("should return error when INSERT RETURNING returns empty rows", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2281,7 +2281,7 @@ describe("pg_migration_apply — uncovered branches", () => {
   it("should return error when INSERT RETURNING is empty after COMMIT", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2306,7 +2306,7 @@ describe("pg_migration_apply — uncovered branches", () => {
   it("should record failed entry and rollback on SQL error", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });

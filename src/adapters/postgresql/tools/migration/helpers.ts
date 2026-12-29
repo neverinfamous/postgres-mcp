@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { ValidationError } from "../../../../types/index.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import {
   createResponseFenceNonce,
@@ -17,6 +18,7 @@ import {
   asNullableIsoString,
   asNullableString,
   asNumber,
+  asOptionalString,
   asString,
 } from "../../../../utils/type-guards.js";
 
@@ -49,27 +51,35 @@ CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 /**
  * Ensure the _mcp_schema_versions table exists in the target schema (defaults to "public").
  * Returns true if the table was newly created, false if it already existed.
+ * Throws ValidationError if _mcp_schema_versions already exists in targetSchema with a non-table pg_class.relkind (not 'r' or 'p').
  */
 export async function ensureTrackingTable(
   adapter: PostgresAdapter,
   targetSchema = "public",
 ): Promise<boolean> {
+  // [INVARIANT]: Check pg_class.relkind so a conflicting view/matview/sequence/index fails closed instead of silently no-oping CREATE TABLE IF NOT EXISTS.
   const check = await adapter.executeQuery(
-    `SELECT EXISTS (
-      SELECT 1 FROM pg_tables
-      WHERE schemaname = $1 AND tablename = $2
-    ) AS "table_exists"`,
+    `SELECT c.relkind
+     FROM pg_catalog.pg_class c
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1 AND c.relname = $2`,
     [targetSchema, TRACKING_TABLE],
   );
-  const firstRow = (check.rows ?? [])[0];
-  const existed = firstRow?.["table_exists"] === true;
-
-  if (!existed) {
-    const sanitizedSchema = sanitizeIdentifier(targetSchema);
-    const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
-    await adapter.executeQuery(buildCreateTrackingTableSql(qualifiedTable));
+  const existingRow = (check.rows ?? [])[0];
+  if (existingRow !== undefined) {
+    const relkind = asOptionalString(existingRow["relkind"]);
+    if (relkind !== "r" && relkind !== "p") {
+      throw new ValidationError(
+        `Cannot initialize migration tracking table '${sanitizeLogText(targetSchema)}.${TRACKING_TABLE}': relation already exists with incompatible type (relkind='${sanitizeLogText(relkind ?? "unknown")}').`,
+      );
+    }
+    return false;
   }
-  return !existed;
+
+  const sanitizedSchema = sanitizeIdentifier(targetSchema);
+  const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
+  await adapter.executeQuery(buildCreateTrackingTableSql(qualifiedTable));
+  return true;
 }
 
 export function hashMigrationSql(sql: string): string {

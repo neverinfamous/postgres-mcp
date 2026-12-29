@@ -39,7 +39,6 @@ import {
 } from "../../schemas/index.js";
 import {
   TRACKING_TABLE,
-  buildCreateTrackingTableSql,
   ensureTrackingTable,
   checkDuplicateHash,
   formatRecord,
@@ -70,21 +69,7 @@ export function createMigrationInitTool(
 
         const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
-        const check = await adapter.executeQuery(
-          `SELECT EXISTS (
-          SELECT 1 FROM pg_tables
-          WHERE schemaname = $1 AND tablename = $2
-        ) AS "table_exists"`,
-          [targetSchema, TRACKING_TABLE],
-        );
-        const firstRow = (check.rows ?? [])[0];
-        const existed = firstRow?.["table_exists"] === true;
-
-        if (!existed) {
-          await adapter.executeQuery(
-            buildCreateTrackingTableSql(qualifiedTable),
-          );
-        }
+        const tableCreated = await ensureTrackingTable(adapter, targetSchema);
 
         const countResult = await adapter.executeQuery(
           `SELECT COUNT(*)::int AS count FROM ${qualifiedTable}`,
@@ -94,7 +79,7 @@ export function createMigrationInitTool(
 
         return {
           success: true,
-          tableCreated: !existed,
+          tableCreated,
           tableName: qualifiedTable,
           existingRecords,
         };

@@ -265,7 +265,7 @@ describe("Newly instrumented long-running & iterative tools", () => {
   it("pg_migration_apply and pg_migration_rollback emit 1/3..3/3", async () => {
     const adapter = createMockAdapter();
     adapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ table_exists: true }] }) // ensureTrackingTable
+      .mockResolvedValueOnce({ rows: [{ relkind: "r" }] }) // ensureTrackingTable
       .mockResolvedValueOnce({ rows: [] }); // checkDuplicateHash
     adapter.executeOnConnection
       .mockResolvedValueOnce({ rows: [] }) // migrationSql
