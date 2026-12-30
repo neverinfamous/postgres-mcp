@@ -962,6 +962,29 @@ describe("scripts/verify-ssot.ts", () => {
         "4:450 tools",
       ]);
     });
+
+    it("flags stale bare N groups mentions while allowing qualified 28 non-codemode group references", () => {
+      const hits = collectStaleCounts([
+        {
+          name: "sample.md",
+          text: [
+            "All 29 groups are covered.",
+            "pg.help() returns group mappings for all 28 groups",
+            "codemode execution sandbox for all 28 groups above",
+            "Stale docs claim 27 groups, 30 groups, or unqualified 28 groups.",
+            "28 tool groups including codemode",
+            "As noted above, 28 groups exist.",
+          ].join("\n"),
+        },
+      ]);
+      expect(hits.map((h) => `${String(h.line)}:${h.match}`)).toEqual([
+        "4:27 groups",
+        "4:30 groups",
+        "4:28 groups",
+        "5:28 tool groups",
+        "6:28 groups",
+      ]);
+    });
   });
 
   describe("Tool-Reference.md canonical section ownership", () => {

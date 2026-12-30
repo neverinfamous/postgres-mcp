@@ -337,7 +337,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
 const isEnoent = (err: unknown): boolean =>
   typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
 
-const isMissingPathErr = (err: unknown): boolean =>
+export const isMissingPathErr = (err: unknown): boolean =>
   typeof err === "object" &&
   err !== null &&
   "code" in err &&

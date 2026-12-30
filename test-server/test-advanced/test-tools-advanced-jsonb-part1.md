@@ -255,7 +255,7 @@ Test handling of extreme size, depth, and edge-case literal values.
 2. `pg_jsonb_extract` → target `level1.level2...level15`. Verify retrieval.
 3. `pg_jsonb_extract` → target a non-existent path `{path: "level1.wrong"}`. Expect clean validation handling or empty result.
 
-**1.2 Massive Arrays** 4. Insert a JSON array containing 1,000 identical sub-objects. 5. `pg_jsonb_path_query` → use standard JSON Path parsing to filter and return exactly 50 objects. 6. `pg_jsonb_delete` → trigger an out-of-bounds error on `index: 999999`. Expect native PostgreSQL behavior (silent success/no-op).
+**1.2 Massive Arrays** 4. Insert a JSON array containing 1,000 identical sub-objects. 5. `pg_jsonb_path_query` → use standard JSON Path parsing to filter and return exactly 50 objects. 6. `pg_jsonb_delete` → trigger an out-of-bounds error on `path: 999999`. Expect native PostgreSQL behavior (silent success/no-op).
 
 **1.3 Degenerate Literals** 7. `pg_jsonb_typeof` → test against raw literal parameters `{json: "{}"}` (empty object), `{json: "[]"}` (empty array), and `{json: "null"}`. 8. `pg_jsonb_keys` → attempt to retrieve keys from a scalar primitive `{table: "test_jsonb_docs", column: "tags"}` (array column) or a literal `{json: "42"}`. Expect structured error preventing `jsonb_object_keys` exception. 9. `pg_jsonb_path_query` → query against an empty array `[]`.
 

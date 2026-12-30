@@ -15,7 +15,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { META_GROUPS, TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
-import { readRegularFileNoFollow } from "./verify-ssot-io.ts";
+import { isMissingPathErr, readRegularFileNoFollow } from "./verify-ssot-io.ts";
 import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot.ts";
 
 export interface ExpectedSsotCounts {
@@ -40,7 +40,10 @@ const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
 const COUNT_MENTION_RE =
-  /\b(\d+)\s+(?:(tools|specialized)|(tool\s+groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
+  /\b(\d+)\s+(?:(tools|specialized)|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
+// [INVARIANT]: Allows `exp.groups - 1` (28) only in explicit non-codemode/`pg.help()` contexts.
+const NON_CODEMODE_GROUPS_CONTEXT_RE =
+  /\b(?:underlying|non-codemode|groups\s+above|excluding\s+codemode|outside\s+codemode)\b|pg\.help\(\)/i;
 const GROUP_COUNT_RE =
   /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
@@ -207,11 +210,17 @@ export function collectDirectToolInvocations(
 function isStaleCountMatch(
   match: RegExpExecArray,
   exp: Required<ExpectedSsotCounts>,
+  line: string,
 ): boolean {
   const n = Number.parseInt(match[1] ?? "", 10);
   if (!Number.isSafeInteger(n)) return false;
   if (match[2] !== undefined) return n >= 100 && n <= 499 && n !== exp.totalTools && n !== exp.totalTools - 1;
-  if (match[3] !== undefined) return n >= 20 && n <= 40 && n !== exp.groups;
+  if (match[3] !== undefined) {
+    if (n === exp.groups - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line)) {
+      return false;
+    }
+    return n >= 20 && n <= 40 && n !== exp.groups;
+  }
   if (match[4] !== undefined) return n >= 10 && n <= 25 && n !== exp.metaGroups;
   if (match[5] !== undefined) return n >= 20 && n <= 35 && n !== exp.prompts;
   if (match[6] !== undefined) return n >= 20 && n <= 40 && n !== exp.resources;
@@ -230,7 +239,7 @@ function collectStaleCountsInLine(
   COUNT_MENTION_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = COUNT_MENTION_RE.exec(line)) !== null) {
-    if (isStaleCountMatch(match, exp)) {
+    if (isStaleCountMatch(match, exp, line)) {
       hits.push({ file: fileName, line: lineNumber, match: match[0] });
     }
   }
@@ -319,15 +328,16 @@ export function collectStaleCounts(
 export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
   const issues: string[] = [];
   const apiDir = path.join(rootDir, "src/codemode/api");
+  let apiDirStat: fs.BigIntStats;
   try {
-    const dirStat = fs.lstatSync(apiDir);
-    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
-      issues.push("wrapper source directory is a symlink or non-directory: src/codemode/api");
-      return issues;
+    for (const rel of ["src", "src/codemode"]) {
+      const anc = fs.lstatSync(path.join(rootDir, rel));
+      if (anc.isSymbolicLink() || !anc.isDirectory()) return [`wrapper source directory is a symlink or non-directory: ${rel}`];
     }
+    apiDirStat = fs.lstatSync(apiDir, { bigint: true });
+    if (apiDirStat.isSymbolicLink() || !apiDirStat.isDirectory()) return ["wrapper source directory is a symlink or non-directory: src/codemode/api"];
   } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return issues;
+    if (isMissingPathErr(err)) return issues;
     throw err;
   }
   const readReq = (rel: string): string | null => {
@@ -358,6 +368,10 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
         issues.push(`hand-wired method missing in api/${group === "performance" ? "performance-wrappers" : "group-api"}.ts: ${group}.${method}`);
       }
     }
+  }
+  const postApiStat = fs.lstatSync(apiDir, { bigint: true });
+  if (postApiStat.isSymbolicLink() || !postApiStat.isDirectory() || (postApiStat.ino !== 0n && (apiDirStat.dev !== postApiStat.dev || apiDirStat.ino !== postApiStat.ino))) {
+    issues.push("wrapper source directory changed during read: src/codemode/api");
   }
   return issues;
 }

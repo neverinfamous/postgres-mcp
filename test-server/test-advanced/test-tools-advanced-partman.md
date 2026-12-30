@@ -240,7 +240,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 Test tools against extreme characters, non-applicable parameters, and zero-state topologies.
 
 1. `pg_partman_create_parent` → Supply an intentionally invalid `interval` constraint natively: `interval: "14 lightyears"`. Expect a strictly formatted `VALIDATION_ERROR` or handled DB rejection rather than an unhandled internal type cast failure.
-2. `pg_partman_set_retention` → Set `{keepTable: false, keepIndex: false}` and attempt to apply it to a purely numeric range ID table not bound by standard timestamp logic (if schema parsing enforces types).
+2. `pg_partman_set_retention` → Set `{keepTable: false}` and attempt to apply it to a purely numeric range ID table not bound by standard timestamp logic (if schema parsing enforces types).
 3. `pg_partman_partition_data` → Supply a massive iteration constraint `batchSize: 999999` to invoke logic boundary logic natively.
 
 ### Category 2: State Pollution & Idempotency
