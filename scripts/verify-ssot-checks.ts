@@ -41,7 +41,7 @@ const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
 const COUNT_MENTION_RE =
   /\b(\d+)\s+(?:(tools|specialized)|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
-// [INVARIANT]: Allows `exp.groups - 1` (28) only in explicit non-codemode/`pg.help()` contexts.
+// [INVARIANT]: Allows `exp.groups - 1` (28) and `exp.totalTools - 1` (319) only in explicit non-codemode/`pg.help()` contexts.
 const NON_CODEMODE_GROUPS_CONTEXT_RE =
   /\b(?:underlying|non-codemode|groups\s+above|excluding\s+codemode|outside\s+codemode)\b|pg\.help\(\)/i;
 const GROUP_COUNT_RE =
@@ -214,7 +214,9 @@ function isStaleCountMatch(
 ): boolean {
   const n = Number.parseInt(match[1] ?? "", 10);
   if (!Number.isSafeInteger(n)) return false;
-  if (match[2] !== undefined) return n >= 100 && n <= 499 && n !== exp.totalTools && n !== exp.totalTools - 1;
+  if (match[2] !== undefined) {
+    return n >= 100 && n <= 499 && n !== exp.totalTools && !(n === exp.totalTools - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line));
+  }
   if (match[3] !== undefined) {
     if (n === exp.groups - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line)) {
       return false;

@@ -6,8 +6,11 @@
  * every mapped parameter name exists in that tool's `inputSchema.shape`.
  */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { parse as parseAcorn } from "acorn";
 import { describe, expect, it } from "vitest";
+import { sliceChecklistBody } from "../../../scripts/verify-ssot-checks.ts";
 import { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import { JsonbAggSchema } from "../../adapters/postgresql/schemas/jsonb/basic-extra.js";
 import { TOP_LEVEL_ALIASES } from "../api/aliases.js";
@@ -303,6 +306,112 @@ describe("Code Mode parameter-map schema invariants", () => {
         });
       }
     }
+    expect(mismatches).toEqual([]);
+  });
+
+  it("validates non-error-probe checklist object-literal keys against live tool schemas", () => {
+    const adapter = new PostgresAdapter();
+    const byToolName = new Map<string, ToolParamInfo>();
+    for (const tool of adapter.getToolDefinitions()) {
+      byToolName.set(tool.name, {
+        toolName: tool.name,
+        group: tool.group,
+        keys: getSchemaKeys(tool.inputSchema),
+      });
+    }
+
+    const unknownKeyProbeRe =
+      /^(?:unexpected|unknown|invalidParam|extraKey|bogusKey)/i;
+    const objectPlaceholderRe = /(?:^|[,{])\s*\.\.\.\s*(?=[,}])/;
+    const callTokenRe =
+      /`((?:pg_[a-z0-9_]+|pg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+)\(\{[^`]*\}\))`/g;
+    const suiteDirs = [
+      "test-server/test-tool-groups",
+      "test-server/test-tool-groups-codemode",
+      "test-server/test-advanced",
+    ];
+    const mismatches: string[] = [];
+
+    for (const suiteDir of suiteDirs) {
+      const absDir = path.resolve(process.cwd(), suiteDir);
+      const files = fs
+        .readdirSync(absDir)
+        .filter((f) => f.startsWith("test-") && f.endsWith(".md"))
+        .sort();
+      for (const file of files) {
+        const text = fs.readFileSync(path.join(absDir, file), "utf8");
+        const body = sliceChecklistBody(text);
+        const lines = body.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i] ?? "";
+          if (
+            line.includes("🔴") &&
+            (line.includes("unrecognized") || line.includes(".strict()"))
+          ) {
+            continue;
+          }
+          callTokenRe.lastIndex = 0;
+          let match: RegExpExecArray | null;
+          while ((match = callTokenRe.exec(line)) !== null) {
+            const snippet = match[1];
+            if (snippet === undefined || objectPlaceholderRe.test(snippet)) {
+              continue;
+            }
+            let ast: unknown;
+            try {
+              ast = parseAcorn(`async () => { ${snippet} }`, {
+                ecmaVersion: 2022,
+                sourceType: "module",
+              });
+            } catch {
+              continue;
+            }
+            walkAst(ast, (node) => {
+              if (node.type !== "CallExpression") return;
+              const args = Array.isArray(node.arguments) ? node.arguments : [];
+              const firstArg = args[0];
+              if (!isAstNode(firstArg) || firstArg.type !== "ObjectExpression") {
+                return;
+              }
+              let target: ToolParamInfo | undefined;
+              let label: string | undefined;
+              const cmCall = extractPgGroupMethodCall(node.callee);
+              if (cmCall !== undefined) {
+                label = `${cmCall.group}.${cmCall.method}`;
+                target = lookup.byGroupMethod.get(label);
+              } else if (
+                isAstNode(node.callee) &&
+                node.callee.type === "Identifier" &&
+                typeof node.callee.name === "string" &&
+                node.callee.name !== "pg_execute_code"
+              ) {
+                label = node.callee.name;
+                target = byToolName.get(label);
+              }
+              if (target === undefined || label === undefined) return;
+              const properties = Array.isArray(firstArg.properties)
+                ? firstArg.properties
+                : [];
+              for (const prop of properties) {
+                if (!isAstNode(prop) || prop.type !== "Property") continue;
+                if (prop.computed === true) continue;
+                const propName = getPropertyKeyName(prop.key);
+                if (propName === undefined) continue;
+                if (line.includes("🔴") && unknownKeyProbeRe.test(propName)) {
+                  continue;
+                }
+                if (!target.keys.has(propName)) {
+                  mismatches.push(
+                    `${suiteDir}/${file}:${String(i + 1)} (${label} -> ${target.toolName}): unknown param "${propName}"`,
+                  );
+                }
+              }
+            });
+          }
+        }
+      }
+    }
+
     expect(mismatches).toEqual([]);
   });
 });

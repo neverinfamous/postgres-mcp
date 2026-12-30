@@ -312,6 +312,7 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites["test-server/test-advanced"]?.staleCounts).toEqual([
           { file: "all.md", line: 320, match: "15 baseline test_* tables" },
           { file: "all.md", line: 321, match: "317 tools" },
+          { file: "all.md", line: 322, match: "319 tools" },
         ]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -943,6 +944,7 @@ describe("scripts/verify-ssot.ts", () => {
         },
       ]);
       expect(hits.map((h) => `${String(h.line)}:${h.match}`)).toEqual([
+        "1:319 tools",
         "2:318 tools",
         "2:28 tool groups",
         "2:12 meta-groups",
@@ -983,6 +985,23 @@ describe("scripts/verify-ssot.ts", () => {
         "4:28 groups",
         "5:28 tool groups",
         "6:28 groups",
+      ]);
+    });
+
+    it("exempts totalTools - 1 (319 tools) only in non-codemode or pg.help() context", () => {
+      const hits = collectStaleCounts([
+        {
+          name: "test-server/Tool-Reference.md",
+          text: [
+            "All 320 tools are available.",
+            "pg.help() exposes all 319 tools across underlying groups.",
+            "319 tools across underlying non-codemode groups.",
+            "All 319 tools are available.",
+          ].join("\n"),
+        },
+      ]);
+      expect(hits.map((h) => `${String(h.line)}:${h.match}`)).toEqual([
+        "4:319 tools",
       ]);
     });
   });

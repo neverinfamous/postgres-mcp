@@ -87,6 +87,17 @@ if (missingGroupDocs.length > 0) {
   process.exit(1);
 }
 
+const orphanHelpDocs = helpEntries
+  .map((e) => e.key)
+  .filter((k) => k !== "gotchas" && !Object.hasOwn(TOOL_GROUPS, k))
+  .sort();
+if (orphanHelpDocs.length > 0) {
+  process.stderr.write(
+    `Orphan server-instructions markdown file(s) not in TOOL_GROUPS: ${orphanHelpDocs.map((k) => `${k}.md`).join(", ")}\n`,
+  );
+  process.exit(1);
+}
+
 const groupHelpKeys = helpEntries
   .filter((e) => e.key !== "gotchas")
   .map((e) => e.key);

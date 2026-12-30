@@ -265,6 +265,6 @@ Test distance calculations between cities (e.g., New York ↔ London).
 11. 🔴 `pg.postgis.pointInPolygon({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. 🔴 `pg.postgis.buffer({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. 🔴 `pg.postgis.intersection({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
-14. 🔴 `pg.postgis.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
+14. 🔴 `pg.postgis.createExtension({unexpected: true})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (`EMPTY_STRICT_SCHEMA` is `.strict()` in Code Mode)
 15. 🔴 `pg.postgis.geometryColumn({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 16. 🔴 `pg.postgis.spatialIndex({})` → structured `{success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
