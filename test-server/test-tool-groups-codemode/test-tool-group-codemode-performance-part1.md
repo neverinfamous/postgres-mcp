@@ -269,3 +269,7 @@ performance Tool Group (24 tools +1 code mode)
 15. 🔴 `pg.performance.statStatements({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 16. `pg.performance.statActivity()` → verify `{connections: [...], count: N}`
 17. 🔴 `pg.performance.statActivity({limit: -1})` → structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+18. `pg.performance.blockingQueries()` → verify `{locks: [...], count: N, truncated}` (delegates to `pg.performance.locks({ showBlocked: true })`)
+19. `pg.performance.longRunningQueries(0)` → verify `{longRunningQueries: [...], count: N, threshold: "0 seconds"}`
+20. `pg.performance.runningQueries(0)` → verify alias parity with `longRunningQueries(0)`
+21. `pg.performance.analyzeTable("test_products")` → verify success (and verify `readonly: true` rejects `pg.performance.analyzeTable("test_products")` with a structured readonly error)

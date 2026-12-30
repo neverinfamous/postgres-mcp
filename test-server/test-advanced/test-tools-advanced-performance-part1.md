@@ -254,7 +254,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 Test tools against extreme characters, non-applicable parameters, and zero-state topologies.
 
 1. `pg_seq_scan_tables` → Pass `minScans: 999999999`. Ensure boundary logic natively returns an empty set mapping gracefully without integer casting overflows inside the engine.
-2. `pg_explain_analyze` → Pass a wildly malformed query string like `sql: "SELECT * FROMM _WHERE x = ("`. Validate formatting returns typing `VALIDATION_ERROR` seamlessly.
+2. `pg_explain_analyze` → Pass a wildly malformed query string like `sql: "SELECT * FROMM _WHERE x = ("`. Verify it returns a structured `{ success: false, code: "QUERY_ERROR", category: "query" }` response with the formatted `SQL syntax error:` message.
 3. `pg_partition_strategy_suggest` → Call on a completely empty table definition natively and assess zero-state calculations against statistical sizing bounds.
 4. `pg_detect_bloat_risk` → Pass `minRows: -100` natively. Validate negative parameter bounds correctly throw handler validations instead of executing unmapped schema faults.
 5. `pg_explain` → Pass a massive deeply nested `UNION ALL` string (with at least 6 logic blocks) into code mode to ensure IPC mapping limits do not truncate the underlying JS processing capability internally.

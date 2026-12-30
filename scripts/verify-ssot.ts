@@ -61,7 +61,10 @@ import {
   toolNameToMethodName,
   verifyWrapperDefinitionsInSource,
 } from "./verify-ssot-checks.ts";
-import { collectUnresolvedChecklistRefs } from "./verify-ssot-probes.ts";
+import {
+  collectToolReferenceSectionDrift,
+  collectUnresolvedChecklistRefs,
+} from "./verify-ssot-probes.ts";
 
 import type {
   DocParityReport,
@@ -287,6 +290,7 @@ function checkSuitesParity(
 function checkDocsParity(
   rootDir: string,
   allTools: ReadonlySet<string>,
+  toolOwner: ReadonlyMap<string, string>,
   expectedCounts: ExpectedSsotCounts,
 ): Record<string, DocParityReport> {
   const docs: Record<string, DocParityReport> = {};
@@ -304,11 +308,12 @@ function checkDocsParity(
         })()
       : [];
     const unknownTools =
-      relPath === "test-server/Tool-Reference.md" ||
-      relPath === "test-server/README.md" ||
-      relPath === "test-server/test-preflight.md"
-        ? collectUnknownDocTools(text, allTools)
-        : [];
+      relPath === "test-server/Tool-Reference.md"
+        ? [...collectUnknownDocTools(text, allTools), ...collectToolReferenceSectionDrift(text, toolOwner)]
+        : relPath === "test-server/README.md" ||
+            relPath === "test-server/test-preflight.md"
+          ? collectUnknownDocTools(text, allTools)
+          : [];
     docs[relPath] = {
       missingFile: false,
       missingTools,
@@ -327,7 +332,7 @@ function checkDocsParity(
  * in `test-tool-groups-codemode/` and `test-advanced/` (`forbidDirectCalls: true`; `direct call <tool>() in codemode suite`),
  * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
  * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), unresolved checklist refs (`unresolvedRefs`), missing source path,
- * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`, `README.md`, and `test-preflight.md`),
+ * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`, `README.md`, and `test-preflight.md`; `Tool-Reference.md` also includes duplicate/misgrouped tool-row drift from `collectToolReferenceSectionDrift`),
  * or stale count across suites/docs.
  */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
@@ -371,7 +376,7 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
     ...(checklistCount > 0 ? { checklists: checklistCount } : {}),
   };
   const suites = checkSuitesParity(allTools, groupEntries, canonicalByGroup, aliasesByGroupAndTarget, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames, expectedCounts, suiteFilesByDir);
-  const docs = checkDocsParity(rootDir, allTools, expectedCounts);
+  const docs = checkDocsParity(rootDir, allTools, toolOwner, expectedCounts);
 
   const suiteCounts = Object.values(suites).map((s) => s.fileCount);
   const suiteFileCountMismatch = suiteCounts.some((c) => c === 0) || new Set(suiteCounts).size > 1;

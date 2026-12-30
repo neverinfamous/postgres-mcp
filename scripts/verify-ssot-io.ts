@@ -25,6 +25,7 @@ import {
   CROSS_GROUP_WRAPPERS,
   HAND_WIRED_GROUP_METHODS,
 } from "./verify-ssot-wrappers.ts";
+import { stripTsComments } from "./verify-ssot-probes.ts";
 import type { VerifySsotReport } from "./verify-ssot-types.ts";
 
 const TOP_LEVEL_ALIASES = [...TOP_LEVEL_ALIASES_PART_1, ...TOP_LEVEL_ALIASES_PART_2];
@@ -272,9 +273,10 @@ export function scanRegexMatchesInDir(
     }
     const content = readRegularFileNoFollow(path.join(dirPath, entry));
     if (content === undefined) continue;
+    const stripped = stripTsComments(content);
     pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = pattern.exec(content)) !== null) {
+    while ((match = pattern.exec(stripped)) !== null) {
       const captured = match[1];
       if (captured !== undefined) found.add(captured);
     }
@@ -298,9 +300,10 @@ export function scanResources(rootDir: string, missingSourcePaths: string[]): st
       missingSourcePaths.push(relPath);
       continue;
     }
+    const stripped = stripTsComments(content);
     SERVER_RESOURCE_URI_RE.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = SERVER_RESOURCE_URI_RE.exec(content)) !== null) {
+    while ((match = SERVER_RESOURCE_URI_RE.exec(stripped)) !== null) {
       const captured = match[1];
       if (captured !== undefined) uris.add(captured);
     }
@@ -409,7 +412,8 @@ export function readRegularFileNoFollow(filePath: string): string | undefined {
     if (
       post.isSymbolicLink() ||
       !post.isFile() ||
-      (post.ino !== 0n && (st.dev !== post.dev || st.ino !== post.ino))
+      st.dev !== post.dev ||
+      st.ino !== post.ino
     ) {
       throw new Error(`Refusing to read symlink or file after identity changed: ${filePath}`);
     }
@@ -443,7 +447,7 @@ export function writeReportSafely(resolvedOut: string, content: string): void {
         fs.constants.O_CREAT |
         fs.constants.O_EXCL |
         (fs.constants.O_NOFOLLOW ?? 0)
-      : fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0);
+      : fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   const fd = fs.openSync(resolvedOut, flags, 0o644);
   try {
     assertNoSymlinkAncestors(dir);

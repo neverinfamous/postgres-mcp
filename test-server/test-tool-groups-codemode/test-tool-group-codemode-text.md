@@ -276,3 +276,5 @@ Searchable terms: `PostgreSQL`, `database`, `full-text`, `search`, `performance`
 21. 🔴 `pg.text.likeSearch({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `table`, `column`, and `pattern`)
 22. `pg.text.sentiment({text: "PostgreSQL is fast, reliable, and awesome"})` → verify `{sentiment, score}` returned
 23. 🔴 `pg.text.sentiment({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `text`)
+24. `pg.text.soundex({table: "test_articles", column: "title", value: "Postgres", limit: 5})` → verify phonetic match results returned (wrapper delegating to `pg_fuzzy_match` with `method: "soundex"`)
+25. `pg.text.metaphone({table: "test_articles", column: "title", value: "Postgres", limit: 5})` → verify phonetic match results returned (wrapper delegating to `pg_fuzzy_match` with `method: "metaphone"`)

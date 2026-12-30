@@ -259,7 +259,7 @@ Test parametric fallback modes and configuration matrices.
 
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
-8. `pg_transaction_status` → Pass `transactionId: "nonexistent-uuid"` and verify a structured `{success: false, error, code, category, recoverable}` error response.
+8. `pg_transaction_status` → Pass `transactionId: "nonexistent-uuid"` and verify `{ success: true, status: "not_found", active: false, transactionId: "nonexistent-uuid" }`; pass `{}` and verify a structured `{ success: false, code: "VALIDATION_ERROR" }` response.
 9. Aborted State Maps → Execute a failing query (e.g., `SELECT * FROM nonexistent_table_xyz`) inside an active transaction and verify `pg_transaction_status` reports an aborted state cleanly.
 
 ### Category 5: Complex Flow Architectures

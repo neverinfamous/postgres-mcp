@@ -5,7 +5,9 @@
  * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), relaxed
  * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), and strict
  * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`, plus
- * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`).
+ * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`),
+ * TypeScript comment stripping (`stripTsComments`), and `Tool-Reference.md`
+ * section-scoped drift detection (`collectToolReferenceSectionDrift`).
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
 
@@ -158,10 +160,62 @@ export function parseCliArgs(argv: readonly string[]): ParsedVerifyArgs {
   return { ok: true, json, outputPath };
 }
 
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "of",
+  "new",
+  "yield",
+  "await",
+  "else",
+  "do",
+]);
+
+function canStartRegexLiteral(source: string, slashIdx: number): boolean {
+  let j = slashIdx - 1;
+  while (j >= 0 && /\s/.test(source[j] ?? "")) j--;
+  if (j < 0) return true;
+  const prev = source[j] ?? "";
+  if ("=([,{;:?!&|^~+-*%<>".includes(prev)) return true;
+  if (/[A-Za-z0-9_$]/.test(prev)) {
+    let start = j;
+    while (start > 0 && /[A-Za-z0-9_$]/.test(source[start - 1] ?? "")) start--;
+    return REGEX_PREFIX_KEYWORDS.has(source.slice(start, j + 1));
+  }
+  return false;
+}
+
+function skipRegexLiteral(source: string, slashIdx: number): number {
+  let i = slashIdx + 1;
+  let inClass = false;
+  while (i < source.length) {
+    const ch = source[i] ?? "";
+    if (ch === "\\" && i + 1 < source.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === "\n" || ch === "\r") return slashIdx + 1;
+    if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) {
+      i++;
+      while (i < source.length && /[A-Za-z]/.test(source[i] ?? "")) i++;
+      return i;
+    }
+    i++;
+  }
+  return slashIdx + 1;
+}
+
 /**
  * Strip single-line (`// ...`) and block (`/* ... *\/`) TypeScript comments in O(N)
- * using span slicing while preserving string/template literals (including nested `${...}`)
- * and skipping escaped characters.
+ * using span slicing while preserving string/template literals (including nested `${...}`),
+ * regex literals (`/.../`), and skipping escaped characters.
  */
 export function stripTsComments(source: string): string {
   const parts: string[] = [];
@@ -242,8 +296,49 @@ export function stripTsComments(source: string): string {
       i = end + 2;
       continue;
     }
+    if (ch === "/" && canStartRegexLiteral(source, i)) {
+      i = skipRegexLiteral(source, i);
+      continue;
+    }
     i++;
   }
   if (segStart < source.length) parts.push(source.slice(segStart));
   return parts.join("");
+}
+
+const TOOL_REF_HEADING_RE = /^##\s+([a-z][a-z0-9_-]*)\b/i;
+const TOOL_REF_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/;
+
+/**
+ * Scan `test-server/Tool-Reference.md` for duplicate or misgrouped tool rows
+ * relative to the active `## <group>` heading and canonical `toolOwner` map.
+ */
+export function collectToolReferenceSectionDrift(
+  text: string,
+  toolOwner: ReadonlyMap<string, string>,
+): string[] {
+  const drift: string[] = [];
+  const seen = new Set<string>();
+  let currentSection: string | undefined;
+  for (const line of text.split(LINE_SPLIT_RE)) {
+    const headingMatch = TOOL_REF_HEADING_RE.exec(line);
+    if (headingMatch !== null) {
+      currentSection = headingMatch[1]?.toLowerCase();
+      continue;
+    }
+    const rowMatch = TOOL_REF_ROW_RE.exec(line);
+    const tool = rowMatch?.[1];
+    if (tool === undefined) continue;
+    const sectionLabel = currentSection ?? "(no section)";
+    if (seen.has(tool)) {
+      drift.push(`duplicate ${tool} in ## ${sectionLabel}`);
+      continue;
+    }
+    seen.add(tool);
+    const owner = toolOwner.get(tool);
+    if (owner !== undefined && currentSection !== owner.toLowerCase()) {
+      drift.push(`misgrouped ${tool} in ## ${sectionLabel} (expected ${owner})`);
+    }
+  }
+  return drift.sort();
 }

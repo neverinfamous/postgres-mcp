@@ -262,7 +262,7 @@ Ensure administrative tools execute safely multiple times.
 
 Test the full matrix of administrative options.
 
-**3.1 Vacuum Options Matrix** 11. `pg_vacuum` → Use combinations (if supported by schema parameters): `{table: "...", full: true, analyze: true}`. Note: `FULL` cannot be run in a transaction block. Since Code Mode runs each script in an implicit block normally unless managed by the handler, verify how `pg_vacuum` handles `FULL` mode. (Does it seamlessly drop transaction wrappers, or error politely?) 12. `pg_vacuum` → Extract other parameters: `{skipLocked: true, truncate: false}` (verify accepted/mapped correctly).
+**3.1 Vacuum Options Matrix** 11. `pg_vacuum` → Use combinations (if supported by schema parameters): `{table: "...", full: true, analyze: true}`. Note: `FULL` cannot be run in a transaction block. Because `pg_execute_code` runs each `pg.*` RPC independently outside an implicit transaction block, `VACUUM FULL` succeeds directly on the pool (and returns a structured error if invoked inside an explicit `pg.transactions` block). 12. `pg_vacuum` → Extract other parameters: `{skipLocked: true, truncate: false}` (verify accepted/mapped correctly).
 
 **3.2 Reindex Target Types** 13. `pg_reindex` → `{target: "index", name: "idx_orders_status"}` 14. `pg_reindex` → `{target: "table", name: "test_products"}` 15. `pg_reindex` → `{target: "schema", name: "public"}` (check token response size, should be modest). 16. `pg_reindex` → `{target: "system", name: "postgres"}` (if permitted by perms, otherwise graceful error).
 

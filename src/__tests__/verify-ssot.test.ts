@@ -11,10 +11,13 @@ import {
 } from "../../scripts/verify-ssot.ts";
 import {
   collectWrapperMethodsByGroup,
+  scanRegexMatchesInDir,
+  scanResources,
   validateAliases,
   validateGroupExamples,
   validateParamMaps,
 } from "../../scripts/verify-ssot-io.ts";
+import { collectToolReferenceSectionDrift } from "../../scripts/verify-ssot-probes.ts";
 import {
   collectDirectToolInvocations,
   collectRelaxedCodeModeProbeDrift,
@@ -1245,6 +1248,110 @@ describe("scripts/verify-ssot.ts", () => {
       }
       expect(issues).toEqual([]);
       expect(seen.size).toBe(allTools.size);
+    });
+  });
+
+  describe("source comment stripping & Tool-Reference section drift", () => {
+    it("ignores commented-out prompt names and resource URIs in scanRegexMatchesInDir and scanResources", () => {
+      const tmpRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), "pg-mcp-verify-ssot-comments-"),
+      );
+      try {
+        const promptsDir = path.join(tmpRoot, "src/adapters/postgresql/prompts");
+        const resourcesDir = path.join(
+          tmpRoot,
+          "src/adapters/postgresql/resources",
+        );
+        const serverDir = path.join(tmpRoot, "src/server");
+        fs.mkdirSync(promptsDir, { recursive: true });
+        fs.mkdirSync(resourcesDir, { recursive: true });
+        fs.mkdirSync(serverDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(promptsDir, "sample.ts"),
+          [
+            '// name: "pg_fake_commented"',
+            '/* name: "pg_fake_block" */',
+            'const re = /\\/\\*|["\'`]/g;',
+            'export const prompt = { name: "pg_real_prompt" };',
+          ].join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(resourcesDir, "sample.ts"),
+          [
+            '// uri: "postgres://commented_adapter"',
+            '/* uri: "postgres://block_adapter" */',
+            'export const res = { uri: "postgres://real_adapter" };',
+          ].join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(serverDir, "resources.ts"),
+          [
+            '/** Example: "postgres://jsdoc_server" */',
+            '// "postgres://line_server"',
+            'export const uri = "postgres://real_server";',
+          ].join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(serverDir, "observability.ts"),
+          'export const uri = "postgres://health";\n',
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(serverDir, "table-resource.ts"),
+          'export const uri = "postgres://table/{name}";\n',
+          "utf8",
+        );
+
+        const missing: string[] = [];
+        const prompts = scanRegexMatchesInDir(
+          promptsDir,
+          /name:\s*"(pg_[a-z0-9_]+)"/g,
+          new Set(),
+          missing,
+          "src/adapters/postgresql/prompts",
+        );
+        expect(prompts).toEqual(["pg_real_prompt"]);
+
+        const resources = scanResources(tmpRoot, missing);
+        expect(resources).toEqual([
+          "postgres://health",
+          "postgres://real_adapter",
+          "postgres://real_server",
+          "postgres://table/{name}",
+        ]);
+        expect(missing).toEqual([]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("detects misgrouped and duplicate rows in collectToolReferenceSectionDrift", () => {
+      const owner = new Map<string, string>([
+        ["pg_read_query", "core"],
+        ["pg_jsonb_extract", "jsonb"],
+      ]);
+      const clean = [
+        "## core (1 tool)",
+        "| `pg_read_query` | desc |",
+        "## jsonb (1 tool)",
+        "| `pg_jsonb_extract` | desc |",
+      ].join("\n");
+      expect(collectToolReferenceSectionDrift(clean, owner)).toEqual([]);
+
+      const drifted = [
+        "## jsonb (2 tools)",
+        "| `pg_read_query` | misgrouped |",
+        "| `pg_jsonb_extract` | ok |",
+        "## core (1 tool)",
+        "| `pg_read_query` | duplicate |",
+      ].join("\n");
+      expect(collectToolReferenceSectionDrift(drifted, owner)).toEqual([
+        "duplicate pg_read_query in ## core",
+        "misgrouped pg_read_query in ## jsonb (expected core)",
+      ]);
     });
   });
 });
