@@ -72,7 +72,7 @@
 | vector        | 16+1  | `test_embeddings` (384-dim, HNSW, 5 categories; 75 w/ resources)                                |
 | postgis       | 15+1  | `test_locations` (5 cities: NYC, LA, Chicago, London, Tokyo; 25 w/ resources)                   |
 | cron          | 8+1   | schedule/unschedule lifecycle                                                                   |
-| partman       | 10+1  | `test_logs` (unpartitioned, for partman to manage)                                              |
+| partman       | 10+1  | `test_logs` (PARTITION BY RANGE, no child partitions yet, for partman to manage)                |
 | kcache        | 7+1   | pg_stat_kcache system stats                                                                     |
 | citext        | 6+1   | `test_users` (case-insensitive username/email)                                                  |
 | ltree         | 8+1   | `test_categories` (electronics→phones→smartphones hierarchy)                                    |

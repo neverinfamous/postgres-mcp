@@ -43,7 +43,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   indexSuggest: ["table", "column", "sampleSize"],
   securityScan: ["table", "column", "sampleSize"],
   "jsonb.normalize": ["table", "column", "mode", "where"],
-  agg: ["table", "column"],
+  agg: ["table", "select"],
   merge: ["base", "overlay"],
   diff: ["doc1", "doc2"],
   validatePath: "path",
