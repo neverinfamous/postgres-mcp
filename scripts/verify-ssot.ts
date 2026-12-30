@@ -58,6 +58,12 @@ import {
   verifyWrapperDefinitionsInSource,
 } from "./verify-ssot-checks.ts";
 
+import type {
+  DocParityReport,
+  SuiteParityReport,
+  VerifySsotReport,
+} from "./verify-ssot-types.ts";
+
 export { formatSsotMarkdown } from "./verify-ssot-io.ts";
 export { parseCliArgs, toolNameToMethodName } from "./verify-ssot-checks.ts";
 
@@ -81,49 +87,13 @@ const DOC_FILES: readonly { relPath: string; requireAllTools: boolean }[] = [
   { relPath: "test-server/code-map.md", requireAllTools: true },
 ];
 
-export type ParsedVerifyArgs =
-  | { ok: true; json: boolean; outputPath: string | undefined }
-  | { ok: false; error: string };
-
-export interface StaleCountHit {
-  file: string;
-  line: number;
-  match: string;
-}
-
-export interface SuiteParityReport {
-  fileCount: number;
-  missingTools: string[];
-  unresolvedCalls: string[];
-  staleCounts: StaleCountHit[];
-  strictDirectProbes: StaleCountHit[];
-  relaxedCodeModeProbes: StaleCountHit[];
-}
-
-export interface DocParityReport {
-  missingFile: boolean;
-  missingTools: string[];
-  unknownTools: string[];
-  staleCounts: StaleCountHit[];
-}
-
-export interface VerifySsotReport {
-  ok: boolean;
-  totalTools: number;
-  groups: number;
-  metaGroups: number;
-  prompts: number;
-  resources: number;
-  promptNames: string[];
-  resourceUris: string[];
-  duplicateTools: string[];
-  brokenAliases: string[];
-  brokenExamples: string[];
-  suiteFileCountMismatch: boolean;
-  missingSourcePaths: string[];
-  suites: Record<string, SuiteParityReport>;
-  docs: Record<string, DocParityReport>;
-}
+export type {
+  DocParityReport,
+  ParsedVerifyArgs,
+  StaleCountHit,
+  SuiteParityReport,
+  VerifySsotReport,
+} from "./verify-ssot-types.ts";
 
 type MarkdownDirFile = { name: string; text: string; lines: string[] };
 

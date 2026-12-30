@@ -173,6 +173,27 @@ function extractPgGroupMethodCall(
   return { group: groupProp.name, method: prop.name };
 }
 
+function extractPgTopLevelCall(callee: unknown): string | undefined {
+  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+    return undefined;
+  }
+  if (callee.computed === true) return undefined;
+  const obj = callee.object;
+  const prop = callee.property;
+  if (
+    !isAstNode(obj) ||
+    obj.type !== "Identifier" ||
+    obj.name !== "pg" ||
+    !isAstNode(prop) ||
+    prop.type !== "Identifier" ||
+    typeof prop.name !== "string" ||
+    prop.name === "help"
+  ) {
+    return undefined;
+  }
+  return prop.name;
+}
+
 function walkAst(node: unknown, visit: (current: AstNode) => void): void {
   if (Array.isArray(node)) {
     for (const item of node) walkAst(item, visit);
@@ -319,18 +340,80 @@ describe("Code Mode parameter-map schema invariants", () => {
         keys: getSchemaKeys(tool.inputSchema),
       });
     }
+    const byTopLevelAlias = new Map<string, ToolParamInfo>();
+    for (const { group, bindingName, methodName } of TOP_LEVEL_ALIASES) {
+      const target = lookup.byGroupMethod.get(`${group}.${methodName}`);
+      if (target !== undefined) {
+        byTopLevelAlias.set(bindingName, target);
+      }
+    }
 
     const unknownKeyProbeRe =
       /^(?:unexpected|unknown|invalidParam|extraKey|bogusKey)/i;
     const objectPlaceholderRe = /(?:^|[,{])\s*\.\.\.\s*(?=[,}])/;
     const callTokenRe =
-      /`((?:pg_[a-z0-9_]+|pg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+)\(\{[^`]*\}\))`/g;
+      /`((?:await\s+)?(?:pg_[a-z0-9_]+|pg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+|pg\.[a-zA-Z0-9_]+)\(\{[^`]*\}\))`/g;
+    const fencedBlockOpenRe = /^```(?:js|javascript|ts|typescript)\b/i;
+    const fencedBlockCloseRe = /^```\s*$/;
     const suiteDirs = [
       "test-server/test-tool-groups",
       "test-server/test-tool-groups-codemode",
       "test-server/test-advanced",
     ];
     const mismatches: string[] = [];
+
+    const checkCallAst = (
+      ast: unknown,
+      contextLabel: string,
+      isErrorProbeLine: boolean,
+    ): void => {
+      walkAst(ast, (node) => {
+        if (node.type !== "CallExpression") return;
+        const args = Array.isArray(node.arguments) ? node.arguments : [];
+        const firstArg = args[0];
+        if (!isAstNode(firstArg) || firstArg.type !== "ObjectExpression") {
+          return;
+        }
+        let target: ToolParamInfo | undefined;
+        let label: string | undefined;
+        const cmCall = extractPgGroupMethodCall(node.callee);
+        const topAlias =
+          cmCall === undefined ? extractPgTopLevelCall(node.callee) : undefined;
+        if (cmCall !== undefined) {
+          label = `${cmCall.group}.${cmCall.method}`;
+          target = lookup.byGroupMethod.get(label);
+        } else if (topAlias !== undefined) {
+          label = `pg.${topAlias}`;
+          target = byTopLevelAlias.get(topAlias);
+        } else if (
+          isAstNode(node.callee) &&
+          node.callee.type === "Identifier" &&
+          typeof node.callee.name === "string" &&
+          node.callee.name !== "pg_execute_code"
+        ) {
+          label = node.callee.name;
+          target = byToolName.get(label);
+        }
+        if (target === undefined || label === undefined) return;
+        const properties = Array.isArray(firstArg.properties)
+          ? firstArg.properties
+          : [];
+        for (const prop of properties) {
+          if (!isAstNode(prop) || prop.type !== "Property") continue;
+          if (prop.computed === true) continue;
+          const propName = getPropertyKeyName(prop.key);
+          if (propName === undefined) continue;
+          if (isErrorProbeLine && unknownKeyProbeRe.test(propName)) {
+            continue;
+          }
+          if (!target.keys.has(propName)) {
+            mismatches.push(
+              `${contextLabel} (${label} -> ${target.toolName}): unknown param "${propName}"`,
+            );
+          }
+        }
+      });
+    };
 
     for (const suiteDir of suiteDirs) {
       const absDir = path.resolve(process.cwd(), suiteDir);
@@ -340,10 +423,57 @@ describe("Code Mode parameter-map schema invariants", () => {
         .sort();
       for (const file of files) {
         const text = fs.readFileSync(path.join(absDir, file), "utf8");
-        const body = sliceChecklistBody(text);
+        const body =
+          suiteDir === "test-server/test-advanced"
+            ? text
+            : sliceChecklistBody(text);
         const lines = body.split(/\r?\n/);
+        let inFence = false;
+        let fenceStartLine = 0;
+        let fenceLines: string[] = [];
+
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i] ?? "";
+          if (!inFence && fencedBlockOpenRe.test(line.trim())) {
+            inFence = true;
+            fenceStartLine = i + 1;
+            fenceLines = [];
+            continue;
+          }
+          if (inFence) {
+            if (fencedBlockCloseRe.test(line.trim())) {
+              const blockSource = fenceLines.join("\n");
+              if (!objectPlaceholderRe.test(blockSource)) {
+                let ast: unknown;
+                try {
+                  ast = parseAcorn(`async () => {\n${blockSource}\n}`, {
+                    ecmaVersion: 2022,
+                    sourceType: "module",
+                  });
+                } catch (err: unknown) {
+                  if (!(err instanceof SyntaxError)) throw err;
+                  ast = undefined;
+                }
+                if (ast !== undefined) {
+                  const hasErrorMarker =
+                    blockSource.includes("🔴") ||
+                    blockSource.includes("unrecognized") ||
+                    blockSource.includes(".strict()");
+                  checkCallAst(
+                    ast,
+                    `${suiteDir}/${file}:${String(fenceStartLine)}`,
+                    hasErrorMarker,
+                  );
+                }
+              }
+              inFence = false;
+              fenceLines = [];
+            } else {
+              fenceLines.push(line);
+            }
+            continue;
+          }
+
           if (
             line.includes("🔴") &&
             (line.includes("unrecognized") || line.includes(".strict()"))
@@ -363,50 +493,15 @@ describe("Code Mode parameter-map schema invariants", () => {
                 ecmaVersion: 2022,
                 sourceType: "module",
               });
-            } catch {
+            } catch (err: unknown) {
+              if (!(err instanceof SyntaxError)) throw err;
               continue;
             }
-            walkAst(ast, (node) => {
-              if (node.type !== "CallExpression") return;
-              const args = Array.isArray(node.arguments) ? node.arguments : [];
-              const firstArg = args[0];
-              if (!isAstNode(firstArg) || firstArg.type !== "ObjectExpression") {
-                return;
-              }
-              let target: ToolParamInfo | undefined;
-              let label: string | undefined;
-              const cmCall = extractPgGroupMethodCall(node.callee);
-              if (cmCall !== undefined) {
-                label = `${cmCall.group}.${cmCall.method}`;
-                target = lookup.byGroupMethod.get(label);
-              } else if (
-                isAstNode(node.callee) &&
-                node.callee.type === "Identifier" &&
-                typeof node.callee.name === "string" &&
-                node.callee.name !== "pg_execute_code"
-              ) {
-                label = node.callee.name;
-                target = byToolName.get(label);
-              }
-              if (target === undefined || label === undefined) return;
-              const properties = Array.isArray(firstArg.properties)
-                ? firstArg.properties
-                : [];
-              for (const prop of properties) {
-                if (!isAstNode(prop) || prop.type !== "Property") continue;
-                if (prop.computed === true) continue;
-                const propName = getPropertyKeyName(prop.key);
-                if (propName === undefined) continue;
-                if (line.includes("🔴") && unknownKeyProbeRe.test(propName)) {
-                  continue;
-                }
-                if (!target.keys.has(propName)) {
-                  mismatches.push(
-                    `${suiteDir}/${file}:${String(i + 1)} (${label} -> ${target.toolName}): unknown param "${propName}"`,
-                  );
-                }
-              }
-            });
+            checkCallAst(
+              ast,
+              `${suiteDir}/${file}:${String(i + 1)}`,
+              line.includes("🔴"),
+            );
           }
         }
       }

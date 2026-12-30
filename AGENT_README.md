@@ -56,6 +56,9 @@ postgres-mcp/
 │   ├── verify-pg18-exporter-queries.ts           # Verifies PG 18 postgres_exporter queries.yaml against live PostgreSQL
 │   ├── verify-ssot-checks.ts                     # Checklist slicing, stale-count, unknown-tool, and own-group SSoT checks
 │   ├── verify-ssot-io.ts                         # Cohesive formatting and bounded symlink-safe output helpers split
+│   ├── verify-ssot-probes.ts                     # Probe-drift regex checks and strict CLI argument parser
+│   ├── verify-ssot-types.ts                      # Shared type-only contracts for SSoT verifier modules
+│   ├── verify-ssot-wrappers.ts                   # Shared cross-group and hand-wired Code Mode wrapper constants
 │   └── verify-ssot.ts                            # Verifies tool, alias, prompt, resource, and test-suite SSoT parity
 ├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 │   ├── datadog/ (63 files)                       # Bundled Datadog agent skill & sub-skills

@@ -194,8 +194,10 @@ describe("scripts/verify-ssot.ts", () => {
         {
           methodAliases: {
             text: { soundex: "search" },
+            core: { help: "readQuery" },
           },
           topLevelAliases: [
+            { group: "core", bindingName: "help", methodName: "readQuery" },
             { group: "core", bindingName: "dupAlias", methodName: "readQuery" },
             { group: "core", bindingName: "dupAlias", methodName: "readQuery" },
           ],
@@ -203,6 +205,8 @@ describe("scripts/verify-ssot.ts", () => {
       );
       expect(negative.brokenAliases).toEqual([
         "text.soundex collides with hand-wired method",
+        "core.help collides with built-in pg.core.help()",
+        "top-level help collides with built-in pg.help()",
         "top-level dupAlias is duplicated",
       ]);
 

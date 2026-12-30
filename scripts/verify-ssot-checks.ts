@@ -3,12 +3,11 @@
  *
  * [INTENT]: Native-Node TypeScript type-stripping compatible helper module containing
  * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
- * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), relaxed
- * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), source wrapper
- * verification (`verifyWrapperDefinitionsInSource`), unknown-tool scanning
+ * source wrapper verification (`verifyWrapperDefinitionsInSource`), unknown-tool scanning
  * (`collectUnknownDocTools`, `collectUnknownToolInvocations`), direct-call scanning
  * in Code Mode suites (`collectDirectToolInvocations`), and per-group checklist
- * filename resolution (`extractChecklistGroup`).
+ * filename resolution (`extractChecklistGroup`). Re-exports probe-drift and CLI helpers
+ * from `./verify-ssot-probes.ts` and wrapper constants from `./verify-ssot-wrappers.ts`.
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
 
@@ -16,17 +15,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { META_GROUPS, TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 import { isMissingPathErr, readRegularFileNoFollow } from "./verify-ssot-io.ts";
-import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot.ts";
-
-export interface ExpectedSsotCounts {
-  totalTools?: number;
-  groups?: number;
-  metaGroups?: number;
-  prompts?: number;
-  resources?: number;
-  baselineTables?: number;
-  checklists?: number;
-}
+import type { ExpectedSsotCounts, StaleCountHit } from "./verify-ssot-types.ts";
+export type { ExpectedSsotCounts } from "./verify-ssot-types.ts";
+export {
+  collectRelaxedCodeModeProbeDrift,
+  collectStrictDirectProbeDrift,
+  parseCliArgs,
+} from "./verify-ssot-probes.ts";
 
 const DEFAULT_TOTAL_TOOLS = Object.values(TOOL_GROUPS).reduce((sum, list) => sum + list.length, 0);
 const DEFAULT_TOTAL_GROUPS = Object.keys(TOOL_GROUPS).length;
@@ -52,16 +47,6 @@ const PIPE_TABLE_GROUP_COUNT_RE =
 const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
   Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
 );
-const DIRECT_UNKNOWN_KEY_PROBE_RE =
-  /\bpg_[a-z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
-const STRICT_EXPECTATION_RE =
-  /\.strict\(\)|code:\s*"VALIDATION_ERROR"|structured\s+`?VALIDATION_ERROR`?/;
-const ALLOWS_STRIPPED_SUCCESS_RE =
-  /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
-const CODEMODE_UNKNOWN_KEY_PROBE_RE =
-  /\bpg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
-const RELAXED_CODEMODE_EXPECTATION_RE =
-  /\{\s*success:\s*true\s*\}|ignores (?:extra|unknown) keys|relaxed\b[^.\n]{0,40}schema/i;
 const DOC_TOOL_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/gm;
 const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*(?:\{|\))/g;
 const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
@@ -87,17 +72,14 @@ const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
 const CHECKLIST_GROUP_FILE_RE =
   /^test-(?:tool-group-(?:codemode-)?|tools-advanced-)([a-z0-9_-]+?)(?:-part\d+)?\.md$/i;
 
-// [INVARIANT]: Intentional cross-group delegation wrappers exposed on `PgApi` in `src/codemode/api/index.ts`.
-export const CROSS_GROUP_WRAPPERS: Readonly<Record<string, readonly { group: string; method: string }[]>> = {
-  pg_replication_status: [{ group: "monitoring", method: "replicationStatus" }],
-  pg_recovery_status: [{ group: "monitoring", method: "recoveryStatus" }],
-};
-
-// [INVARIANT]: Intentional hand-wired helper methods exposed on `PgApi` groups in `src/codemode/api/group-api.ts` (`text`) and `src/codemode/api/performance-wrappers.ts` (`performance`).
-export const HAND_WIRED_GROUP_METHODS: Readonly<Record<string, readonly string[]>> = {
-  text: ["soundex", "metaphone"],
-  performance: ["blockingQueries", "longRunningQueries", "runningQueries", "analyzeTable"],
-};
+import {
+  CROSS_GROUP_WRAPPERS,
+  HAND_WIRED_GROUP_METHODS,
+} from "./verify-ssot-wrappers.ts";
+export {
+  CROSS_GROUP_WRAPPERS,
+  HAND_WIRED_GROUP_METHODS,
+} from "./verify-ssot-wrappers.ts";
 
 // [INVARIANT]: Fails closed (returns `""`) when no checklist marker is found so header-only files cannot mask missing tools.
 export function sliceChecklistBody(text: string): string {
@@ -378,56 +360,6 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
   return issues;
 }
 
-/**
- * Flag direct-MCP checklist lines that probe `{unexpected*: ...}`, `{unknown*: ...}`,
- * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}`
- * and assert `.strict()` or `VALIDATION_ERROR` without allowing stripped-key success.
- */
-export function collectStrictDirectProbeDrift(
-  files: readonly { name: string; text: string; lines?: readonly string[] }[],
-): StaleCountHit[] {
-  const hits: StaleCountHit[] = [];
-  for (const file of files) {
-    if (file.name.toLowerCase() === "readme.md") continue;
-    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
-    for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      const probeMatch = DIRECT_UNKNOWN_KEY_PROBE_RE.exec(line);
-      if (probeMatch === null) continue;
-      if (STRICT_EXPECTATION_RE.test(line) && !ALLOWS_STRIPPED_SUCCESS_RE.test(line)) {
-        hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
-      }
-    }
-  }
-  return hits;
-}
-
-/**
- * Line-level regex scan (does not inspect handler schemas for `.strict()`) that flags
- * Code Mode checklist lines probing `{unexpected*: ...}`, `{unknown*: ...}`,
- * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}` when the line
- * expects `{success: true}`, `ignores extra/unknown keys`, or a `relaxed ... schema`
- * without also asserting `.strict()` or `VALIDATION_ERROR`.
- */
-export function collectRelaxedCodeModeProbeDrift(
-  files: readonly { name: string; text: string; lines?: readonly string[] }[],
-): StaleCountHit[] {
-  const hits: StaleCountHit[] = [];
-  for (const file of files) {
-    if (file.name.toLowerCase() === "readme.md") continue;
-    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
-    for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      const probeMatch = CODEMODE_UNKNOWN_KEY_PROBE_RE.exec(line);
-      if (probeMatch === null) continue;
-      if (RELAXED_CODEMODE_EXPECTATION_RE.test(line) && !STRICT_EXPECTATION_RE.test(line)) {
-        hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
-      }
-    }
-  }
-  return hits;
-}
-
 export function collectToolTokens(text: string): Set<string> {
   const tools = new Set<string>();
   PG_TOOL_TOKEN_RE.lastIndex = 0;
@@ -462,38 +394,4 @@ export function toolNameToMethodName(toolName: string, groupName: string): strin
   const groupPrefix = groupName.replace(HYPHEN_RE, "_") + "_";
   if (name.startsWith(groupPrefix)) name = name.substring(groupPrefix.length);
   return name.replace(SNAKE_CAMEL_RE, (_, letter: string) => letter.toUpperCase());
-}
-
-/**
- * Parse CLI arguments strictly; rejects blank paths, NUL bytes, missing flag
- * values, unknown flags, and unexpected positional arguments.
- */
-export function parseCliArgs(argv: readonly string[]): ParsedVerifyArgs {
-  let json = false;
-  let outputPath: string | undefined;
-  let endOfOptions = false;
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    if (arg.trim() === "" || arg.includes("\0")) {
-      return { ok: false, error: 'Blank or NUL-containing argument is not allowed. Supported flags: "--json", "--output <path>".' };
-    }
-    if (!endOfOptions && arg === "--") { endOfOptions = true; continue; }
-    if (endOfOptions) {
-      return { ok: false, error: `Unexpected positional argument "${arg}". Supported flags: "--json", "--output <path>".` };
-    }
-    if (arg === "--json") { json = true; continue; }
-    if (arg === "--output") {
-      const next = argv[i + 1];
-      if (next === undefined || next.trim() === "" || next.includes("\0")) {
-        return { ok: false, error: 'Missing or invalid path after "--output".' };
-      }
-      outputPath = next;
-      i++;
-      continue;
-    }
-    return { ok: false, error: `Unknown argument "${arg}". Supported flags: "--json", "--output <path>".` };
-  }
-
-  return { ok: true, json, outputPath };
 }

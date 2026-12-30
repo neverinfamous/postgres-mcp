@@ -24,8 +24,8 @@ import { TOP_LEVEL_ALIASES_PART_2 } from "../src/codemode/api/aliases-part2.ts";
 import {
   CROSS_GROUP_WRAPPERS,
   HAND_WIRED_GROUP_METHODS,
-} from "./verify-ssot-checks.ts";
-import type { VerifySsotReport } from "./verify-ssot.ts";
+} from "./verify-ssot-wrappers.ts";
+import type { VerifySsotReport } from "./verify-ssot-types.ts";
 
 const TOP_LEVEL_ALIASES = [...TOP_LEVEL_ALIASES_PART_1, ...TOP_LEVEL_ALIASES_PART_2];
 const EXAMPLE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
@@ -84,6 +84,10 @@ export function validateAliases(
     const byTarget = new Map<string, string[]>();
     const names = new Set<string>();
     for (const [alias, target] of Object.entries(aliasMap)) {
+      if (alias === "help") {
+        brokenAliases.push(`${group}.${alias} collides with built-in pg.${group}.help()`);
+        continue;
+      }
       if (canonical?.has(alias)) {
         brokenAliases.push(`${group}.${alias} shadows canonical method`);
         continue;
@@ -107,6 +111,9 @@ export function validateAliases(
 
   const seenTopLevelBindings = new Set<string>();
   for (const entry of topLevelAliases) {
+    if (entry.bindingName === "help") {
+      brokenAliases.push(`top-level ${entry.bindingName} collides with built-in pg.help()`);
+    }
     if (seenTopLevelBindings.has(entry.bindingName)) {
       brokenAliases.push(`top-level ${entry.bindingName} is duplicated`);
     } else {
@@ -241,16 +248,27 @@ export function scanRegexMatchesInDir(
   missingSourcePaths: string[],
   relLabel: string,
 ): string[] {
-  if (!fs.existsSync(dirPath)) {
-    missingSourcePaths.push(relLabel);
-    return [];
+  let entries: string[];
+  try {
+    const st = fs.lstatSync(dirPath);
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+      throw new Error(`Refusing non-directory or symlinked source path: ${dirPath}`);
+    }
+    entries = fs.readdirSync(dirPath);
+  } catch (err: unknown) {
+    if (isMissingPathErr(err)) {
+      missingSourcePaths.push(relLabel);
+      return [];
+    }
+    throw err;
   }
   const found = new Set<string>();
-  for (const entry of fs.readdirSync(dirPath)) {
+  for (const entry of entries) {
     if (!entry.endsWith(".ts") || entry.includes(".test.") || excludeNames.has(entry)) {
       continue;
     }
-    const content = fs.readFileSync(path.join(dirPath, entry), "utf8");
+    const content = readRegularFileNoFollow(path.join(dirPath, entry));
+    if (content === undefined) continue;
     pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(content)) !== null) {
@@ -272,12 +290,11 @@ export function scanResources(rootDir: string, missingSourcePaths: string[]): st
     ),
   );
   for (const relPath of SERVER_RESOURCE_FILES) {
-    const fullPath = path.join(rootDir, relPath);
-    if (!fs.existsSync(fullPath)) {
+    const content = readRegularFileNoFollow(path.join(rootDir, relPath));
+    if (content === undefined) {
       missingSourcePaths.push(relPath);
       continue;
     }
-    const content = fs.readFileSync(fullPath, "utf8");
     SERVER_RESOURCE_URI_RE.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = SERVER_RESOURCE_URI_RE.exec(content)) !== null) {
@@ -362,7 +379,7 @@ function assertNoSymlinkAncestors(dir: string): void {
 
 /**
  * [BOUNDARY]: Reads a regular non-symlink UTF-8 file without `existsSync` TOCTOU
- * (`lstatSync` + `O_NOFOLLOW` + `fstatSync` `dev`/`ino` pairing). Returns `undefined`
+ * (`O_NOFOLLOW` + `fstatSync` + post-open `lstatSync` `dev`/`ino` pairing). Returns `undefined`
  * on `ENOENT` or `ENOTDIR`; throws on symlinks, non-regular files, or identity swaps.
  */
 export function readRegularFileNoFollow(filePath: string): string | undefined {
