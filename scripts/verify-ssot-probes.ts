@@ -196,7 +196,11 @@ function canStartRegexLiteral(source: string, slashIdx: number): boolean {
   while (j >= 0 && /\s/.test(source[j] ?? "")) j--;
   if (j < 0) return true;
   const prev = source[j] ?? "";
-  if ("=([,{;:?!&|^~+-*%<>".includes(prev)) return true;
+  if ("=([,{;:?!&|^~*%<>".includes(prev)) return true;
+  if (prev === "+" || prev === "-") {
+    // Postfix `x++ / y` or `x-- / y` divides rather than starting a regex literal.
+    return source[j - 1] !== prev;
+  }
   if (/[A-Za-z0-9_$]/.test(prev)) {
     let start = j;
     while (start > 0 && /[A-Za-z0-9_$]/.test(source[start - 1] ?? "")) start--;
@@ -236,6 +240,7 @@ export function stripTsComments(source: string): string {
   const parts: string[] = [];
   let segStart = 0;
   let i = 0;
+  let failedRegexLineEnd = -1;
   let quote: "'" | '"' | null = null;
   let templateDepth = 0;
   const braceStack: number[] = [];
@@ -311,8 +316,13 @@ export function stripTsComments(source: string): string {
       i = end + 2;
       continue;
     }
-    if (ch === "/" && canStartRegexLiteral(source, i)) {
-      i = skipRegexLiteral(source, i);
+    if (ch === "/" && i >= failedRegexLineEnd && canStartRegexLiteral(source, i)) {
+      const nextIdx = skipRegexLiteral(source, i);
+      if (nextIdx === i + 1) {
+        const nl = source.indexOf("\n", i);
+        failedRegexLineEnd = nl === -1 ? source.length : nl;
+      }
+      i = nextIdx;
       continue;
     }
     i++;

@@ -20,6 +20,7 @@ import {
 import {
   collectToolReferenceSectionDrift,
   collectUnresolvedChecklistRefs,
+  stripTsComments,
 } from "../../scripts/verify-ssot-probes.ts";
 import {
   collectDirectToolInvocations,
@@ -1417,6 +1418,24 @@ describe("scripts/verify-ssot.ts", () => {
           match: "../test-tool-groups-codemode/missing-link.md",
         },
       ]);
+    });
+
+    it("flags direct prose tool refs using invoke, execute, and using verbs when direct calls are forbidden", () => {
+      const sample = [
+        "1. invoke `pg_drop_table` for cleanup",
+        "2. execute `pg_truncate` after test",
+        "3. using `pg_create_table` directly",
+      ].join("\n");
+      const allTools = new Set(["pg_drop_table", "pg_truncate", "pg_create_table"]);
+      const hits = collectDirectToolInvocations(sample, allTools);
+      expect(hits).toEqual(["pg_create_table", "pg_drop_table", "pg_truncate"]);
+    });
+
+    it("does not misclassify postfix increment/decrement division as a regex literal in stripTsComments", () => {
+      const sample = "const a = x++ / 2 / y; /* real comment */ const b = z-- / 3 / w;";
+      expect(stripTsComments(sample)).toBe(
+        "const a = x++ / 2 / y;  const b = z-- / 3 / w;",
+      );
     });
   });
 });

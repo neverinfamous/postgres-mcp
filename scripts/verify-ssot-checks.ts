@@ -61,7 +61,8 @@ const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
 const CREATE_TEST_TABLE_RE = /^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(test_[a-z0-9_]+)\b/gim;
 const QUARTER_PARTITION_SUFFIX_RE = /_\d{4}_q\d$/i;
 const METHOD_ASSIGNMENT_RE = /\b((?:this\.)?[a-zA-Z0-9_]+)\s*\[\s*["']([a-zA-Z0-9_]+)["']\s*\]\s*=/g;
-const DIRECT_PROSE_TOOL_REF_RE = /(?:^|[\s(])(?:via|run|call|use|cleanup:)\s+`(pg_[a-z0-9_]+)`/gi;
+const DIRECT_PROSE_TOOL_REF_RE =
+  /(?:^|[\s(])(?:via|run|call|use|using|execute|invoke|cleanup:)\s+`(pg_[a-z0-9_]+)`/gi;
 export const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
   "pg_backend_pid",
   "pg_blocking_pids",
@@ -91,6 +92,7 @@ export function sliceChecklistBody(text: string): string {
     "### Category",
     "#### Deterministic Checklist",
     "> **Instructions**:",
+    "Execute exclusively in Code Mode",
   ];
   let earliest = -1;
   for (const marker of markers) {
@@ -155,7 +157,7 @@ export function collectUnknownToolInvocations(
 
 /**
  * Collect direct MCP `pg_<name>(...)` invocations and imperative prose backtick
- * references matching `DIRECT_PROSE_TOOL_REF_RE` (`via`/`run`/`call`/`use`/`cleanup:` `` `pg_<name>` ``)
+ * references matching `DIRECT_PROSE_TOOL_REF_RE` (`via`/`run`/`call`/`use`/`using`/`execute`/`invoke`/`cleanup:` `` `pg_<name>` ``)
  * inside Code Mode checklist bodies (excluding `pg_execute_code` and PostgreSQL
  * SQL built-in calls with scalar arguments, while still flagging direct MCP calls
  * such as `pg_database_size()` / `pg_database_size({ ... })` and prose tool refs).

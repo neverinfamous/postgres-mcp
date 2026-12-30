@@ -265,6 +265,10 @@ introspection Tool Group (6 tools +1 for code mode)
 6. `pg_constraint_analysis()` → verify detects missing PK on `test_audit_log`, unindexed FK on `test_audit_log.employee_id`
 7. `pg_migration_risks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date"]})` → verify data loss risk flagged
 8. 🔴 `pg_dependency_graph({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
-9. 🔴 `pg_cascade_simulator({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`)
+9. 🔴 `pg_topological_sort({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
+10. 🔴 `pg_cascade_simulator({})` → `{success: false, error: "..."}` (Zod validation — missing required `table`)
+11. 🔴 `pg_schema_snapshot({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
+12. 🔴 `pg_constraint_analysis({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error
+13. 🔴 `pg_migration_risks({})` → `{success: false, error: "..."}` (Zod validation — missing required `statements`)
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-introspection.md`.)*
