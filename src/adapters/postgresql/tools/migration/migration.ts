@@ -268,7 +268,7 @@ async function executeMigrationApplyTx(
       ? ""
       : " Failed to persist the 'failed' migration tracking record.";
     throw new QueryError(
-      `Migration "${parsed.version}" failed: ${trimmedMsg}.${rollbackNote}${recordNote}`,
+      `Migration "${sanitizeLogText(parsed.version)}" failed: ${trimmedMsg}.${rollbackNote}${recordNote}`,
     );
   }
 

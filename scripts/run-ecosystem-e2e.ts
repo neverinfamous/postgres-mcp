@@ -39,6 +39,18 @@ function runDocker(
   return typeof out === "string" ? out.trim() : "";
 }
 
+function parseRunningContainerLines(
+  raw: string,
+  running: Set<string>,
+): void {
+  for (const line of raw.split(/\r?\n/)) {
+    const [rawName, state] = line.split("|");
+    if (rawName && state === "true") {
+      running.add(rawName.replace(/^\//, ""));
+    }
+  }
+}
+
 function getRunningContainers(containers: readonly string[]): Set<string> {
   const running = new Set<string>();
   try {
@@ -47,26 +59,21 @@ function getRunningContainers(containers: readonly string[]): Set<string> {
       "pipe",
       15_000,
     );
-    for (const line of out.split(/\r?\n/)) {
-      const [rawName, state] = line.split("|");
-      if (rawName && state === "true") {
-        running.add(rawName.replace(/^\//, ""));
-      }
-    }
+    parseRunningContainerLines(out, running);
   } catch (err: unknown) {
-    // One or more containers may not exist yet; parse any valid stdout lines.
-    if (
-      typeof err === "object" &&
-      err !== null &&
-      "stdout" in err &&
-      typeof err.stdout === "string"
-    ) {
-      for (const line of err.stdout.split(/\r?\n/)) {
-        const [rawName, state] = line.split("|");
-        if (rawName && state === "true") {
-          running.add(rawName.replace(/^\//, ""));
-        }
-      }
+    // One or more containers may not exist yet; parse valid stdout lines and log unexpected daemon errors.
+    const errObj = typeof err === "object" && err !== null ? err : null;
+    if (errObj !== null && "stdout" in errObj && typeof errObj.stdout === "string") {
+      parseRunningContainerLines(errObj.stdout, running);
+    }
+    const stderr =
+      errObj !== null && "stderr" in errObj && typeof errObj.stderr === "string"
+        ? errObj.stderr
+        : "";
+    if (!/no such object/i.test(stderr)) {
+      console.warn(
+        `Warning: docker inspect failed: ${stderr.trim() || (err instanceof Error ? err.message : String(err))}`,
+      );
     }
   }
   return running;
@@ -127,6 +134,7 @@ function main(): void {
       console.log(
         `Starting ecosystem services: ${missingServices.join(", ")}...`,
       );
+      startedServices.push(...missingServices);
       runDocker(
         [
           "compose",
@@ -142,7 +150,6 @@ function main(): void {
         "inherit",
         180_000,
       );
-      startedServices.push(...missingServices);
     } else {
       console.log(
         "All ecosystem containers (pgbouncer, etcd, patroni-1, patroni-2) are already running.",

@@ -345,6 +345,10 @@ export const UserPrivilegesOutputSchema = z
     count: z.number().optional().describe("Number of users returned"),
     limited: z.boolean().optional().describe("Whether results were truncated"),
     summary: z.boolean().optional().describe("Whether summary mode was used"),
+    warnings: z
+      .array(z.string())
+      .optional()
+      .describe("Non-fatal privilege or partial-probe warnings"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
@@ -451,6 +455,10 @@ export const EncryptionStatusOutputSchema = z
       })
       .optional()
       .describe("SSL certificate paths"),
+    warnings: z
+      .array(z.string())
+      .optional()
+      .describe("Non-fatal privilege or partial-probe warnings"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })

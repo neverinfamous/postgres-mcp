@@ -361,7 +361,7 @@ async function executeTransactionStatements(
       stmt.params,
     );
     results.push({
-      sql: stmt.sql,
+      sql: redactPgSqlLiterals(stmt.sql),
       rowsAffected:
         typeof result.rowsAffected === "string"
           ? Number.parseInt(result.rowsAffected, 10)

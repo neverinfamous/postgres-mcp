@@ -103,7 +103,8 @@ async function handleCitextListColumns(
 ): Promise<Record<string, unknown>> {
   const parsed: unknown = CitextListColumnsSchema.parse(params);
   const record = isRecord(parsed) ? parsed : {};
-  const schema = asOptionalString(record["schema"]);
+  const rawSchema = asOptionalString(record["schema"])?.trim();
+  const schema = rawSchema !== undefined && rawSchema !== "" ? rawSchema : undefined;
   const table = asOptionalString(record["table"]);
   const effectiveLimit = validateCitextLimit(record["limit"]);
 

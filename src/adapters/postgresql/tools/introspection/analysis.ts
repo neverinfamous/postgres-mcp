@@ -12,10 +12,12 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataQualifiedIdentifier,
+  fenceMetadataSqlExpr,
   fenceMetadataType,
 } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -110,6 +112,9 @@ async function checkUnindexedFks(
       AND NOT EXISTS (
         SELECT 1 FROM pg_index ix
         WHERE ix.indrelid = t.oid
+          AND ix.indisvalid = true
+          AND ix.indpred IS NULL
+          AND ix.indnkeyatts >= array_length(c.conkey, 1)
           AND c.conkey <@ (ix.indkey::smallint[])[0 : array_length(c.conkey, 1) - 1]
       )
       ${filter.schemaWhere} ${filter.tableWhere.replace("c.relname", "t.relname")}
@@ -173,19 +178,22 @@ async function checkMissingNotNull(
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
     findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
-      const qName = qualifiedName(
-        asString(row["schema"]),
-        asString(row["table_name"]),
-      );
+      const rawSchema = asString(row["schema"]);
+      const rawTable = asString(row["table_name"]);
+      const rawCol = asString(row["column_name"]);
+      const qName = qualifiedName(rawSchema, rawTable);
       const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
-      const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
+      const colName = fenceMetadataIdentifier(rawCol, nonce);
       const typeName = fenceMetadataType(asString(row["type"]), nonce);
       return {
         type: "missing_not_null",
         severity: "info",
         table: safeTable,
         description: `Column '${colName}' (${typeName}) is nullable but commonly expected to be NOT NULL`,
-        suggestion: `ALTER TABLE ${safeTable} ALTER COLUMN "${colName}" SET NOT NULL`,
+        suggestion: fenceMetadataSqlExpr(
+          `ALTER TABLE ${quoteCatalogIdentifier(rawSchema)}.${quoteCatalogIdentifier(rawTable)} ALTER COLUMN ${quoteCatalogIdentifier(rawCol)} SET NOT NULL`,
+          nonce,
+        ),
       };
     }),
   };
@@ -235,18 +243,22 @@ async function checkRedundantIndexes(
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
     findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
-      const schemaName = asString(row["schema"]);
-      const qName = qualifiedName(schemaName, asString(row["table_name"]));
+      const rawSchema = asString(row["schema"]);
+      const rawTable = asString(row["table_name"]);
+      const rawRedundant = asString(row["redundant_index"]);
+      const qName = qualifiedName(rawSchema, rawTable);
       const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
-      const safeSchema = fenceMetadataIdentifier(schemaName, nonce);
-      const redundant = fenceMetadataIdentifier(asString(row["redundant_index"]), nonce);
+      const redundant = fenceMetadataIdentifier(rawRedundant, nonce);
       const covering = fenceMetadataIdentifier(asString(row["covering_index"]), nonce);
       return {
         type: "redundant",
         severity: "warning",
         table: safeTable,
         description: `Index '${redundant}' is redundant because its leading columns are covered by '${covering}'`,
-        suggestion: `DROP INDEX IF EXISTS "${safeSchema}"."${redundant}"`,
+        suggestion: fenceMetadataSqlExpr(
+          `DROP INDEX IF EXISTS ${quoteCatalogIdentifier(rawSchema)}.${quoteCatalogIdentifier(rawRedundant)}`,
+          nonce,
+        ),
       };
     }),
   };
@@ -283,18 +295,21 @@ async function checkMissingFks(
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
     findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
-      const qName = qualifiedName(
-        asString(row["schema"]),
-        asString(row["table_name"]),
-      );
+      const rawSchema = asString(row["schema"]);
+      const rawTable = asString(row["table_name"]);
+      const rawCol = asString(row["column_name"]);
+      const qName = qualifiedName(rawSchema, rawTable);
       const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
-      const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
+      const colName = fenceMetadataIdentifier(rawCol, nonce);
       return {
         type: "missing_fk",
         severity: "info",
         table: safeTable,
         description: `Column '${colName}' follows foreign-key naming (*_id) without a foreign key constraint`,
-        suggestion: `Add a FOREIGN KEY constraint on ${safeTable} ("${colName}") if it references another table`,
+        suggestion: fenceMetadataSqlExpr(
+          `Add a FOREIGN KEY constraint on ${quoteCatalogIdentifier(rawSchema)}.${quoteCatalogIdentifier(rawTable)} (${quoteCatalogIdentifier(rawCol)}) if it references another table`,
+          nonce,
+        ),
       };
     }),
   };

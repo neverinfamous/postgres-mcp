@@ -29,7 +29,6 @@ interface ProductionRecommendation {
 
 interface SettingEntry {
   value: string;
-  unit: string | null;
 }
 
 interface MemoryContextEntry {
@@ -221,7 +220,6 @@ function redactAndFenceSettingsRows(
 
     settingsMap.set(name, {
       value: redactedSetting,
-      unit: asNullableString(row["unit"]),
     });
 
     for (const field of ["name", "short_desc", "category"] as const) {

@@ -67,14 +67,19 @@ async function fetchBatchedPartitionMeta(
        COALESCE(def.default_live_tuples, 0) AS default_live_tuples
      FROM unnest($1::text[]) AS p(parent_table)
      LEFT JOIN LATERAL (
-       SELECT pn.nspname AS default_schema,
-              c.relname AS default_partition,
-              pg_stat_get_live_tuples(c.oid) AS default_live_tuples
-       FROM pg_inherits i
-       JOIN pg_class c ON c.oid = i.inhrelid
-       JOIN pg_namespace pn ON pn.oid = c.relnamespace
-       WHERE i.inhparent = to_regclass(p.parent_table)
-         AND c.relname LIKE '%\\_default' ESCAPE '\\'
+       SELECT sub.default_schema, sub.default_partition, sub.default_live_tuples
+       FROM (
+         SELECT pn.nspname AS default_schema,
+                c.relname AS default_partition,
+                pg_stat_get_live_tuples(c.oid) AS default_live_tuples,
+                (c.relpartbound IS NOT NULL AND pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT') AS is_default_bound
+         FROM pg_inherits i
+         JOIN pg_class c ON c.oid = i.inhrelid
+         JOIN pg_namespace pn ON pn.oid = c.relnamespace
+         WHERE i.inhparent = to_regclass(p.parent_table)
+       ) sub
+       WHERE sub.is_default_bound OR sub.default_partition LIKE '%\\_default' ESCAPE '\\'
+       ORDER BY sub.is_default_bound DESC
        LIMIT 1
      ) def ON TRUE`,
     [parentTables],

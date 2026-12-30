@@ -34,7 +34,7 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_vacuum",
     description:
-      "Run VACUUM to reclaim storage and update visibility map. Use analyze: true to also update statistics. Verbose output goes to PostgreSQL server logs.",
+      "Run VACUUM to reclaim storage and update visibility map. Use analyze: true to also update statistics. When schema is specified, table is required. Verbose output goes to PostgreSQL server logs.",
     group: "admin",
     inputSchema: VacuumSchemaBase,
     outputSchema: VacuumOutputSchema,
@@ -45,6 +45,12 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = VacuumSchema.parse(params);
         const { table, schema, full, verbose, analyze, skipLocked, truncate } =
           parsed;
+
+        if (schema !== undefined && schema.trim() !== "" && table === undefined) {
+          return new ValidationError(
+            "table is required when schema is specified",
+          ).toResponse();
+        }
 
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 2, "Starting VACUUM...");
@@ -83,7 +89,7 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           message,
           ...(table !== undefined && { table }),
-          ...(schema !== undefined && { schema }),
+          ...(table !== undefined && schema !== undefined && { schema }),
           ...(verbose === true && {
             hint: "Verbose output written to PostgreSQL server logs",
           }),
@@ -101,7 +107,7 @@ export function createVacuumAnalyzeTool(
   return {
     name: "pg_vacuum_analyze",
     description:
-      "Run VACUUM and ANALYZE together for optimal performance. Verbose output goes to PostgreSQL server logs.",
+      "Run VACUUM and ANALYZE together for optimal performance. When schema is specified, table is required. Verbose output goes to PostgreSQL server logs.",
     group: "admin",
     inputSchema: VacuumSchemaBase,
     outputSchema: VacuumOutputSchema,
@@ -111,6 +117,12 @@ export function createVacuumAnalyzeTool(
       try {
         const parsed = VacuumSchema.parse(params);
         const { table, schema, verbose, full, skipLocked, truncate } = parsed;
+
+        if (schema !== undefined && schema.trim() !== "" && table === undefined) {
+          return new ValidationError(
+            "table is required when schema is specified",
+          ).toResponse();
+        }
 
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 2, "Starting VACUUM ANALYZE...");
@@ -149,7 +161,7 @@ export function createVacuumAnalyzeTool(
           success: true,
           message,
           ...(table !== undefined && { table }),
-          ...(schema !== undefined && { schema }),
+          ...(table !== undefined && schema !== undefined && { schema }),
           ...(verbose === true && {
             hint: "Verbose output written to PostgreSQL server logs",
           }),
@@ -164,7 +176,8 @@ export function createVacuumAnalyzeTool(
 export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_analyze",
-    description: "Update table statistics for the query planner.",
+    description:
+      "Update table statistics for the query planner. When schema is specified, table is required.",
     group: "admin",
     inputSchema: AnalyzeSchemaBase,
     outputSchema: AnalyzeOutputSchema,
@@ -182,6 +195,12 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
         ) {
           return new ValidationError(
             "table is required when columns is specified",
+          ).toResponse();
+        }
+
+        if (schema !== undefined && schema.trim() !== "" && table === undefined) {
+          return new ValidationError(
+            "table is required when schema is specified",
           ).toResponse();
         }
 
@@ -217,7 +236,7 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           message: "ANALYZE completed",
           ...(table !== undefined && { table }),
-          ...(schema !== undefined && { schema }),
+          ...(table !== undefined && schema !== undefined && { schema }),
           ...(columns !== undefined && columns.length > 0 && { columns }),
           ...(verbose === true && {
             hint: "Verbose output written to PostgreSQL server logs",

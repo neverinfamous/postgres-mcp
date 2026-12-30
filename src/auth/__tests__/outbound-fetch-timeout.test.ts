@@ -92,6 +92,23 @@ describe("outbound-fetch defensive request timeout", () => {
     );
   });
 
+  it("rejects 3xx redirect responses cleanly without unhandled stream error", async () => {
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(302, { location: "https://example.com/other" });
+        res.end();
+      },
+      async (baseUrl) => {
+        await expect(
+          pinnedFetch(`${baseUrl}/redirect`, undefined, {
+            allowLoopback: true,
+            timeoutMs: 2000,
+          }),
+        ).rejects.toThrow(/Disallowed HTTP redirect \(302\)/);
+      },
+    );
+  });
+
   it("rejects deeply nested JSON responses in readBoundedJson before JSON.parse", async () => {
     const deepPayload = "[".repeat(10_000) + "]".repeat(10_000);
     const resp = new Response(deepPayload, {

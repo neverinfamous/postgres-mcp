@@ -273,19 +273,41 @@ export function createUnusedIndexesTool(
 }
 
 function buildDuplicateIndexesCte(schemaFilter: string): string {
+  // [INVARIANT]: oidvector/int2vector casts are 0-based in PostgreSQL; array slices in buildDuplicateIndexesJoinCond are 1-based.
   return `WITH index_cols AS (
     SELECT n.nspname as schemaname, t.relname as tablename, i.relname as indexname,
            i.oid as index_oid, i.relam as relam,
-           array_agg(a.attname ORDER BY k.n) FILTER (WHERE k.n <= idx.indnkeyatts) as columns
+           array_agg(a.attname ORDER BY k.n) FILTER (WHERE k.n <= idx.indnkeyatts) as columns,
+           (idx.indclass::oid[])[0 : idx.indnkeyatts - 1] as indclass_keys,
+           (idx.indcollation::oid[])[0 : idx.indnkeyatts - 1] as indcollation_keys,
+           (idx.indoption::int2[])[0 : idx.indnkeyatts - 1] as indoption_keys
     FROM pg_class t
     JOIN pg_namespace n ON t.relnamespace = n.oid
     JOIN pg_index idx ON t.oid = idx.indrelid
     JOIN pg_class i ON idx.indexrelid = i.oid
     CROSS JOIN LATERAL unnest(idx.indkey) WITH ORDINALITY AS k(attnum, n)
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-    WHERE t.relkind IN ('r', 'p', 'm') AND idx.indexprs IS NULL AND idx.indpred IS NULL ${schemaFilter}
-    GROUP BY n.nspname, t.relname, i.relname, i.oid, i.relam
+    WHERE t.relkind IN ('r', 'p', 'm')
+      AND idx.indisvalid = true
+      AND idx.indexprs IS NULL
+      AND idx.indpred IS NULL ${schemaFilter}
+    GROUP BY n.nspname, t.relname, i.relname, i.oid, i.relam, idx.indclass, idx.indcollation, idx.indoption, idx.indnkeyatts
   )`;
+}
+
+function buildDuplicateIndexesJoinCond(): string {
+  const keysMatch = (lhs: string, rhs: string, prefixLen?: string): string => {
+    const slice = (col: string): string =>
+      prefixLen !== undefined ? `${col}[1:${prefixLen}]` : col;
+    return `(${slice(`${lhs}.columns`)} = ${rhs}.columns AND ${slice(`${lhs}.indclass_keys`)} = ${rhs}.indclass_keys AND ${slice(`${lhs}.indcollation_keys`)} = ${rhs}.indcollation_keys AND ${slice(`${lhs}.indoption_keys`)} = ${rhs}.indoption_keys)`;
+  };
+  return `FROM index_cols a
+      JOIN index_cols b ON a.schemaname = b.schemaname
+        AND a.tablename = b.tablename AND a.relam = b.relam
+        AND a.indexname < b.indexname
+        AND (${keysMatch("a", "b")}
+          OR ${keysMatch("a", "b", "array_length(b.columns, 1)")}
+          OR ${keysMatch("b", "a", "array_length(a.columns, 1)")})`;
 }
 
 export async function handleDuplicateIndexes(
@@ -306,13 +328,7 @@ export async function handleDuplicateIndexes(
           `AND n.nspname = $${String(queryParams.length)}`)
         : "AND n.nspname NOT IN ('pg_catalog', 'information_schema')";
     const cte = buildDuplicateIndexesCte(schemaFilter);
-    const joinCond = `FROM index_cols a
-      JOIN index_cols b ON a.schemaname = b.schemaname
-        AND a.tablename = b.tablename AND a.relam = b.relam
-        AND a.indexname < b.indexname
-        AND (a.columns = b.columns
-          OR a.columns[1:array_length(b.columns, 1)] = b.columns
-          OR b.columns[1:array_length(a.columns, 1)] = a.columns)`;
+    const joinCond = buildDuplicateIndexesJoinCond();
 
     const result = await adapter.executeQuery(
       `${cte},

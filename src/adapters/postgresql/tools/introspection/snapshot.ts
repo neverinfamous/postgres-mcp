@@ -250,8 +250,8 @@ function fetchSnapshotSecondaryObjects(
     query("types", `WITH top_types AS (
       SELECT t.oid, n.nspname AS schema, t.typname AS name, t.typtype
       FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-      WHERE t.typtype IN ('e', 'c', 'd', 'r') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-        ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
+      WHERE t.typtype IN ('e', 'c', 'd', 'r')
+        ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
       ORDER BY n.nspname, t.typname ${ctx.limitClause}
     )
     SELECT schema, name,

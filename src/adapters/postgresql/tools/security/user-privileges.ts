@@ -15,7 +15,11 @@ import type {
 } from "../../../../types/index.js";
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asNullableIsoString, asString } from "../../../../utils/type-guards.js";
+import {
+  asNullableIsoString,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   sanitizeLogText,
@@ -31,6 +35,7 @@ import {
 async function fetchRoleMembershipsBatch(
   adapter: PostgresAdapter,
   roleNames: readonly string[],
+  warnings: string[],
 ): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>();
   if (roleNames.length === 0) return map;
@@ -58,6 +63,7 @@ async function fetchRoleMembershipsBatch(
     }
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
+    warnings.push("Insufficient privilege (42501) to fetch role memberships.");
     logger.warn("Failed to fetch role memberships", {
       error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
@@ -68,6 +74,7 @@ async function fetchRoleMembershipsBatch(
 async function fetchRoleGrantCountsBatch(
   adapter: PostgresAdapter,
   roleNames: readonly string[],
+  warnings: string[],
 ): Promise<Map<string, number>> {
   const map = new Map<string, number>();
   if (roleNames.length === 0) return map;
@@ -82,10 +89,11 @@ async function fetchRoleGrantCountsBatch(
       [roleNames],
     );
     for (const row of grantsResult.rows ?? []) {
-      map.set(asString(row["grantee"]), Number(row["cnt"] ?? 0));
+      map.set(asString(row["grantee"]), asNumber(row["cnt"], 0));
     }
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
+    warnings.push("Insufficient privilege (42501) to fetch role grant counts.");
     logger.warn("Failed to fetch role grant counts", {
       error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
@@ -96,6 +104,7 @@ async function fetchRoleGrantCountsBatch(
 async function fetchRoleTableGrantsBatch(
   adapter: PostgresAdapter,
   roleNames: readonly string[],
+  warnings: string[],
 ): Promise<{
   grants: Map<string, Record<string, unknown>[]>;
   truncatedRoles: Set<string>;
@@ -145,6 +154,7 @@ async function fetchRoleTableGrantsBatch(
     }
   } catch (error: unknown) {
     if (getPgSqlState(error) !== "42501") throw error;
+    warnings.push("Insufficient privilege (42501) to fetch role table grants.");
     logger.warn("Failed to fetch role table grants", {
       error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
@@ -282,14 +292,19 @@ async function handleUserPrivileges(
       }
     }
 
+    const warnings: string[] = [];
     const roleRows = await fetchRolesRows(adapter, user, resultLimit);
     const roleNames = roleRows.map((r) => asString(r["role_name"]));
     const [membershipsMap, grantCountsMap, tableGrantsResult, totalCountResult] =
       await Promise.all([
-        includeRoles ? fetchRoleMembershipsBatch(adapter, roleNames) : new Map<string, string[]>(),
-        summary ? fetchRoleGrantCountsBatch(adapter, roleNames) : new Map<string, number>(),
+        includeRoles
+          ? fetchRoleMembershipsBatch(adapter, roleNames, warnings)
+          : new Map<string, string[]>(),
+        summary
+          ? fetchRoleGrantCountsBatch(adapter, roleNames, warnings)
+          : new Map<string, number>(),
         !summary && includeGrants
-          ? fetchRoleTableGrantsBatch(adapter, roleNames)
+          ? fetchRoleTableGrantsBatch(adapter, roleNames, warnings)
           : { grants: new Map<string, Record<string, unknown>[]>(), truncatedRoles: new Set<string>() },
         !user
           ? adapter.executeQuery(`SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`)
@@ -312,7 +327,7 @@ async function handleUserPrivileges(
     const limited =
       !user &&
       totalCountResult !== null &&
-      Number(totalCountResult.rows?.[0]?.["cnt"] ?? 0) > resultLimit;
+      asNumber(totalCountResult.rows?.[0]?.["cnt"], 0) > resultLimit;
 
     return {
       success: true,
@@ -320,6 +335,7 @@ async function handleUserPrivileges(
       count: userPrivileges.length,
       summary,
       ...(limited ? { limited: true } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } catch (err) {
     return formatHandlerErrorResponse(err, {

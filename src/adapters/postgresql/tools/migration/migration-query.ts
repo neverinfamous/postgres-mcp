@@ -164,6 +164,14 @@ async function findMigrationForRollback(
       `Migration "${safeVersion}" (id: ${String(rowId)}) has already been rolled back.`,
     );
   }
+  if (rowStatus !== "applied") {
+    const nonce = createResponseFenceNonce();
+    const safeVersion = fenceMigrationField(rowVersion, 256, nonce);
+    const safeStatus = fenceMigrationField(rowStatus, 64, nonce);
+    throw new ValidationError(
+      `Migration "${safeVersion}" (id: ${String(rowId)}) has status "${safeStatus}" and cannot be rolled back; only "applied" migrations may execute rollback SQL.`,
+    );
+  }
   if (rollbackSql === null) {
     const safeVersion = fenceMigrationField(rowVersion, 256, createResponseFenceNonce());
     throw new ValidationError(
@@ -183,6 +191,8 @@ async function handleMigrationRollback(
   const targetSchema = resolveMigrationSchema(parsed.schema);
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
   const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
+
+  await assertMigrationSchemaExists(adapter, targetSchema);
 
   const tableCheck = await adapter.executeQuery(
     `SELECT EXISTS (
@@ -234,7 +244,8 @@ export function createMigrationRollbackTool(
   return {
     name: "pg_migration_rollback",
     description:
-      "Roll back a specific migration by ID or version. " +
+      "Roll back a specific applied migration by ID or version. " +
+      "Only migrations with status 'applied' may be rolled back. " +
       "Executes the stored rollback_sql in a transaction and updates status to 'rolled_back'. " +
       "Use dryRun: true to preview the rollback SQL without executing.",
     group: "migration",

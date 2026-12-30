@@ -16,7 +16,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asString } from "../../../../utils/type-guards.js";
+import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   SecurityAuditSchemaBase,
@@ -122,7 +122,7 @@ async function checkSuperuserFinding(
     const superResult = await adapter.executeQuery(`
       SELECT count(*) as cnt FROM pg_roles WHERE rolsuper = true
     `);
-    const superCount = Number(superResult.rows?.[0]?.["cnt"] ?? 0);
+    const superCount = asNumber(superResult.rows?.[0]?.["cnt"], 0);
     return {
       check: "Superuser Exposure",
       severity: superCount > 2 ? "warning" : "info",
@@ -154,7 +154,7 @@ async function checkPasswordlessRolesFinding(
       WHERE rolcanlogin = true
         AND rolpassword IS NULL
     `);
-    const noPwCount = Number(noPwResult.rows?.[0]?.["cnt"] ?? 0);
+    const noPwCount = asNumber(noPwResult.rows?.[0]?.["cnt"], 0);
     if (noPwCount > 0) {
       return {
         check: "Passwordless Login Roles",
@@ -193,7 +193,7 @@ async function checkHbaTrustFinding(
       WHERE error IS NULL
         AND auth_method = 'trust'
     `);
-    const trustCount = Number(hbaResult.rows?.[0]?.["cnt"] ?? 0);
+    const trustCount = asNumber(hbaResult.rows?.[0]?.["cnt"], 0);
     if (trustCount > 0) {
       return {
         check: "HBA Trust Authentication",
@@ -320,7 +320,7 @@ export function createSecurityFirewallStatusTool(
           for (const row of rows) {
             const type = asString(row["type"]);
             const method = asString(row["auth_method"]);
-            const cnt = Number(row["cnt"] ?? 0);
+            const cnt = asNumber(row["cnt"], 0);
 
             rulesByTypeMap.set(type, (rulesByTypeMap.get(type) ?? 0) + cnt);
             authMethodsMap.set(method, (authMethodsMap.get(method) ?? 0) + cnt);

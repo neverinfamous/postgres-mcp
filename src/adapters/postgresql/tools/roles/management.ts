@@ -16,7 +16,12 @@ import type {
 import { readOnly, admin, destructive } from "../../../../utils/annotations.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asBoolean, asString } from "../../../../utils/type-guards.js";
+import {
+  asBoolean,
+  asNullableNumber,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   sanitizeLogText,
@@ -135,7 +140,7 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
             createrole: asBoolean(row["createrole"]),
             replication: asBoolean(row["replication"]),
             bypassrls: asBoolean(row["bypassrls"]),
-            connectionLimit: Number(row["connectionLimit"] ?? -1),
+            connectionLimit: asNullableNumber(row["connectionLimit"]) ?? -1,
             validUntil: toIsoOrNull(row["validUntil"]),
           }),
         );
@@ -387,9 +392,9 @@ export function createRoleAttributesTool(
             replication: asBoolean(row["replication"]),
             bypassrls: asBoolean(row["bypassrls"]),
             inherit: asBoolean(row["inherit"]),
-            connectionLimit: Number(row["connectionLimit"] ?? -1),
+            connectionLimit: asNullableNumber(row["connectionLimit"]) ?? -1,
             validUntil: toIsoOrNull(row["validUntil"]),
-            oid: Number(row["oid"]),
+            oid: asNumber(row["oid"]),
           },
         };
       } catch (err) {

@@ -160,16 +160,12 @@ export const CronScheduleSchema = z.preprocess(
         error: "Either command, sql, or query must be provided",
       },
     )
-    .refine(
-      (data) => {
-        const error = validateIntervalSchedule(String(data.schedule));
-        return error === undefined;
-      },
-      {
-        error:
-          "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
-      },
-    )
+    .superRefine((data, ctx) => {
+      const err = validateIntervalSchedule(String(data.schedule));
+      if (err !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+      }
+    })
     .transform((data) => {
       const resolvedJobName = data.jobName ?? data.name;
       return {
@@ -231,16 +227,12 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
         error: "Either database or db must be provided",
       },
     )
-    .refine(
-      (data) => {
-        const error = validateIntervalSchedule(String(data.schedule));
-        return error === undefined;
-      },
-      {
-        error:
-          "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
-      },
-    )
+    .superRefine((data, ctx) => {
+      const err = validateIntervalSchedule(String(data.schedule));
+      if (err !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+      }
+    })
     .transform((data) => {
       const resolvedJobName = data.jobName ?? data.name;
       return {
@@ -320,17 +312,13 @@ export const CronAlterJobSchema = z
     username: z.string().optional().describe("New username"),
     active: z.boolean().optional().describe("Enable/disable the job"),
   })
-  .refine(
-    (data) => {
-      if (data.schedule === undefined) return true;
-      const error = validateIntervalSchedule(data.schedule);
-      return error === undefined;
-    },
-    {
-      error:
-        "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
-    },
-  )
+  .superRefine((data, ctx) => {
+    if (data.schedule === undefined) return;
+    const err = validateIntervalSchedule(data.schedule);
+    if (err !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+    }
+  })
   .refine(
     (data) =>
       data.jobId !== undefined ||

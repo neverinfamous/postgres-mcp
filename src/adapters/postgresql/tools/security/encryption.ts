@@ -169,6 +169,7 @@ async function handleEncryptionStatus(
   try {
     EncryptionStatusSchema.parse(params);
 
+    let pgcryptoWarning: string | undefined;
     const [settingsResult, pgcryptoResult] = await Promise.all([
       adapter.executeQuery(`
         SELECT name, setting
@@ -186,6 +187,8 @@ async function handleEncryptionStatus(
           if (getPgSqlState(err) !== "42501") {
             throw err;
           }
+          pgcryptoWarning =
+            "Insufficient privilege (42501) to probe pg_extension for pgcrypto availability.";
           logger.warn("pg_security_encryption_status lacks privilege to probe pgcrypto extension", {
             error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
           });
@@ -219,6 +222,7 @@ async function handleEncryptionStatus(
       sslEnabled,
       passwordEncryption,
       pgcryptoAvailable,
+      ...(pgcryptoWarning !== undefined ? { warnings: [pgcryptoWarning] } : {}),
       encryptionSettings: {
         ssl: settings["ssl"],
         password_encryption: passwordEncryption,

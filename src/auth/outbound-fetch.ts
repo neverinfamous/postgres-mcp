@@ -243,11 +243,15 @@ function attachBoundedResponseReader(
   finishOk: (response: Response) => void,
 ): void {
   const status = res.statusCode ?? 500;
+  // [INVARIANT]: Attach error listener before early destroys and omit the error arg on res.destroy() so redirects/oversized bodies cannot emit ERR_UNHANDLED_ERROR.
+  res.on("error", (err) => {
+    finishErr(err);
+  });
   if (status >= 300 && status < 400) {
     const redirectErr = new Error(
       `Disallowed HTTP redirect (${String(status)}) on auth fetch`,
     );
-    res.destroy(redirectErr);
+    res.destroy();
     req.destroy(redirectErr);
     finishErr(redirectErr);
     return;
@@ -260,15 +264,12 @@ function attachBoundedResponseReader(
       const sizeErr = new Error(
         `Auth response exceeds maximum allowed size (${String(maxBytes)} bytes)`,
       );
-      res.destroy(sizeErr);
+      res.destroy();
       req.destroy(sizeErr);
       finishErr(sizeErr);
       return;
     }
     chunks.push(chunk);
-  });
-  res.on("error", (err) => {
-    finishErr(err);
   });
   res.on("close", () => {
     if (!res.complete) {

@@ -348,21 +348,28 @@ function checkUndefinedObjectToolSpecific(
   }
 }
 
+const SCHEMA_DOES_NOT_EXIST_RE = /schema ["']([^"']+)["'] does not exist/i;
+
 export function checkUndefinedObjectErrors(
   error: Error,
   pgCode: string | undefined,
   msg: string,
   context: ErrorContext,
 ): void {
-  if (pgCode !== "42704" && !/does not exist/i.test(msg)) return;
+  if (pgCode !== "42704" && pgCode !== "3F000" && !/does not exist/i.test(msg)) {
+    return;
+  }
 
-  if (/schema ["'].*["'] does not exist/i.test(msg)) {
-    const schemaMatch = /schema ["']([^"']+)["']/i.exec(msg);
+  const schemaMatch = SCHEMA_DOES_NOT_EXIST_RE.exec(msg);
+  if (pgCode === "3F000" || schemaMatch !== null) {
     const schemaName = schemaMatch?.[1] ?? context.schema ?? "unknown";
-    throw new Error(
-      `Schema '${schemaName}' does not exist. Create it with pg_create_schema or use pg_list_schemas to see available schemas.`,
-      { cause: error },
-    );
+    const hint =
+      schemaMatch !== null
+        ? "Create it with pg_create_schema or use pg_list_schemas to see available schemas."
+        : "Use pg_list_objects with type 'table' to see available schemas.";
+    throw new Error(`Schema '${schemaName}' does not exist. ${hint}`, {
+      cause: error,
+    });
   }
 
   if (/^Collection ['"][^'"]+['"] does not exist/i.test(msg)) {
@@ -413,14 +420,6 @@ export function checkPrivilegeAndMiscErrors(
   if (pgCode === "42501" || /permission denied/i.test(msg)) {
     throw new Error(
       `Permission denied: ${msg}. The current user lacks the necessary privileges to perform this operation or access this object.`,
-      { cause: error },
-    );
-  }
-  if (pgCode === "3F000") {
-    const match = /schema "([^"]+)"/i.exec(msg);
-    const schemaName = match?.[1] ?? context.schema ?? "unknown";
-    throw new Error(
-      `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
       { cause: error },
     );
   }

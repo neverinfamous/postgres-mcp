@@ -208,8 +208,11 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
 
         const tableRef = escapeTableRef(collection, schemaName);
         const jsonDocs = documents.map((doc) => {
-          doc["_id"] ??= crypto.randomUUID().replace(/-/g, "");
-          return JSON.stringify(doc);
+          const withId =
+            doc["_id"] !== undefined
+              ? doc
+              : { ...doc, _id: crypto.randomUUID().replace(/-/g, "") };
+          return JSON.stringify(withId);
         });
         await adapter.executeQuery(
           `INSERT INTO ${tableRef} (doc) SELECT * FROM unnest($1::jsonb[])`,

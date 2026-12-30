@@ -34,8 +34,9 @@ export function parseSchemaAndTable(
   table: string,
   schema: string | undefined,
 ): { resolvedTable: string; resolvedSchema: string | undefined } {
+  const trimmedSchema = schema?.trim();
   const normalizedSchema =
-    schema !== undefined && schema.trim() !== "" ? schema : undefined;
+    trimmedSchema !== undefined && trimmedSchema !== "" ? trimmedSchema : undefined;
   if (!table.includes(".")) {
     return { resolvedTable: table, resolvedSchema: normalizedSchema };
   }

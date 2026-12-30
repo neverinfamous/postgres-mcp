@@ -78,6 +78,21 @@ function hasNestedOperators(obj: Record<string, unknown>, depth = 0): boolean {
   return false;
 }
 
+function assertJsonFilterPrimitive(val: unknown, context: string): string {
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) {
+      throw new ValidationError(`Invalid non-finite numeric operand in ${context}`);
+    }
+    return String(val);
+  }
+  if (typeof val === "string" || typeof val === "boolean") {
+    return String(val);
+  }
+  throw new ValidationError(
+    `Unsupported non-primitive operand in ${context}; expected string, finite number, or boolean.`,
+  );
+}
+
 function parseOperatorFilter(
   field: string,
   opObj: Record<string, unknown>,
@@ -93,6 +108,9 @@ function parseOperatorFilter(
   const compOp = COMPARISON_OPS[op];
   if (compOp !== undefined) {
     if (typeof opVal === "number") {
+      if (!Number.isFinite(opVal)) {
+        throw new ValidationError(`Invalid non-finite numeric operand for ${op}`);
+      }
       return {
         where: `${buildJsonPathCastFloat(field)} ${compOp} $${String(paramOffset + 1)}::float`,
         params: [String(opVal)],
@@ -100,7 +118,7 @@ function parseOperatorFilter(
     }
     return {
       where: `${buildJsonPath(field)} ${compOp} $${String(paramOffset + 1)}`,
-      params: [String(opVal)],
+      params: [assertJsonFilterPrimitive(opVal, op)],
     };
   }
 
@@ -123,7 +141,7 @@ function parseOperatorFilter(
   const lhs = allNumbers ? buildJsonPathCastFloat(field) : buildJsonPath(field);
   return {
     where: `${lhs} ${arrOp} (${placeholders})`,
-    params: opVal.map(String),
+    params: opVal.map((v) => assertJsonFilterPrimitive(v, op)),
   };
 }
 
@@ -197,7 +215,7 @@ export function parseJsonObjectFilter(
       currentOffset += opClause.params.length;
     } else {
       clauses.push(`${buildJsonPath(field)} = $${String(currentOffset + 1)}`);
-      params.push(String(value));
+      params.push(assertJsonFilterPrimitive(value, field));
       currentOffset += 1;
     }
   }

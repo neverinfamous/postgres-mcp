@@ -386,7 +386,7 @@ async function handleStatsSummary(
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const tableCheck = await adapter.executeQuery(
-      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`,
       [schemaName, table],
     );
     if (!tableCheck.rows || tableCheck.rows.length === 0) {

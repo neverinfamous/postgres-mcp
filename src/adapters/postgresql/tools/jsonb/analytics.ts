@@ -20,7 +20,11 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
 import {
   fenceMetadataComment,
@@ -118,7 +122,10 @@ function hasExistingColumnIndex(rows: Record<string, unknown>[], column: string)
     let tokens;
     try {
       tokens = tokenizePgSql(def);
-    } catch {
+    } catch (err: unknown) {
+      logger.debug("Skipping unparseable indexdef in hasExistingColumnIndex", {
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+      });
       return false;
     }
     let depth = 0;

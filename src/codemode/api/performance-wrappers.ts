@@ -28,6 +28,8 @@ import {
 import { assertWriteAllowedInContext } from "../readonly-context.js";
 
 const DAY_DURATION_RE = /^(\d+)\s+days?\s+(.+)$/i;
+const STRICT_INT_SEGMENT_RE = /^\d+$/;
+const STRICT_SEC_SEGMENT_RE = /^\d+(?:\.\d+)?$/;
 const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
 
 function parseDurationStringSeconds(duration: string): number | null {
@@ -38,12 +40,23 @@ function parseDurationStringSeconds(duration: string): number | null {
   const days = dayMatch ? Number.parseInt(dayMatch[1] ?? "0", 10) : 0;
   const timePart = dayMatch ? (dayMatch[2] ?? "") : unsigned;
   const parts = timePart.split(":");
-  if (parts.length < 3) return null;
+  if (parts.length !== 3) return null;
+  const [hoursStr, minsStr, secsStr] = parts;
+  if (
+    hoursStr === undefined ||
+    minsStr === undefined ||
+    secsStr === undefined ||
+    !STRICT_INT_SEGMENT_RE.test(hoursStr) ||
+    !STRICT_INT_SEGMENT_RE.test(minsStr) ||
+    !STRICT_SEC_SEGMENT_RE.test(secsStr)
+  ) {
+    return null;
+  }
   const absSeconds =
     days * 86400 +
-    Number.parseInt(parts[0] ?? "0", 10) * 3600 +
-    Number.parseInt(parts[1] ?? "0", 10) * 60 +
-    Number.parseFloat(parts[2] ?? "0");
+    Number.parseInt(hoursStr, 10) * 3600 +
+    Number.parseInt(minsStr, 10) * 60 +
+    Number.parseFloat(secsStr);
   if (!Number.isFinite(absSeconds)) return null;
   return isNeg ? -absSeconds : absSeconds;
 }

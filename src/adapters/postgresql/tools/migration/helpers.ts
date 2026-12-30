@@ -112,7 +112,7 @@ export function hashMigrationSql(sql: string): string {
 }
 
 /**
- * Check for an already-applied migration with the same SQL hash.
+ * Check for an already-applied or recorded migration with the same SQL hash.
  * Returns { migrationHash, duplicateError } where duplicateError is an error result object if duplicate found, or null if clear.
  */
 export async function checkDuplicateHash(
@@ -132,7 +132,7 @@ export async function checkDuplicateHash(
   const migrationHash = hashMigrationSql(migrationSql);
   const dupCheck = await adapter.executeQuery(
     `SELECT id, version, status FROM ${qualifiedTable}
-     WHERE migration_hash = $1 AND status = 'applied'`,
+     WHERE migration_hash = $1 AND status IN ('applied', 'recorded')`,
     [migrationHash],
   );
   const dupRows = dupCheck.rows ?? [];
@@ -150,7 +150,7 @@ export async function checkDuplicateHash(
         success: false,
         error:
           `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
-          `Use a different migration SQL or roll back the existing one first.`,
+          `Use a different migration SQL (or roll back the existing migration first if its status is 'applied').`,
         code: "DUPLICATE_MIGRATION",
         category: "validation",
         recoverable: true,

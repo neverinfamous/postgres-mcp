@@ -140,15 +140,16 @@ function formatSafeTruncatedQuery(
   const redacted = raw === "" ? "" : sanitizeLogText(redactPgSqlLiterals(raw));
   const effectiveMax = truncateLen === null ? 4096 : Math.min(truncateLen, 4096);
   const queryTruncated = raw.length > effectiveMax || redacted.length > effectiveMax;
+  const baseLimit = queryTruncated && effectiveMax === 4096 ? 4093 : effectiveMax;
   const base =
-    redacted.length > effectiveMax
-      ? redacted.substring(0, effectiveMax)
+    redacted.length > baseLimit
+      ? redacted.substring(0, baseLimit)
       : redacted;
   const truncatedQuery = queryTruncated ? base + "..." : base;
   const query =
     truncatedQuery === ""
       ? ""
-      : fenceUntrustedContent(truncatedQuery, 4096, nonce);
+      : fenceUntrustedContent(truncatedQuery, Math.max(4096, effectiveMax + 3), nonce);
   return { query, queryTruncated };
 }
 

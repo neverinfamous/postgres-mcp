@@ -394,6 +394,23 @@ export function collectToolReferenceSectionDrift(
   return drift.sort();
 }
 
+function collectLinePrefixDrift(
+  fileName: string,
+  lineNumber: number,
+  line: string,
+  hits: StaleCountHit[],
+): void {
+  for (const re of TEMP_OBJECT_PREFIX_RES) {
+    re.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(line)) !== null) {
+      if (match[1] !== undefined) {
+        hits.push({ file: fileName, line: lineNumber, match: match[1] });
+      }
+    }
+  }
+}
+
 /**
  * Flag non-`README.md` checklist lines calling `pg_create_schema`/`pg.schema.createSchema`
  * with a `temp_schema_*` name or `pg_create_view`/`pg.schema.createView` with a
@@ -407,16 +424,7 @@ export function collectTempObjectPrefixDrift(
     if (file.name.toLowerCase() === "readme.md") continue;
     const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
     for (let idx = 0; idx < lines.length; idx++) {
-      const line = lines[idx] ?? "";
-      for (const re of TEMP_OBJECT_PREFIX_RES) {
-        re.lastIndex = 0;
-        let match: RegExpExecArray | null;
-        while ((match = re.exec(line)) !== null) {
-          if (match[1] !== undefined) {
-            hits.push({ file: file.name, line: idx + 1, match: match[1] });
-          }
-        }
-      }
+      collectLinePrefixDrift(file.name, idx + 1, lines[idx] ?? "", hits);
     }
   }
   return hits;

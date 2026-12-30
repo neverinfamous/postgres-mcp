@@ -96,20 +96,19 @@ export function redactPatroniPayload(
   nonce: string = createResponseFenceNonce(),
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
-  if (value instanceof Date) return asNullableIsoString(value);
-  if (Array.isArray(value)) {
-    const mapped = value.map((item) =>
-      redactPatroniPayload(item, depth + 1, nonce),
-    );
-    return depth === 0 ? redactSensitiveValue(mapped) : mapped;
+  // [INVARIANT]: Run redactSensitiveValue once at the root BEFORE leaf slicing/fencing so SQL literals past char 4096 are redacted and fence tags are not re-scanned.
+  const source = depth === 0 ? redactSensitiveValue(value) : value;
+  if (source instanceof Date) return asNullableIsoString(source);
+  if (Array.isArray(source)) {
+    return source.map((item) => redactPatroniPayload(item, depth + 1, nonce));
   }
-  if (!isRecord(value)) {
-    return typeof value === "string"
-      ? fenceUntrustedContent(sanitizeLogText(value), 4096, nonce)
-      : value;
+  if (!isRecord(source)) {
+    return typeof source === "string"
+      ? fenceUntrustedContent(sanitizeLogText(source), 4096, nonce)
+      : source;
   }
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
+  for (const [k, v] of Object.entries(source)) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
     if (PATRONI_SECRET_KEYS.has(k.toLowerCase())) {
       out[k] = "[REDACTED]";
@@ -117,7 +116,7 @@ export function redactPatroniPayload(
       out[k] = redactPatroniPayload(v, depth + 1, nonce);
     }
   }
-  return depth === 0 ? redactSensitiveValue(out) : out;
+  return out;
 }
 
 /**

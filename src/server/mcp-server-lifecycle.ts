@@ -334,7 +334,7 @@ export function initAuditSubsystem(params: InitAuditParams): InitAuditResult {
       allowedIoRoots,
     );
     logger.info("Audit logging enabled", {
-      path: auditConfig.logPath,
+      path: sanitizeLogText(auditConfig.logPath),
       redact: auditConfig.redact,
       backup: auditConfig.backup?.enabled ?? false,
       backupData: auditConfig.backup?.includeData ?? false,

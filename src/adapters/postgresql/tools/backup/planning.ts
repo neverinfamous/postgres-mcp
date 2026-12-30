@@ -69,7 +69,8 @@ async function handleBackupPlan(
     `SELECT pg_database_size(current_database()) as bytes`,
   );
   const sizeBytes = Number(sizeResult.rows?.[0]?.["bytes"] ?? 0);
-  const sizeGB = (sizeBytes / (1024 * 1024 * 1024)).toFixed(2);
+  const sizeGbNum = sizeBytes / (1024 * 1024 * 1024);
+  const sizeGB = sizeGbNum.toFixed(2);
 
   return {
     success: true,
@@ -93,11 +94,11 @@ async function handleBackupPlan(
     },
     estimates: {
       databaseSize: `${sizeGB} GB`,
-      backupSizeEach: `~${(Number(sizeGB) * 0.3).toFixed(2)} GB (compressed)`,
+      backupSizeEach: `~${(sizeGbNum * 0.3).toFixed(2)} GB (compressed)`,
       ...(freq === "weekly"
         ? { backupsPerWeek: 1 }
         : { backupsPerDay: freq === "hourly" ? 24 : 1 }),
-      totalStorageNeeded: `~${(Number(sizeGB) * 0.3 * retention).toFixed(2)} GB (${String(retention)} backups retained)`,
+      totalStorageNeeded: `~${(sizeGbNum * 0.3 * retention).toFixed(2)} GB (${String(retention)} backups retained)`,
     },
   };
 }
