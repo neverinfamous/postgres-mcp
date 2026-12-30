@@ -111,6 +111,12 @@ describe("fresh full-repo code-quality audit regressions", () => {
     expect(findLastTopLevelSemicolon(sql)).toBe(sql.length - 1);
     expect(findLastTopLevelSemicolon("SELECT ';'; -- trailing")).toBe(10);
     expect(findLastTopLevelSemicolon("SELECT ';'")).toBe(-1);
+    const dollarIdent = "SELECT a$b$ FROM items;";
+    expect(findLastTopLevelSemicolon(dollarIdent)).toBe(dollarIdent.length - 1);
+    const wordSuffixedQuote = "SELECT colE'\\';";
+    expect(findLastTopLevelSemicolon(wordSuffixedQuote)).toBe(
+      wordSuffixedQuote.length - 1,
+    );
   });
 
   it("sanitizes control characters in unknown tool-filter error messages", () => {

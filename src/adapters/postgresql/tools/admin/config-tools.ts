@@ -157,7 +157,7 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_cluster",
     description:
-      "Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables.",
+      "Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables. When schema is specified, table is required.",
     group: "admin",
     inputSchema: ClusterSchemaBase,
     outputSchema: ClusterOutputSchema,

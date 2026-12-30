@@ -1236,6 +1236,34 @@ describe("admin.ts uncovered branches", () => {
     expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 
+  it("should reject schema without table in pg_cluster instead of running database-wide CLUSTER", async () => {
+    const tool = tools.find((t) => t.name === "pg_cluster")!;
+    const result = (await tool.handler(
+      { schema: "analytics" },
+      mockContext,
+    )) as {
+      success: boolean;
+      code?: string;
+      error?: string;
+    };
+
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(result.error).toMatch(/table is required when schema is specified/i);
+    const blankRes = (await tool.handler(
+      { schema: "   " },
+      mockContext,
+    )) as {
+      success: boolean;
+      code?: string;
+      error?: string;
+    };
+    expect(blankRes.success).toBe(false);
+    expect(blankRes.code).toBe("VALIDATION_ERROR");
+    expect(blankRes.error).toMatch(/table is required when schema is specified/i);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
+
   // admin.ts L471-476: reset_stats error path
   it("should handle error in pg_reset_stats", async () => {
     mockAdapter.executeQuery.mockRejectedValueOnce(

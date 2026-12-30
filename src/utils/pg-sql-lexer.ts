@@ -109,10 +109,13 @@ function readOptionalUescape(
   return { escChar: escLit.content, nextIndex: escLit.nextIndex };
 }
 
-function tryScanDollarToken(
+function scanDollarTokenSpan(
   sql: string,
   start: number,
-): { token: PgToken; nextIndex: number } | null {
+):
+  | { kind: "param"; nextIndex: number }
+  | { kind: "string"; contentStart: number; closeIdx: number; nextIndex: number }
+  | null {
   const second = sql.charCodeAt(start + 1);
   if (second >= 48 && second <= 57) {
     let end = start + 2;
@@ -121,11 +124,7 @@ function tryScanDollarToken(
       if (c < 48 || c > 57) break;
       end++;
     }
-    const raw = sql.slice(start, end);
-    return {
-      token: { kind: "param", raw, upper: raw, lower: raw },
-      nextIndex: end,
-    };
+    return { kind: "param", nextIndex: end };
   }
   let tagEnd = start + 1;
   if (tagEnd < sql.length && sql[tagEnd] !== "$") {
@@ -142,7 +141,28 @@ function tryScanDollarToken(
   if (closeIdx === -1) {
     throw new ValidationError(`Unterminated dollar-quoted string (${tag})`);
   }
-  const content = sql.slice(tagEnd + 1, closeIdx);
+  return {
+    kind: "string",
+    contentStart: tagEnd + 1,
+    closeIdx,
+    nextIndex: closeIdx + tag.length,
+  };
+}
+
+function tryScanDollarToken(
+  sql: string,
+  start: number,
+): { token: PgToken; nextIndex: number } | null {
+  const span = scanDollarTokenSpan(sql, start);
+  if (span === null) return null;
+  if (span.kind === "param") {
+    const raw = sql.slice(start, span.nextIndex);
+    return {
+      token: { kind: "param", raw, upper: raw, lower: raw },
+      nextIndex: span.nextIndex,
+    };
+  }
+  const content = sql.slice(span.contentStart, span.closeIdx);
   return {
     token: {
       kind: "string",
@@ -150,7 +170,7 @@ function tryScanDollarToken(
       upper: content.toUpperCase(),
       lower: content.toLowerCase(),
     },
-    nextIndex: closeIdx + tag.length,
+    nextIndex: span.nextIndex,
   };
 }
 
@@ -325,8 +345,8 @@ function skipLiteralOrIdentEnd(
     return scanQuotedSequence(sql, i, ch, false).nextIndex;
   }
   if (ch === "$") {
-    const dollar = tryScanDollarToken(sql, i);
-    return dollar !== null ? dollar.nextIndex : null;
+    const span = scanDollarTokenSpan(sql, i);
+    return span !== null ? span.nextIndex : null;
   }
   return null;
 }
@@ -353,6 +373,11 @@ export function findLastTopLevelSemicolon(sql: string): number {
         i = nextIndex;
         continue;
       }
+    }
+    if (isIdentStart(sql.charCodeAt(i))) {
+      i++;
+      while (i < sql.length && isIdentPart(sql.charCodeAt(i))) i++;
+      continue;
     }
     if (ch === ";") {
       lastSemi = i;

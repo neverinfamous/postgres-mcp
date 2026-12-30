@@ -391,7 +391,13 @@ export const ClusterSchema = z
   )
   .refine((data) => !isRecord(data) || isUnqualifiedTableName(data.table), {
     error: CONFLICTING_SCHEMA_MSG,
-  });
+  })
+  .refine(
+    (data) =>
+      !isRecord(data) ||
+      !(data.schema !== undefined && data.table === undefined),
+    { error: "table is required when schema is specified" },
+  );
 
 
 export const AnalyzeOutputSchema = ErrorResponseFields.extend({

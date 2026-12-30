@@ -244,11 +244,9 @@ export function parseToolFilter(
 
   const firstPart = parts[0];
   if (!firstPart) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools: new Set<string>(allTools),
-    };
+    throw new ValidationError(
+      "Invalid tool filter: expected at least one non-empty rule",
+    );
   }
 
   const startsWithExclude = firstPart.startsWith("-");

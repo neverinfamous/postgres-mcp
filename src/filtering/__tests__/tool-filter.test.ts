@@ -203,6 +203,15 @@ describe("parseToolFilter", () => {
     );
   });
 
+  it("should fail closed on comma-only tool filters", () => {
+    expect(() => parseToolFilter(",")).toThrow(
+      /expected at least one non-empty rule/i,
+    );
+    expect(() => parseToolFilter(" , , ")).toThrow(
+      /expected at least one non-empty rule/i,
+    );
+  });
+
   it("should not inject codemode when all tools are excluded", () => {
     const config = parseToolFilter("-all");
     expect(config.enabledTools.size).toBe(0);
