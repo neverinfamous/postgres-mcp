@@ -4,7 +4,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isLoopbackHost } from "../../auth/ip-cidr.js";
-import { isRecord } from "../../utils/type-guards.js";
+import { exceedsJsonBracketDepth, isRecord } from "../../utils/type-guards.js";
 import type { HttpTransportConfig } from "./types.js";
 
 export const MAX_JSON_NESTING_DEPTH = 32;
@@ -241,6 +241,12 @@ function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
       ? (chunks[0]?.toString("utf-8") ?? "")
       : Buffer.concat(chunks).toString("utf-8");
   if (!raw) return undefined;
+  if (exceedsJsonBracketDepth(raw, MAX_JSON_NESTING_DEPTH)) {
+    throw new BodyReadError(
+      "invalid_request",
+      "JSON nesting depth exceeds maximum allowed limit",
+    );
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -281,7 +287,7 @@ export function writePayloadTooLarge(
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/HEAD/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize, JSON nesting depth (`<= 32`), total elements (`<= 25,000`), prototype-pollution key rejection, and batch array size (`<= 16`) via `assertJsonShapeBounds`. [SIDE-EFFECT]: On `payload_too_large`, pauses `req`, initiates HTTP 413 with `Connection: close` when headers are unsent/unended, and invokes `req.destroy()` after `res.end` finishes (or immediately if already sent/ended); `parse_error` and `invalid_request` leave `res` unwritten.
+ * Enforces maxBodySize, pre-`JSON.parse()` nesting depth (`<= 32` via `exceedsJsonBracketDepth`), total elements (`<= 25,000`), prototype-pollution key rejection, and batch array size (`<= 16`) via `assertJsonShapeBounds`. [SIDE-EFFECT]: On `payload_too_large`, pauses `req`, initiates HTTP 413 with `Connection: close` when headers are unsent/unended, and invokes `req.destroy()` after `res.end` finishes (or immediately if already sent/ended); `parse_error` and `invalid_request` leave `res` unwritten.
  */
 export async function readBody(
   req: IncomingMessage,

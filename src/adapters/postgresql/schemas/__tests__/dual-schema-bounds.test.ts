@@ -688,4 +688,24 @@ describe("dual-schema registration vs. handler bounds", () => {
     expect(windowRequiredViolations).toEqual([]);
     expect(missingSchemaViolations).toEqual([]);
   }, 15_000);
+
+  it("skips JSON.parse on deeply nested CreateIndexSchema columns strings while parsing flat string arrays", () => {
+    const deepCols = "[".repeat(100) + "]".repeat(100);
+    const rejected = CreateIndexSchema.safeParse({
+      name: "idx_test",
+      table: "users",
+      columns: deepCols,
+    });
+    expect(rejected.success).toBe(false);
+
+    const accepted = CreateIndexSchema.safeParse({
+      name: "idx_test",
+      table: "users",
+      columns: '["a","b"]',
+    });
+    expect(accepted.success).toBe(true);
+    if (accepted.success) {
+      expect(accepted.data.columns).toEqual(["a", "b"]);
+    }
+  });
 });

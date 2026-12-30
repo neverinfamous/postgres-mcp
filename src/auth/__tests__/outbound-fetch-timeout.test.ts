@@ -13,6 +13,7 @@ import {
   DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS,
   createGuardedFetch,
   pinnedFetch,
+  readBoundedJson,
 } from "../outbound-fetch.js";
 
 async function withLoopbackServer(
@@ -88,6 +89,17 @@ describe("outbound-fetch defensive request timeout", () => {
           /timed out after 50ms/,
         );
       },
+    );
+  });
+
+  it("rejects deeply nested JSON responses in readBoundedJson before JSON.parse", async () => {
+    const deepPayload = "[".repeat(10_000) + "]".repeat(10_000);
+    const resp = new Response(deepPayload, {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+    await expect(readBoundedJson(resp)).rejects.toThrow(
+      /maximum JSON nesting depth/i,
     );
   });
 });

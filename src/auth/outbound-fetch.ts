@@ -17,10 +17,12 @@ import {
   stripIpv6Brackets,
   validateIpLiteral,
 } from "./ip-cidr.js";
+import { exceedsJsonBracketDepth } from "../utils/type-guards.js";
 
 export { isLoopbackHost, isPrivateOrReservedIp };
 
 export const MAX_OAUTH_RESPONSE_BYTES = 65_536;
+const MAX_OAUTH_JSON_DEPTH = 32;
 export const DEFAULT_OUTBOUND_REQUEST_TIMEOUT_MS = 10_000;
 
 export const ALLOWED_JWT_TYPS: ReadonlySet<string> = new Set([
@@ -186,6 +188,11 @@ export async function readBoundedJson(
   maxBytes = MAX_OAUTH_RESPONSE_BYTES,
 ): Promise<unknown> {
   const text = await readBoundedText(response, maxBytes);
+  if (exceedsJsonBracketDepth(text, MAX_OAUTH_JSON_DEPTH)) {
+    throw new Error(
+      `Auth response exceeds maximum JSON nesting depth (${String(MAX_OAUTH_JSON_DEPTH)})`,
+    );
+  }
   return JSON.parse(text) as unknown;
 }
 

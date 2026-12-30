@@ -9,6 +9,7 @@ import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/no
 import {
   assertHttpBindIsSafe,
   BodyReadError,
+  MAX_JSON_NESTING_DEPTH,
   MAX_JSONRPC_BATCH_SIZE,
   parseRequestUrl,
   readBody,
@@ -250,6 +251,53 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
       expect(order).toEqual(["req.pause", "res.writeHead", "res.end"]);
       endCb?.();
       expect(order).toEqual(["req.pause", "res.writeHead", "res.end", "req.destroy"]);
+    });
+
+    it("rejects deeply nested JSON bodies before JSON.parse with invalid_request", async () => {
+      const deepReq = createMockRequest({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "[".repeat(40_000) + "]".repeat(40_000),
+      });
+      await expect(
+        readBody(deepReq, createMockResponse(), 1_000_000),
+      ).rejects.toMatchObject({
+        name: "BodyReadError",
+        kind: "invalid_request",
+        message: expect.stringMatching(/JSON nesting depth/i),
+      });
+
+      const overLimitReq = createMockRequest({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body:
+          "[".repeat(MAX_JSON_NESTING_DEPTH + 1) +
+          "]".repeat(MAX_JSON_NESTING_DEPTH + 1),
+      });
+      await expect(
+        readBody(overLimitReq, createMockResponse(), 1_000_000),
+      ).rejects.toMatchObject({
+        name: "BodyReadError",
+        kind: "invalid_request",
+        message: expect.stringMatching(/JSON nesting depth/i),
+      });
+    });
+
+    it("accepts a JSON body at exact MAX_JSON_NESTING_DEPTH", async () => {
+      const exactDepthReq = createMockRequest({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body:
+          "[".repeat(MAX_JSON_NESTING_DEPTH) +
+          "1" +
+          "]".repeat(MAX_JSON_NESTING_DEPTH),
+      });
+      const parsed = await readBody(
+        exactDepthReq,
+        createMockResponse(),
+        1_000_000,
+      );
+      expect(Array.isArray(parsed)).toBe(true);
     });
 
     it("accepts application/json; charset=utf-8 and application/problem+json", () => {

@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { truncatePgIdentifier } from "../../../../utils/identifiers.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { exceedsJsonBracketDepth, isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import {
   isUnqualifiedTableName,
@@ -95,9 +95,12 @@ function preprocessCreateIndexParams(input: unknown): unknown {
     }
   }
 
-  // Parse JSON-encoded columns array (bounded pre-parse and post-parse)
+  // Parse JSON-encoded columns array (bounded pre-parse length + depth and post-parse)
   if (typeof result["columns"] === "string") {
-    if (result["columns"].length <= 8_192) {
+    if (
+      result["columns"].length <= 8_192 &&
+      !exceedsJsonBracketDepth(result["columns"], 1)
+    ) {
       try {
         const parsed: unknown = JSON.parse(result["columns"]);
         if (
