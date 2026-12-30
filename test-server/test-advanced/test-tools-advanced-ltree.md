@@ -262,7 +262,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 9. `pg_ltree_query` → Point to a nonexistent column on an existing table. Assert typing throws exactly `COLUMN_NOT_FOUND`.
 10. `pg_ltree_match` → Target `table: "missing_hierarchies_123"`. Ensure `TABLE_NOT_FOUND` wraps seamlessly.
-11. Environment Mock -> Manually drop the `ltree` extension directly using pure SQL within Code Mode. Then execute `pg_ltree_lca`. Validate error returned is typed `EXTENSION_MISSING` (or a cleanly handled syntax wrapper).
+11. Environment Mock -> Manually drop the `ltree` extension directly using pure SQL within Code Mode. Then execute `pg.ltree.lca({paths: ["a.b.c", "a.b.d"]})`. Validate error returned is typed `EXTENSION_MISSING` (or a cleanly handled syntax wrapper).
 12. Restore the extension via `pg.ltree.createExtension()` directly afterwards.
 
 ### Category 5: Mathematical Ancestry Matrices

@@ -227,7 +227,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 7. `pg_point_in_polygon` → Feed intentionally manipulated malformed GeoJSON formats (incomplete coordinate array mapping `[[[10, 20]]]` missing polygon closure mapping arrays) into parameters. Monitor native exception driver maps translating explicitly to structured validations over internal driver syntax crashes.
 8. `pg_geo_index_optimize` → Point cleanly to a table completely missing any geometric spatial indexes (`table: "test_users"`). Verify it throws typed `INDEX_NOT_FOUND` / `COLUMN_NOT_FOUND`.
-9. Environment Mock -> Explicitly drop the native `postgis` schema extension directly via raw SQL injected cleanly into Code Mode. Then execute `pg_distance`. Observe strict validation mapping for the required generic `EXTENSION_MISSING` format. Then flawlessly restore natively.
+9. Environment Mock -> Explicitly drop the native `postgis` schema extension directly via raw SQL injected cleanly into Code Mode. Then execute `pg.postgis.distance({table: "test_locations", point: {lat: 40.7128, lng: -74.006}})`. Observe strict validation mapping for the required generic `EXTENSION_MISSING` format. Then flawlessly restore natively.
 
    > **⚠️ CASCADE Side Effect**: `DROP EXTENSION postgis CASCADE` also drops all geometry-typed columns on existing tables (e.g., `test_locations.location`). After restoring PostGIS via `CREATE EXTENSION IF NOT EXISTS postgis`, you must also restore the column: `ALTER TABLE test_locations ADD COLUMN location GEOMETRY(POINT, 4326)` and re-seed data. `pg_distance` returns `COLUMN_NOT_FOUND` (not `EXTENSION_MISSING`) since geometry auto-detection fails at the column level — this is correct P154-compliant behavior.
 
@@ -238,7 +238,7 @@ Verify that complex native functions execute spatial IPC logic correctly dynamic
 10. Multi-Step Geo Flow -> Use Javascript within Sandbox layer seamlessly:
     a) Generate `pg_geometry_buffer` from a mapped arbitrary point natively.
     b) Generate a secondary mapped generic polygon.
-    c) Execute `pg_geometry_intersection` directly across the dynamic variable shapes iteratively without writing states natively into Postgres cache tables natively. Validate the serialization limits securely translate multi-step array payloads dynamically locally without Javascript casting faults.
+    c) Execute `pg.postgis.geometryIntersection({geometry1: buffered.buffer_geojson, geometry2: poly})` (where `poly` is a WKT/GeoJSON string) directly across the dynamic variable shapes iteratively without writing states natively into Postgres cache tables natively. Validate the serialization limits securely translate multi-step array payloads dynamically locally without Javascript casting faults.
 
 ### Category 6: Extended Cross-Schema Formatting
 

@@ -15,6 +15,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { META_GROUPS, TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
 import { isMissingPathErr, readRegularFileNoFollow } from "./verify-ssot-io.ts";
+import { stripTsComments } from "./verify-ssot-probes.ts";
+import {
+  CROSS_GROUP_WRAPPERS,
+  HAND_WIRED_GROUP_METHODS,
+} from "./verify-ssot-wrappers.ts";
 import type { ExpectedSsotCounts, StaleCountHit } from "./verify-ssot-types.ts";
 export type { ExpectedSsotCounts } from "./verify-ssot-types.ts";
 export {
@@ -22,6 +27,10 @@ export {
   collectStrictDirectProbeDrift,
   parseCliArgs,
 } from "./verify-ssot-probes.ts";
+export {
+  CROSS_GROUP_WRAPPERS,
+  HAND_WIRED_GROUP_METHODS,
+} from "./verify-ssot-wrappers.ts";
 
 const DEFAULT_TOTAL_TOOLS = Object.values(TOOL_GROUPS).reduce((sum, list) => sum + list.length, 0);
 const DEFAULT_TOTAL_GROUPS = Object.keys(TOOL_GROUPS).length;
@@ -35,7 +44,7 @@ const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
 const COUNT_MENTION_RE =
-  /\b(\d+)[`*]*\s+(?:(tools|specialized)|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
+  /\b(\d+)[`*]*[\s-]+(?:(tools|specialized|tool(?!\s+groups?\b))|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
 // [INVARIANT]: Allows `exp.groups - 1` (28) and `exp.totalTools - 1` (319) only in explicit non-codemode/`pg.help()` contexts.
 const NON_CODEMODE_GROUPS_CONTEXT_RE =
   /\b(?:underlying|non-codemode|groups\s+above|excluding\s+codemode|outside\s+codemode)\b|pg\.help\(\)/i;
@@ -73,15 +82,6 @@ export const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
 ]);
 const CHECKLIST_GROUP_FILE_RE =
   /^test-(?:tool-group-(?:codemode-)?|tools-advanced-)([a-z0-9_-]+?)(?:-part\d+)?\.md$/i;
-
-import {
-  CROSS_GROUP_WRAPPERS,
-  HAND_WIRED_GROUP_METHODS,
-} from "./verify-ssot-wrappers.ts";
-export {
-  CROSS_GROUP_WRAPPERS,
-  HAND_WIRED_GROUP_METHODS,
-} from "./verify-ssot-wrappers.ts";
 
 // [INVARIANT]: Fails closed (returns `""`) when no checklist marker is found so header-only files cannot mask missing tools.
 export function sliceChecklistBody(text: string): string {
@@ -203,7 +203,7 @@ function isStaleCountMatch(
   const n = Number.parseInt(match[1] ?? "", 10);
   if (!Number.isSafeInteger(n)) return false;
   if (match[2] !== undefined) {
-    return n >= 100 && n <= 499 && n !== exp.totalTools && !(n === exp.totalTools - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line));
+    return n >= 100 && n <= 999 && n !== exp.totalTools && !(n === exp.totalTools - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line));
   }
   if (match[3] !== undefined) {
     if (n === exp.groups - 1 && NON_CODEMODE_GROUPS_CONTEXT_RE.test(line)) {
@@ -334,9 +334,10 @@ export function countBaselineTables(rootDir: string): number | undefined {
 
 function collectMethodAssignments(source: string): Set<string> {
   const found = new Set<string>();
+  const stripped = stripTsComments(source);
   METHOD_ASSIGNMENT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = METHOD_ASSIGNMENT_RE.exec(source)) !== null) {
+  while ((match = METHOD_ASSIGNMENT_RE.exec(stripped)) !== null) {
     const target = match[1];
     const method = match[2];
     if (target !== undefined && method !== undefined) {

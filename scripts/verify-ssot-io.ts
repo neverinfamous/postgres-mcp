@@ -250,6 +250,7 @@ export function scanRegexMatchesInDir(
   missingSourcePaths: string[],
   relLabel: string,
 ): string[] {
+  assertNoSymlinkAncestors(path.dirname(path.resolve(dirPath)), "read source directory");
   let entries: string[];
   try {
     const st = fs.lstatSync(dirPath);
@@ -363,7 +364,7 @@ export const isMissingPathErr = (err: unknown): boolean =>
   "code" in err &&
   (err.code === "ENOENT" || err.code === "ENOTDIR");
 
-function assertNoSymlinkAncestors(dir: string): void {
+function assertNoSymlinkAncestors(dir: string, action = "write --output"): void {
   const parsed = path.parse(dir);
   let cur = parsed.root;
   const rel = dir.slice(parsed.root.length);
@@ -371,7 +372,7 @@ function assertNoSymlinkAncestors(dir: string): void {
     cur = path.join(cur, seg);
     try {
       if (fs.lstatSync(cur).isSymbolicLink()) {
-        throw new Error(`Refusing to write --output beneath symlink directory: ${cur}`);
+        throw new Error(`Refusing to ${action} beneath symlink directory: ${cur}`);
       }
     } catch (err: unknown) {
       if (isEnoent(err)) break;
@@ -386,6 +387,8 @@ function assertNoSymlinkAncestors(dir: string): void {
  * on `ENOENT` or `ENOTDIR`; throws on symlinks, non-regular files, or identity swaps.
  */
 export function readRegularFileNoFollow(filePath: string): string | undefined {
+  const resolvedParent = path.dirname(path.resolve(filePath));
+  assertNoSymlinkAncestors(resolvedParent, "read file");
   let fd: number;
   try {
     fd = fs.openSync(
@@ -401,6 +404,7 @@ export function readRegularFileNoFollow(filePath: string): string | undefined {
     if (!st.isFile()) {
       throw new Error(`Refusing to read symlink or non-regular file: ${filePath}`);
     }
+    assertNoSymlinkAncestors(resolvedParent, "read file");
     const post = fs.lstatSync(filePath, { bigint: true });
     if (
       post.isSymbolicLink() ||

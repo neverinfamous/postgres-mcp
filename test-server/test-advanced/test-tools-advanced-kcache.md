@@ -260,7 +260,7 @@ Test parametric fallback modes and configuration matrices.
 
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
-10. Environment Mock -> Manually drop the `pg_stat_kcache` extension wrapper directly using pure SQL within Code Mode. Then execute `pg_kcache_database_stats`. Validate that the error returned is a gracefully typed `EXTENSION_MISSING` error instead of a catastrophic relation-not-found unhandled exception.
+10. Environment Mock -> Manually drop the `pg_stat_kcache` extension wrapper directly using pure SQL within Code Mode. Then execute `pg.kcache.databaseStats({})`. Validate that the error returned is a gracefully typed `EXTENSION_MISSING` error instead of a catastrophic relation-not-found unhandled exception.
 11. Restore the extension via `pg.kcache.createExtension()` directly afterwards.
 12. Attempt to pull `pg_kcache_query_stats` using user identifiers pointing to a non-existent role, checking if it generates clean warnings (if supported by parameters) or valid empty sets.
 

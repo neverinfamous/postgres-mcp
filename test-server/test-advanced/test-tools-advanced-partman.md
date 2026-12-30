@@ -263,7 +263,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 8. Target unmanaged partitions -> Attempt `pg.partman.showConfig({table: "test_articles"})`. Ensure `TABLE_NOT_FOUND` wraps cleanly indicating the table is simply not tracked by partman.
 9. Target non-existent table -> Attempt `pg.partman.showConfig({table: "nonexistent_ghost_table"})`.
-10. Environment Mock -> Manually drop the `pg_partman` extension directly using pure SQL within Code Mode. Then execute `pg_partman_analyze_partition_health`. Validate error returned is typed `EXTENSION_MISSING`.
+10. Environment Mock -> Manually drop the `pg_partman` extension directly using pure SQL within Code Mode. Then execute `pg.partman.analyzePartitionHealth({})`. Validate error returned is typed `EXTENSION_MISSING`.
 11. Restore the extension via `pg.partman.createExtension()` directly afterwards.
 
 ### Category 5: Mathematical Edge Sets

@@ -16,7 +16,7 @@ const LINE_SPLIT_RE = /\r?\n/;
 const CHECKLIST_FILE_REF_RE =
   /`((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?(?:test-tool-group(?:-codemode)?|test-tools-advanced)-[a-z0-9-]+\.md)`/g;
 const MARKDOWN_CHECKLIST_LINK_RE =
-  /\]\((\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/[a-z0-9_-]+\.md(?:#[a-z0-9_-]+)?)\)/gi;
+  /\]\(((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?[a-z0-9_-]+\.md(?:#[a-z0-9_-]+)?)\)/gi;
 const DIRECT_UNKNOWN_KEY_PROBE_RE =
   /\bpg_[a-z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
 const STRICT_EXPECTATION_RE =
@@ -156,4 +156,94 @@ export function parseCliArgs(argv: readonly string[]): ParsedVerifyArgs {
   }
 
   return { ok: true, json, outputPath };
+}
+
+/**
+ * Strip single-line (`// ...`) and block (`/* ... *\/`) TypeScript comments in O(N)
+ * using span slicing while preserving string/template literals (including nested `${...}`)
+ * and skipping escaped characters.
+ */
+export function stripTsComments(source: string): string {
+  const parts: string[] = [];
+  let segStart = 0;
+  let i = 0;
+  let quote: "'" | '"' | null = null;
+  let templateDepth = 0;
+  const braceStack: number[] = [];
+
+  while (i < source.length) {
+    const ch = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+    if (quote !== null) {
+      if (ch === "\\" && i + 1 < source.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (templateDepth > 0 && braceStack.length === templateDepth - 1) {
+      if (ch === "\\" && i + 1 < source.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        templateDepth--;
+      } else if (ch === "$" && next === "{") {
+        braceStack.push(0);
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === "`") {
+      templateDepth++;
+      i++;
+      continue;
+    }
+    if (braceStack.length > 0) {
+      if (ch === "{") {
+        braceStack[braceStack.length - 1] = (braceStack[braceStack.length - 1] ?? 0) + 1;
+      } else if (ch === "}") {
+        const depth = braceStack[braceStack.length - 1] ?? 0;
+        if (depth === 0) braceStack.pop();
+        else braceStack[braceStack.length - 1] = depth - 1;
+      }
+    }
+    if (ch === "/" && next === "/") {
+      parts.push(source.slice(segStart, i));
+      const nl = source.indexOf("\n", i + 2);
+      if (nl === -1) {
+        segStart = source.length;
+        break;
+      }
+      segStart = nl;
+      i = nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      parts.push(source.slice(segStart, i));
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) {
+        segStart = source.length;
+        break;
+      }
+      for (let j = i; j < end + 2; j++) {
+        if (source[j] === "\n") parts.push("\n");
+      }
+      segStart = end + 2;
+      i = end + 2;
+      continue;
+    }
+    i++;
+  }
+  if (segStart < source.length) parts.push(source.slice(segStart));
+  return parts.join("");
 }

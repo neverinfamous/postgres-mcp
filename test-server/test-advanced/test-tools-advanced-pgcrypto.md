@@ -259,7 +259,7 @@ Test parametric fallback modes and configuration matrices.
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 6. `pg_pgcrypto_decrypt` → Pass absolute structurally invalid garbage strings (`data: "12345!@#$"`) into decrypt parameters mapping natively. Identify exactly how strictly Postgres wraps the parser parsing failure to standard P154 typing formats versus crashing the driver.
-7. Environment Mock -> Manually drop the `pgcrypto` extension directly using pure SQL within Code Mode. Then execute `pg_pgcrypto_hmac`. Validate error returned is typed `EXTENSION_MISSING` (or a cleanly handled syntax wrapper natively).
+7. Environment Mock -> Manually drop the `pgcrypto` extension directly using pure SQL within Code Mode. Then execute `pg.pgcrypto.hmac({data: "test", key: "secret", algorithm: "sha256"})`. Validate error returned is typed `EXTENSION_MISSING` (or a cleanly handled syntax wrapper natively).
 8. Restore the extension via `pg.pgcrypto.createExtension()` directly afterwards.
 
 ### Category 5: Complex Flow Architectures
