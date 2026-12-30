@@ -7,7 +7,10 @@
 import { z } from "zod";
 
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-import { preprocessJsonbParams } from "./utils.js";
+import {
+  hasJsonbSourceOrTableColumn,
+  preprocessJsonbParams,
+} from "./utils.js";
 
 const JsonbLimitSchema = z
   .preprocess(
@@ -39,12 +42,7 @@ export const JsonbTypeofSchemaBase = z.object({
 });
 
 const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    ((data.table !== undefined ||
-      data.tableName !== undefined ||
-      data.name !== undefined) &&
-      (data.column !== undefined || data.col !== undefined)),
+  hasJsonbSourceOrTableColumn,
   {
     error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
@@ -69,12 +67,7 @@ export const JsonbKeysSchemaBase = z.object({
 });
 
 const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    ((data.table !== undefined ||
-      data.tableName !== undefined ||
-      data.name !== undefined) &&
-      (data.column !== undefined || data.col !== undefined)),
+  hasJsonbSourceOrTableColumn,
   {
     error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
@@ -106,12 +99,7 @@ export const JsonbStripNullsSchemaBase = z.object({
 });
 
 const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    ((data.table !== undefined ||
-      data.tableName !== undefined ||
-      data.name !== undefined) &&
-      (data.column !== undefined || data.col !== undefined)),
+  hasJsonbSourceOrTableColumn,
   {
     error:
       "Either 'json' (raw json) or 'table' + 'column' (table mode) is required",

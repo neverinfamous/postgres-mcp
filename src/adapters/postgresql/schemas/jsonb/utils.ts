@@ -245,3 +245,26 @@ export function preprocessJsonbParams(input: unknown): unknown {
 
   return result;
 }
+
+export interface JsonbSourceFields {
+  json?: unknown;
+  table?: unknown;
+  tableName?: unknown;
+  name?: unknown;
+  column?: unknown;
+  col?: unknown;
+}
+
+/**
+ * Shared `.refine()` predicate requiring either raw `json` or both a table
+ * reference (`table` / `tableName` / `name`) and a column (`column` / `col`).
+ */
+export function hasJsonbSourceOrTableColumn(data: JsonbSourceFields): boolean {
+  return (
+    data.json !== undefined ||
+    ((data.table !== undefined ||
+      data.tableName !== undefined ||
+      data.name !== undefined) &&
+      (data.column !== undefined || data.col !== undefined))
+  );
+}

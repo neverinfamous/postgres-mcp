@@ -400,4 +400,41 @@ describe("pgBackRest tools", () => {
       "repo-key": "[REDACTED]",
     });
   });
+
+  it("SQL-redacts and nonce-fences command fields and pgArchiver rows in a single pass without fencing [REDACTED]", async () => {
+    setPgBackRestExecutorForTesting(async () => ({
+      stdout: JSON.stringify([
+        {
+          name: "main",
+          command: "SELECT 'pgbackrest-secret'\nFROM dual",
+          password: "pw",
+        },
+      ]),
+      stderr: "",
+      exitCode: 0,
+    }));
+    const res = (await findTool("pg_backrest_info").handler({}, ctx)) as {
+      success: boolean;
+      stanzas: Record<string, unknown>[];
+    };
+    expect(res.success).toBe(true);
+    const stanza = res.stanzas[0]!;
+    expect(String(stanza["command"])).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\nSELECT '\*\*\*' FROM dual\n<\/untrusted_remote_content_\1>$/,
+    );
+    expect(stanza["password"]).toBe("[REDACTED]");
+
+    vi.mocked(adapter.executeQuery).mockResolvedValueOnce({
+      rows: [{ last_archived_wal: "00000001\nWAL", token: "secret-tok" }],
+    });
+    const statusRes = (await findTool("pg_backrest_archive_status").handler(
+      { stanza: "main" },
+      ctx,
+    )) as { success: boolean; pgArchiver: Record<string, unknown> };
+    expect(statusRes.success).toBe(true);
+    expect(String(statusRes.pgArchiver["last_archived_wal"])).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n00000001 WAL\n<\/untrusted_remote_content_\1>$/,
+    );
+    expect(statusRes.pgArchiver["token"]).toBe("[REDACTED]");
+  });
 });

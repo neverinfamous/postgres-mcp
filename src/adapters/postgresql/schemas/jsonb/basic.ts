@@ -12,7 +12,10 @@
 import { z } from "zod";
 
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-import { preprocessJsonbParams } from "./utils.js";
+import {
+  hasJsonbSourceOrTableColumn,
+  preprocessJsonbParams,
+} from "./utils.js";
 import { safeUnknownRecordSchema } from "../prototype-guard.js";
 
 const JsonbBasicLimitSchema = z
@@ -215,18 +218,10 @@ const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
   vars: safeUnknownRecordSchema().optional(),
   limit: JsonbBasicLimitSchema,
 })
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      ((data.table !== undefined ||
-        data.tableName !== undefined ||
-        data.name !== undefined) &&
-        (data.column !== undefined || data.col !== undefined)),
-    {
-      error:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  )
+  .refine(hasJsonbSourceOrTableColumn, {
+    error:
+      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
+  })
   .refine((data) => data.path !== undefined, {
     error: "path is required",
   });

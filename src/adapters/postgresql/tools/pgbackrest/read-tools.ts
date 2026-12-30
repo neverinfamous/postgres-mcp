@@ -18,12 +18,12 @@ import {
   fenceUntrustedContent,
   redactSensitiveValue,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
 import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 import {
-  asNullableIsoString,
   exceedsJsonBracketDepth,
   isRecord,
 } from "../../../../utils/type-guards.js";
@@ -48,26 +48,17 @@ import {
   runPgBackRest,
 } from "./exec.js";
 
-function fencePgBackRestStrings(val: unknown, nonce: string, depth = 0): unknown {
-  if (depth > 16) return "[MAX_DEPTH]";
-  if (typeof val === "string") {
-    return fenceUntrustedContent(sanitizeLogText(val), 4096, nonce);
-  }
-  if (Array.isArray(val)) {
-    return val.map((item) => fencePgBackRestStrings(item, nonce, depth + 1));
-  }
-  if (val instanceof Date) {
-    return asNullableIsoString(val);
-  }
-  if (isRecord(val)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(val)) {
-      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-      out[k] = fencePgBackRestStrings(v, nonce, depth + 1);
-    }
-    return out;
-  }
-  return val;
+function createPgBackRestStringFencer(
+  nonce: string,
+): (sanitized: string) => string {
+  return (sanitized: string) => {
+    const bounded = sanitized.length > 4097 ? sanitized.slice(0, 4097) : sanitized;
+    return fenceUntrustedContent(
+      stripUnsafeControlChars(bounded, false),
+      4096,
+      nonce,
+    );
+  };
 }
 
 // [BOUNDARY]: pgBackRest uses 1-based integer repository indices (1..256) in `repo[].key` /
@@ -101,10 +92,10 @@ function parsePgBackRestJson(
   }
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
-    const redacted = redactSensitiveValue(parsed, 0, undefined, undefined, {
+    return redactSensitiveValue(parsed, 0, undefined, undefined, {
       isSafeProperty: isSafePgBackRestRepoIndex,
+      transformString: createPgBackRestStringFencer(nonce),
     });
-    return fencePgBackRestStrings(redacted, nonce);
   } catch {
     throw new QueryError(
       `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(redactPgSqlLiterals(raw.trim().slice(0, 512))).slice(0, 256)}`,
@@ -304,7 +295,9 @@ async function handlePgBackRestArchiveStatus(
     const rawPgArchiver = archiverRes.value.rows?.[0] ?? null;
     pgArchiver =
       rawPgArchiver !== null
-        ? fencePgBackRestStrings(rawPgArchiver, nonce)
+        ? redactSensitiveValue(rawPgArchiver, 0, undefined, undefined, {
+            transformString: createPgBackRestStringFencer(nonce),
+          })
         : null;
   } else {
     const rawReason =

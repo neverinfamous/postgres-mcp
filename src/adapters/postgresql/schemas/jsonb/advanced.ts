@@ -8,7 +8,10 @@
 import { z } from "zod";
 
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-import { preprocessJsonbParams } from "./utils.js";
+import {
+  hasJsonbSourceOrTableColumn,
+  preprocessJsonbParams,
+} from "./utils.js";
 
 const JsonbNormalizeLimitSchema = z
   .preprocess(
@@ -81,18 +84,10 @@ export const JsonbNormalizeSchemaBase = z.object({
 
 const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
   limit: JsonbNormalizeLimitSchema,
-}).refine(
-  (data) =>
-    data.json !== undefined ||
-    ((data.table !== undefined ||
-      data.tableName !== undefined ||
-      data.name !== undefined) &&
-      (data.column !== undefined || data.col !== undefined)),
-  {
-    error:
-      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-  },
-);
+}).refine(hasJsonbSourceOrTableColumn, {
+  error:
+    "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
+});
 
 export const JsonbNormalizeSchema = z.preprocess(
   preprocessJsonbParams,

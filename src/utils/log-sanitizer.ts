@@ -157,6 +157,68 @@ export interface RedactSensitiveOptions {
     value: unknown,
     parentKey?: string,
   ) => boolean;
+  /**
+   * Optional leaf-string post-processor applied after secret/SQL redaction
+   * (e.g. single-line control-char stripping + nonce fencing). Never invoked
+   * on trusted sentinels (`"[REDACTED]"`, `"[MAX_DEPTH]"`, `"[TRUNCATED]"`,
+   * `"[Circular]"`) or ISO-serialized `Date` values.
+   */
+  transformString?: (sanitized: string) => string;
+}
+
+function redactSqlArray(
+  val: unknown[],
+  key: string,
+  depth: number,
+  seen: WeakSet<object>,
+  budget: { remaining: number },
+  isSafeProperty: RedactSensitiveOptions["isSafeProperty"],
+  transformString: RedactSensitiveOptions["transformString"],
+): unknown {
+  if (depth + 1 > 16) return "[MAX_DEPTH]";
+  if (seen.has(val)) return "[Circular]";
+  if (budget.remaining <= 0) return "[TRUNCATED]";
+  budget.remaining--;
+  seen.add(val);
+  try {
+    const out: unknown[] = [];
+    for (const item of val) {
+      if (budget.remaining <= 0) {
+        out.push("[TRUNCATED]");
+        break;
+      }
+      if (typeof item === "string") {
+        budget.remaining--;
+        if (depth + 2 > 16) {
+          out.push("[MAX_DEPTH]");
+        } else {
+          const cleaned = redactSqlString(item);
+          out.push(transformString ? transformString(cleaned) : cleaned);
+        }
+      } else {
+        if (item === null || typeof item !== "object") {
+          budget.remaining--;
+        }
+        out.push(
+          redactSensitiveValueInternal(
+            item,
+            depth + 2,
+            seen,
+            budget,
+            isSafeProperty,
+            // [BOUNDARY]: Reset parentKey on nested arrays so 1-D array exemptions do not leak deeper.
+            isSafeProperty !== undefined && !Array.isArray(item)
+              ? key
+              : undefined,
+            transformString,
+          ),
+        );
+      }
+    }
+    return out;
+  } finally {
+    seen.delete(val);
+  }
 }
 
 function redactObjectProperty(
@@ -167,6 +229,7 @@ function redactObjectProperty(
   budget: { remaining: number },
   isSafeProperty?: RedactSensitiveOptions["isSafeProperty"],
   parentKey?: string,
+  transformString?: RedactSensitiveOptions["transformString"],
 ): unknown {
   if (
     isSensitiveKey(key) &&
@@ -177,38 +240,20 @@ function redactObjectProperty(
     return "[REDACTED]";
   }
   if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
-    return redactSqlString(val);
+    if (depth + 1 > 16) return "[MAX_DEPTH]";
+    const cleaned = redactSqlString(val);
+    return transformString ? transformString(cleaned) : cleaned;
   }
   if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
-    const out: unknown[] = [];
-    for (const item of val) {
-      if (budget.remaining <= 0) {
-        out.push("[TRUNCATED]");
-        break;
-      }
-      if (typeof item === "string") {
-        budget.remaining--;
-        out.push(depth + 1 > 16 ? "[MAX_DEPTH]" : redactSqlString(item));
-      } else {
-        if (item === null || typeof item !== "object") {
-          budget.remaining--;
-        }
-        out.push(
-          redactSensitiveValueInternal(
-            item,
-            depth + 1,
-            seen,
-            budget,
-            isSafeProperty,
-            // [BOUNDARY]: Reset parentKey on nested arrays so 1-D array exemptions do not leak deeper.
-            isSafeProperty !== undefined && !Array.isArray(item)
-              ? key
-              : undefined,
-          ),
-        );
-      }
-    }
-    return out;
+    return redactSqlArray(
+      val,
+      key,
+      depth,
+      seen,
+      budget,
+      isSafeProperty,
+      transformString,
+    );
   }
   return redactSensitiveValueInternal(
     val,
@@ -217,7 +262,44 @@ function redactObjectProperty(
     budget,
     isSafeProperty,
     key,
+    transformString,
   );
+}
+
+function redactArrayValue(
+  value: unknown[],
+  depth: number,
+  activeSeen: WeakSet<object>,
+  activeBudget: { remaining: number },
+  isSafeProperty: RedactSensitiveOptions["isSafeProperty"],
+  parentKey: string | undefined,
+  transformString: RedactSensitiveOptions["transformString"],
+): unknown[] {
+  const out: unknown[] = [];
+  for (const item of value) {
+    if (activeBudget.remaining <= 0) {
+      out.push("[TRUNCATED]");
+      break;
+    }
+    if (item === null || typeof item !== "object") activeBudget.remaining--;
+    out.push(
+      redactSensitiveValueInternal(
+        item,
+        depth + 1,
+        activeSeen,
+        activeBudget,
+        isSafeProperty,
+        // [BOUNDARY]: Reset parentKey on nested arrays so 1-D exemptions (e.g. `repo[].key`) do not leak into `repo[[{ key }]]`.
+        isSafeProperty !== undefined &&
+          parentKey !== undefined &&
+          !Array.isArray(item)
+          ? parentKey
+          : undefined,
+        transformString,
+      ),
+    );
+  }
+  return out;
 }
 
 function redactSensitiveValueInternal(
@@ -227,49 +309,48 @@ function redactSensitiveValueInternal(
   budget: { remaining: number } | undefined,
   isSafeProperty: RedactSensitiveOptions["isSafeProperty"],
   parentKey: string | undefined,
+  transformString: RedactSensitiveOptions["transformString"],
 ): unknown {
-  if (depth > 16) return "[MAX_DEPTH]";
-  if (typeof value === "string") return stripUnsafeControlChars(redactInlineSecrets(value), true);
+  if (depth > 16) {
+    if (budget !== undefined && value !== null && typeof value === "object") {
+      if (budget.remaining <= 0) return "[TRUNCATED]";
+      budget.remaining--;
+    }
+    return "[MAX_DEPTH]";
+  }
+  if (typeof value === "string") {
+    const cleaned = stripUnsafeControlChars(redactInlineSecrets(value), true);
+    return transformString ? transformString(cleaned) : cleaned;
+  }
   if (typeof value === "bigint") return value.toString();
   if (isUint8Array(value)) {
     if (budget !== undefined && budget.remaining <= 0) return "[TRUNCATED]";
     if (budget !== undefined) budget.remaining--;
     return `[Binary ${String(value.byteLength)} bytes]`;
   }
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (value instanceof Date) {
+    if (budget !== undefined && budget.remaining <= 0) return "[TRUNCATED]";
+    if (budget !== undefined) budget.remaining--;
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
   if (value === null || typeof value !== "object") return value;
   const activeSeen = seen ?? new WeakSet();
   const activeBudget = budget ?? { remaining: MAX_REDACT_NODES };
-  if (activeSeen.has(value)) return "[Circular]";
   if (activeBudget.remaining <= 0) return "[TRUNCATED]";
   activeBudget.remaining--;
+  if (activeSeen.has(value)) return "[Circular]";
   activeSeen.add(value);
   try {
     if (Array.isArray(value)) {
-      const out: unknown[] = [];
-      for (const item of value) {
-        if (activeBudget.remaining <= 0) {
-          out.push("[TRUNCATED]");
-          break;
-        }
-        if (item === null || typeof item !== "object") activeBudget.remaining--;
-        out.push(
-          redactSensitiveValueInternal(
-            item,
-            depth + 1,
-            activeSeen,
-            activeBudget,
-            isSafeProperty,
-            // [BOUNDARY]: Reset parentKey on nested arrays so 1-D exemptions (e.g. `repo[].key`) do not leak into `repo[[{ key }]]`.
-            isSafeProperty !== undefined &&
-              parentKey !== undefined &&
-              !Array.isArray(item)
-              ? parentKey
-              : undefined,
-          ),
-        );
-      }
-      return out;
+      return redactArrayValue(
+        value,
+        depth,
+        activeSeen,
+        activeBudget,
+        isSafeProperty,
+        parentKey,
+        transformString,
+      );
     }
     if (!isRecord(value)) return value;
     // Safe plain object: __proto__, constructor, and prototype are explicitly skipped below.
@@ -292,6 +373,7 @@ function redactSensitiveValueInternal(
         activeBudget,
         isSafeProperty,
         parentKey,
+        transformString,
       );
       processed++;
     }
@@ -304,7 +386,8 @@ function redactSensitiveValueInternal(
 /**
  * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
  * Optional `options.isSafeProperty` allows callers to exempt tightly scoped non-secret
- * properties (such as bounded integer indices) from key-name redaction.
+ * properties (such as bounded integer indices) from key-name redaction, and optional
+ * `options.transformString` post-processes sanitized string leaves (e.g. nonce fencing).
  */
 export function redactSensitiveValue(
   value: unknown,
@@ -320,6 +403,7 @@ export function redactSensitiveValue(
     budget,
     options?.isSafeProperty,
     undefined,
+    options?.transformString,
   );
 }
 

@@ -672,7 +672,7 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
     });
 
     it("enforces node budget on SQL statements string arrays in redactSensitiveValue", () => {
-      const budget = { remaining: 3 };
+      const budget = { remaining: 4 };
       const redacted = redactSensitiveValue(
         {
           statements: [
@@ -692,6 +692,65 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         "SELECT '***'",
         "[TRUNCATED]",
       ]);
+    });
+
+    it("detects circular statements arrays, budgets Date instances, and applies transformString only to untrusted leaves", () => {
+      const ancestorArr: unknown[] = [];
+      ancestorArr.push({ statements: ancestorArr });
+      const cyclicEntryRes = redactSensitiveValue(
+        ancestorArr,
+        0,
+        undefined,
+        undefined,
+        { transformString: (s) => `<F>${s}</F>` },
+      ) as { statements: string }[];
+      expect(cyclicEntryRes[0]?.statements).toBe("[Circular]");
+
+      const d1 = new Date("2026-12-30T00:00:00.000Z");
+      const d2 = new Date("2026-12-30T01:00:00.000Z");
+      const d3 = new Date("2026-12-30T02:00:00.000Z");
+      const dateRes = redactSensitiveValue(
+        [d1, d2, d3],
+        0,
+        new WeakSet(),
+        { remaining: 3 },
+        { transformString: (s) => `<F>${s}</F>` },
+      );
+      expect(dateRes).toEqual([
+        "2026-12-30T00:00:00.000Z",
+        "2026-12-30T01:00:00.000Z",
+        "[TRUNCATED]",
+      ]);
+
+      const deepLeaf: unknown = "too-deep";
+      let nested: unknown = deepLeaf;
+      for (let i = 0; i < 18; i++) nested = { a: nested };
+      const deepRes = redactSensitiveValue(nested, 0, undefined, undefined, {
+        transformString: (s) => `<F>${s}</F>`,
+      });
+      expect(JSON.stringify(deepRes)).toContain('"[MAX_DEPTH]"');
+      expect(JSON.stringify(deepRes)).not.toContain("<F>[MAX_DEPTH]</F>");
+
+      const transformed = redactSensitiveValue(
+        {
+          note: "hello",
+          command: "SELECT 'secret'",
+          statements: ["SELECT 'arr-secret'"],
+          password: "pw",
+          ts: d1,
+        },
+        0,
+        undefined,
+        undefined,
+        { transformString: (s) => `<F>${s}</F>` },
+      );
+      expect(transformed).toEqual({
+        note: "<F>hello</F>",
+        command: "<F>SELECT '***'</F>",
+        statements: ["<F>SELECT '***'</F>"],
+        password: "[REDACTED]",
+        ts: "2026-12-30T00:00:00.000Z",
+      });
     });
 
     it("stops early and appends a single [TRUNCATED] marker on general arrays in redactSensitiveValue", () => {
