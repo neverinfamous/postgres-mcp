@@ -200,7 +200,7 @@ PostgreSQL streaming replication, recovery state, lag metrics, replication slots
 | `pg_recovery_status`      | Check if server is in recovery mode (replica) and last WAL replay timestamp.                                 |
 | `pg_replication_lag`      | Detailed byte and time lag per replica (primary) or replay lag (replica).                                    |
 | `pg_replication_slots`    | Inspect physical and logical replication slots with retained WAL size and active state.                      |
-| `pg_wal_status`           | Inspect current WAL LSN/file, `pg_stat_archiver` counters, and WAL configuration settings.                   |
+| `pg_wal_status`           | Inspect current WAL LSN/file, `pg_stat_wal` counters, and `pg_stat_archiver` health.                         |
 | `pg_wal_receiver`         | Inspect standby WAL receiver state from `pg_stat_wal_receiver` with credential-redacted `conninfo`.          |
 | `pg_logical_replication`  | List logical publications and subscriptions with credential-redacted `subconninfo`.                          |
 
@@ -521,12 +521,12 @@ pgcrypto extension — cryptographic hashing, encryption, UUIDs, and salt genera
 | `pg_pgcrypto_create_extension` | Enable the pgcrypto extension for cryptographic functions.        |
 | `pg_pgcrypto_hash`             | Hash data using various algorithms (SHA-256, SHA-512, MD5, etc.). |
 | `pg_pgcrypto_hmac`             | Compute HMAC for data with a secret key.                          |
-| `pg_pgcrypto_encrypt`          | Encrypt data using PGP symmetric encryption.                      |
+| `pg_pgcrypto_encrypt`          | Encrypt data using PGP symmetric encryption (option allowlist + `s2k-count` `1024–65,536`).                                        |
 | `pg_pgcrypto_decrypt`          | Decrypt data that was encrypted with `pg_pgcrypto_encrypt`.       |
 | `pg_pgcrypto_gen_random_uuid`  | Generate a cryptographically secure UUID v4.                      |
 | `pg_pgcrypto_gen_random_bytes` | Generate cryptographically secure random bytes.                   |
-| `pg_pgcrypto_gen_salt`         | Generate a salt for use with `crypt()` password hashing.          |
-| `pg_pgcrypto_crypt`            | Hash a password using `crypt()` with a salt from `gen_salt()`.    |
+| `pg_pgcrypto_gen_salt`         | Generate a salt for `crypt()` password hashing (bounded CPU work factors).                                                         |
+| `pg_pgcrypto_crypt`            | Hash a password using `crypt()` with a bounded-work-factor salt (`bf` `4–16`, `xdes <= 100,000`, PG 18 `$5$`/`$6$` `1000–100,000`). |
 
 ---
 
