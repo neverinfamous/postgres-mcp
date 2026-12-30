@@ -307,3 +307,8 @@ migration Tool Group (6 tools +1 for code mode)
 
 12. `pg.migration.record({version: "test-record-cm-1.0", migrationSql: "SELECT 1", description: "Baseline checklist record", sourceSystem: "test"})` → verify `{success: true, record: {status: "recorded"}}`
 13. 🔴 `pg.migration.record({})` → verify structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `version`/`migrationSql`)
+
+**Cleanup:**
+
+14. `pg.migration.rollback({version: "test-apply-1.0"})` → roll back `test-apply-1.0` and drop `temp_migration_test` (or `pg.core.writeQuery({sql: "DROP TABLE IF EXISTS temp_migration_test"})`)
+15. `pg.core.writeQuery({sql: "DROP TABLE IF EXISTS _mcp_schema_versions"})` → remove migration tracking table (or run `reset-database.ps1`)

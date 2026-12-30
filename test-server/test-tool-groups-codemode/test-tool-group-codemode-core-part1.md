@@ -296,4 +296,11 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 30. `pg_execute_code({code: "return await pg.core.help()"})` → verify lists 24 core methods
 31. `pg_execute_code({code: "return await pg.core.readQuery({sql: 'SELECT 1 AS n'})"})` → verify `{rows: [{n: 1}]}`
 32. `pg_execute_code({code: "return await pg.readQuery({sql: 'SELECT * FROM nonexistent_xyz'})"})` → verify error is returned (not thrown), contains `{success: false}` or error object
-33. `pg.core.enableVersioning` / `pg.core.checkVersion` / `pg.core.conditionalUpdate` / `pg.core.disableVersioning` on `temp_occ` (create → enable → check → update → conflict 🔴 `{success: false}` → disable → drop)
+
+**Optimistic Concurrency Control (OCC) tools:**
+
+33. `pg.core.createTable({name: "temp_occ", columns: [{name: "id", type: "INT", primaryKey: true}, {name: "name", type: "TEXT"}]})` then `pg.core.writeQuery({sql: "INSERT INTO temp_occ (id, name) VALUES (1, 'initial')"})` and `pg.core.enableVersioning({table: "temp_occ"})` → `{success: true}` (adds `_version` column/trigger)
+34. `pg.core.checkVersion({table: "temp_occ", filter: {id: 1}})` → returns current version metadata
+35. `pg.core.conditionalUpdate({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "updated"}})` → `{success: true, updated: true, newVersion: 2}`
+36. 🔴 `pg.core.conditionalUpdate({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "stale"}})` → `{success: false, error: "...", code: "VERSION_CONFLICT", category: "conflict", recoverable: true}` (version conflict)
+37. `pg.core.disableVersioning({table: "temp_occ"})` → `{success: true}`, then `pg.core.dropTable({table: "temp_occ", ifExists: true})` → `{success: true}`

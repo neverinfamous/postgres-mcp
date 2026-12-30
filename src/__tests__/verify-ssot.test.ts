@@ -27,6 +27,7 @@ import {
   collectRelaxedCodeModeProbeDrift,
   collectStaleCounts,
   collectStrictDirectProbeDrift,
+  collectTokens,
   collectUnknownToolInvocations,
   extractChecklistGroup,
   sliceChecklistBody,
@@ -1436,6 +1437,17 @@ describe("scripts/verify-ssot.ts", () => {
       expect(stripTsComments(sample)).toBe(
         "const a = x++ / 2 / y;  const b = z-- / 3 / w;",
       );
+    });
+
+    it("requires call parentheses for Code Mode invocations in collectTokens", () => {
+      expect(collectTokens("`pg.core.enableVersioning`").calls.has("core.enableVersioning")).toBe(
+        false,
+      );
+      expect(
+        collectTokens("`pg.core.enableVersioning({table: 't'})`").calls.has(
+          "core.enableVersioning",
+        ),
+      ).toBe(true);
     });
   });
 });

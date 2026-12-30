@@ -292,6 +292,7 @@ Verify that multi-tool pipelines compose correctly across the roles tool surface
     - `pg.roles.set({reset: true})` — reset back to postgres
     - `pg.roles.revoke({role: "stress_test_role_app", member: "stress_test_role_user"})` — revoke membership
     - `pg.roles.drop({name: "stress_test_role_user"})` — drop user
+    - `pg.roles.revoke({role: "stress_test_role_app", privileges: ["SELECT", "INSERT"], table: "test_products"})` — revoke table privileges before dropping role
     - `pg.roles.drop({name: "stress_test_role_app"})` — drop app role
     - Verify each step returns `{success: true}` and the full pipeline round-trips cleanly with zero residual state.
 

@@ -299,4 +299,4 @@ Ensure sweeping reads cap context window exposure.
 
 ### Final Cleanup
 
-15. Verify no `stress_*` collections remain. Execute `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and assert zero rows.
+15. Drop remaining test collections (`pg.docstore.dropCollection({collection: "stress_doc_empty", ifExists: true})`, `pg.docstore.dropCollection({collection: "stress_doc_mutations", ifExists: true})`, `pg.docstore.dropCollection({collection: "stress_doc_inject", ifExists: true})`), then verify no `stress_*` collections remain by executing `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and asserting zero rows.
