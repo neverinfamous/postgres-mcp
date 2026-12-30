@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **MCP SDK v2.5.0 & Runtime**: Upgraded to `@modelcontextprotocol/server` `^2.5.0` / `@modelcontextprotocol/node` `^2.1.2` and Node.js `>= 24.0.0`.
+- **MCP SDK v2.6.0 & Runtime**: Upgraded to `@modelcontextprotocol/server` `^2.6.0` / `@modelcontextprotocol/node` `^2.1.3` and Node.js `>= 24.0.0`.
 - **Code Mode (`isolated-vm` Only)**: Consolidated `pg_execute_code` strictly onto `isolated-vm` V8 isolates (`vm`/`worker` modes removed) with `acorn` AST validation and strict RPC/egress limits (`MAX_RPC_CALLS = 200`, `MAX_RPC_ARGS_BYTES = 2 MiB`, `MAX_CONCURRENT_RPCS = 16`, `MAX_REVIVE_DEPTH = 32`).
 
 ### Security

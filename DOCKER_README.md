@@ -206,7 +206,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 
 > **Config Files & Diagnostics:** Mount a YAML (`.yaml`/`.yml`) or JSON (`.json`) configuration file and pass `--config /etc/postgres-mcp/config.yaml` (or `-e MCP_CONFIG_FILE=/etc/postgres-mcp/config.yaml`). Run `docker run --rm writenotenow/postgres-mcp:latest --dump-config` to print the effective secret-redacted configuration as JSON and exit.
 
-> **Opt-In Ecosystem Integrations:** `PGBOUNCER_*` (`PGBOUNCER_URL`/`HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`TIMEOUT_MS`), `PATRONI_*` (`PATRONI_URL`/`URLS`/`AUTH_TOKEN`/`USERNAME`/`PASSWORD`/`TLS_*_FILE`/`ALLOW_HTTP`/`ALLOW_PRIVATE_IPS`/`TIMEOUT_MS`), and `PGBACKREST_*` (`PGBACKREST_PATH`/`CONFIG`/`STANZA`/`REPO_PATH`/`DOCKER_CONTAINER`/`TIMEOUT_MS`, `ALLOW_PGBACKREST_RESTORE`) are disabled by default — see the [Configuration Reference](https://github.com/neverinfamous/postgres-mcp#-configuration).
+> **Opt-In Ecosystem Integrations:** `PGBOUNCER_*` (`PGBOUNCER_URL`/`HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`TIMEOUT_MS`), `PATRONI_*` (`PATRONI_URL`/`URLS`/`AUTH_TOKEN`/`USERNAME`/`PASSWORD`/`TLS_*_FILE`/`ALLOW_HTTP`/`ALLOW_PRIVATE_IPS`/`TIMEOUT_MS`), and `PGBACKREST_*` (`PGBACKREST_PATH`/`CONFIG`/`STANZA`/`REPO_PATH`/`DOCKER_CONTAINER`/`DOCKER_USER`/`TIMEOUT_MS`, `ALLOW_PGBACKREST_RESTORE`) are disabled by default — see the [Configuration Reference](https://github.com/neverinfamous/postgres-mcp#-configuration).
 
 ### OAuth 2.1 Scopes
 

@@ -17,7 +17,7 @@ Before starting work on this project, read `memory://briefing/postgres-mcp` from
 
 For detailed session handoff context, search for entries tagged `session-summary` — these contain end-of-session notes from the development agent.
 
-If you find issues during code review, use `create_entry` with tag `copilot-finding` to record them for the development agent to see in their next session briefing.
+If you find issues during code review, use `mj_execute_code` (`mj.core.createEntry`) with tag `copilot-finding` to record them for the development agent to see in their next session briefing.
 
 ## Coding Standards
 
