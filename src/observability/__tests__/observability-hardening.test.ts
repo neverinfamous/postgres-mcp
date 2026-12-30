@@ -22,6 +22,7 @@ import { ToolMetric, HttpErrorMetric } from "../models.js";
 import { buildPoolSnapshot } from "../metrics-helpers.js";
 import { createOtelMetricsBundle } from "../otel-instruments.js";
 import { getMeter } from "../tracing.js";
+import { mapSqliteRowToAuditEntry } from "../system-db-schema.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
 import {
   attachHttpMetricsListener,
@@ -1380,6 +1381,119 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         db.close();
         rmSync(dir, { recursive: true, force: true });
       }
+    });
+
+    it("retries getMeter() after a transient throw on MeterProvider swap", () => {
+      const meterA = { createCounter: vi.fn(), createHistogram: vi.fn() } as unknown as Meter;
+      const meterB = { createCounter: vi.fn(), createHistogram: vi.fn() } as unknown as Meter;
+      const providerA = { getMeter: vi.fn(() => meterA) } as unknown as MeterProvider;
+      let shouldThrow = true;
+      const providerB = {
+        getMeter: vi.fn(() => {
+          if (shouldThrow) {
+            shouldThrow = false;
+            throw new Error("transient getMeter failure");
+          }
+          return meterB;
+        }),
+      } as unknown as MeterProvider;
+
+      const spy = vi.spyOn(otelMetrics, "getMeterProvider");
+      try {
+        spy.mockReturnValue(providerA);
+        expect(getMeter()).toBe(meterA);
+
+        spy.mockReturnValue(providerB);
+        expect(() => getMeter()).toThrow("transient getMeter failure");
+        expect(getMeter()).toBe(meterB);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("retries createOtelMetricsBundle() after a transient instrument-creation throw on meter swap", () => {
+      const makeCounter = () => ({ add: vi.fn() });
+      const makeHistogram = () => ({ record: vi.fn() });
+      const counterA = makeCounter();
+      const histogramA = makeHistogram();
+      const counterB = makeCounter();
+      const histogramB = makeHistogram();
+
+      const meterA = {
+        createCounter: vi.fn(() => counterA),
+        createHistogram: vi.fn(() => histogramA),
+      } as unknown as Meter;
+      let shouldThrow = true;
+      const meterB = {
+        createCounter: vi.fn(() => counterB),
+        createHistogram: vi.fn(() => {
+          if (shouldThrow) {
+            shouldThrow = false;
+            throw new Error("transient createHistogram failure");
+          }
+          return histogramB;
+        }),
+      } as unknown as Meter;
+
+      const providerA = { getMeter: vi.fn(() => meterA) } as unknown as MeterProvider;
+      const providerB = { getMeter: vi.fn(() => meterB) } as unknown as MeterProvider;
+
+      const spy = vi.spyOn(otelMetrics, "getMeterProvider");
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const bundle = createOtelMetricsBundle();
+        spy.mockReturnValue(providerA);
+        bundle.recordToolCall("pg_read_query", 10, true, 5, 10);
+        expect(histogramA.record).toHaveBeenCalledTimes(1);
+
+        spy.mockReturnValue(providerB);
+        bundle.recordToolCall("pg_read_query\u001b[31m", 15, true, 5, 10);
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Failed to record OpenTelemetry tool call metrics",
+          expect.objectContaining({
+            tool: expect.not.stringContaining("\u001b"),
+          }),
+        );
+
+        bundle.recordToolCall("pg_read_query", 20, true, 5, 10);
+        expect(histogramB.record).toHaveBeenCalledTimes(1);
+        expect(histogramA.record).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("drops persisted SystemDb JSON columns exceeding 64 nesting depth or 65_536 chars", () => {
+      const deepArgsJson = `${'{"a":'.repeat(65)}1${"}".repeat(65)}`;
+      const oversizedScopesJson = JSON.stringify(["a".repeat(65_600)]);
+      const entry = mapSqliteRowToAuditEntry({
+        timestamp: "2026-12-29T00:00:00.000Z",
+        requestId: "req-bounds",
+        tool: "pg_read_query",
+        category: "read",
+        scope: "read",
+        durationMs: 1,
+        success: 1,
+        argsJson: deepArgsJson,
+        scopesJson: oversizedScopesJson,
+      });
+      expect(entry.args).toBeUndefined();
+      expect(entry.scopes).toEqual([]);
+
+      const validEntry = mapSqliteRowToAuditEntry({
+        timestamp: "2026-12-29T00:00:00.000Z",
+        requestId: "req-bounds-ok",
+        tool: "pg_read_query",
+        category: "read",
+        scope: "read",
+        durationMs: 1,
+        success: 1,
+        argsJson: '{"ok":true}',
+        scopesJson: '["read"]',
+      });
+      expect(validEntry.args).toEqual({ ok: true });
+      expect(validEntry.scopes).toEqual(["read"]);
     });
   });
 });

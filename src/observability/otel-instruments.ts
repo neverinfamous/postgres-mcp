@@ -97,8 +97,9 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
   const ensureInstruments = (): OtelInstrumentHandles => {
     const meter = getMeter();
     if (meter !== cachedMeter || instruments === null) {
+      const nextInstruments = createOtelInstruments(meter);
       cachedMeter = meter;
-      instruments = createOtelInstruments(meter);
+      instruments = nextInstruments;
     }
     return instruments;
   };
@@ -130,7 +131,7 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
       } catch (err: unknown) {
         logger.warn("Failed to record OpenTelemetry tool call metrics", {
           module: "SERVER",
-          tool: toolName,
+          tool: sanitizeLogText(toolName),
           error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
         });
       }

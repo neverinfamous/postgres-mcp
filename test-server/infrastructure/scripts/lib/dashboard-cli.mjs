@@ -45,24 +45,24 @@ function exceedsJsonDepth(text, maxDepth) {
       depth++;
       if (depth > maxDepth) return true;
     } else if (ch === 125 || ch === 93) {
-      depth--;
+      if (depth > 0) depth--;
     }
   }
   return false;
 }
 
-function sanitizePupError(detail, knownIds = []) {
-  let sanitized = String(detail).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+export function sanitizePupError(detail, knownIds = []) {
+  let sanitized = String(detail).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ");
   for (const id of knownIds) {
     if (typeof id === "string" && id.length > 0) {
       sanitized = sanitized.split(id).join("<redacted>");
     }
   }
   return sanitized
-    .replace(/https?:\/\/\S+/g, "<redacted-url>")
+    .replace(/https?:\/\/\S+/gi, "<redacted-url>")
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 <redacted>")
     .replace(
-      /\b(api_key|app_key|DD_API_KEY|DD_APP_KEY|token|secret|password)\s*([=:])\s*(?:"[^"]*"|'[^']*'|\S+)/gi,
+      /\b(api_key|app_key|DD_API_KEY|DD_APP_KEY|DD-API-KEY|DD-APPLICATION-KEY|token|secret|password)["']?\s*([=:])\s*(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'\\]|\\[\s\S])*(?:'|$)|[^\s,;)"'`]+)/gi,
       "$1$2<redacted>",
     );
 }
@@ -93,7 +93,7 @@ export const JQ_STRIP_METADATA =
 
 const DASHBOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-function fetchLiveDashboardsList() {
+function fetchLiveDashboardsList(env = process.env) {
   let output;
   try {
     output = execFileSync(
@@ -113,8 +113,13 @@ function fetchLiveDashboardsList() {
         ? String(err.stderr).trim().slice(0, 2000)
         : "";
     const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
-    const knownIds = MANAGED_DASHBOARDS.map((d) => process.env[d.envVar]?.trim()).filter(Boolean);
+    const knownIds = MANAGED_DASHBOARDS.map((d) => env[d.envVar]?.trim()).filter(Boolean);
     throw new Error(`pup dashboards list failed: ${sanitizePupError(detail, knownIds)}`);
+  }
+  if (exceedsJsonDepth(output, MAX_JSON_NESTING_DEPTH)) {
+    throw new Error(
+      `pup dashboards list JSON exceeds max nesting depth (${MAX_JSON_NESTING_DEPTH})`,
+    );
   }
   const parsed = JSON.parse(output);
   if (Array.isArray(parsed)) return parsed;
@@ -161,7 +166,7 @@ export function resolveDashboardIds(env = process.env, options = {}) {
         continue;
       }
       if (liveDashboards === null) {
-        liveDashboards = fetchLiveDashboardsList();
+        liveDashboards = fetchLiveDashboardsList(env);
       }
       const local = validateDashboardJson(join(dashboardsDir, d.file));
       const title = typeof local.title === "string" ? local.title.trim() : "";
@@ -272,6 +277,11 @@ export function fetchDashboardPortableJson(dashboardId) {
         : "";
     const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
     throw new Error(`pup dashboards get failed: ${sanitizePupError(detail, [dashboardId])}`);
+  }
+  if (exceedsJsonDepth(output, MAX_JSON_NESTING_DEPTH)) {
+    throw new Error(
+      `pup dashboards get JSON exceeds max nesting depth (${MAX_JSON_NESTING_DEPTH})`,
+    );
   }
   validateDashboardObject(JSON.parse(output), "pup dashboards get");
   return output;

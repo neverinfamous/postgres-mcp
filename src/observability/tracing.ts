@@ -26,7 +26,8 @@ export function getMeter(): Meter {
   if (cachedMeter !== null && cachedProvider === provider) {
     return cachedMeter;
   }
+  const meter = provider.getMeter(INSTRUMENTATION_SCOPE, VERSION);
   cachedProvider = provider;
-  cachedMeter = provider.getMeter(INSTRUMENTATION_SCOPE, VERSION);
+  cachedMeter = meter;
   return cachedMeter;
 }

@@ -13,6 +13,7 @@ import {
   asNumber,
   asOptionalString,
   asString,
+  exceedsJsonBracketDepth,
   isRecord,
 } from "../utils/type-guards.js";
 import type {
@@ -47,8 +48,17 @@ export function escapeLikePattern(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
 }
 
+const MAX_PERSISTED_JSON_CHARS = 65_536;
+const MAX_PERSISTED_JSON_DEPTH = 64;
+
 function safeParseJson(raw: string | undefined): unknown {
-  if (!raw) return undefined;
+  if (
+    !raw ||
+    raw.length > MAX_PERSISTED_JSON_CHARS ||
+    exceedsJsonBracketDepth(raw, MAX_PERSISTED_JSON_DEPTH)
+  ) {
+    return undefined;
+  }
   try {
     return JSON.parse(raw) as unknown;
   } catch {

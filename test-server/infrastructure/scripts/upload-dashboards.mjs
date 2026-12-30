@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   parseDashboardCliFlags,
   resolveDashboardIds,
+  sanitizePupError,
   validateDashboardJson,
 } from "./lib/dashboard-cli.mjs";
 
@@ -21,7 +22,8 @@ try {
   const { resolveByTitle } = parseDashboardCliFlags();
   dashboards = resolveDashboardIds(process.env, { resolveByTitle, dashboardsDir });
 } catch (err) {
-  console.error(`Error: ${err.message}`);
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  console.error(`Error: ${sanitizePupError(rawMsg)}`);
   process.exit(1);
 }
 
@@ -45,8 +47,7 @@ for (const d of dashboards) {
         ? String(err.stderr).trim().slice(0, 2000)
         : "";
     const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
-    const redactedId = d.id ? detail.split(d.id).join("<redacted>") : detail;
-    const msg = redactedId.replace(/https?:\/\/\S+/g, "<redacted-url>");
+    const msg = sanitizePupError(detail, d.id ? [d.id] : []);
     console.error(`Error uploading ${d.file}: ${msg}`);
     failed = true;
   }
