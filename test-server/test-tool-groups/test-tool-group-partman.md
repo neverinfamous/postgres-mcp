@@ -247,6 +247,8 @@ partman Tool Group (10 tools +1 for code mode)
 
 **Test data:** After `test-resources.sql` / `reset-database.ps1`, `test_logs` (`PARTITION BY RANGE (created_at)`) is already pre-managed by `pg_partman` (50 rows). Use a fresh partitioned `temp_partman_test` (`CREATE TABLE IF NOT EXISTS temp_partman_test (id BIGSERIAL, created_at TIMESTAMPTZ NOT NULL, payload TEXT) PARTITION BY RANGE (created_at);`) for `create_parent` testing (or run item 1 on `test_logs` only before `test-resources.sql`).
 
+> **Note:** `test_logs` is pre-managed by `pg_partman` only after `test-resources.sql` / `reset-database.ps1` has run with `pg_partman` installed. If `pg_partman_show_config` returns `count: 0` against the current database, either re-run `reset-database.ps1` or test against a newly created parent table (e.g., `temp_partman_test`).
+
 **Checklist:**
 
 1. `pg_partman_create_parent({parentTable: "temp_partman_test", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success (use `test_logs` only if running against pre-resource baseline before `test-resources.sql`)

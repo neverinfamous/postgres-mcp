@@ -123,11 +123,11 @@ async function checkGeometryColumnTarget(
   if (row === undefined) {
     return {
       success: false,
-      error: `Table "${table}" does not exist in schema "${schemaName}".`,
+      error: `Table "${sanitizeLogText(table)}" does not exist in schema "${sanitizeLogText(schemaName)}".`,
       table,
       schema: schemaName,
       code: "TABLE_NOT_FOUND",
-      category: "query",
+      category: "resource",
       suggestion: "Create the table first, then add the geometry column.",
       recoverable: false,
     };
@@ -286,11 +286,11 @@ async function handleSpatialIndex(
     if ((tableCheckResult.rows?.length ?? 0) === 0) {
       return {
         success: false,
-        error: `Table "${table}" does not exist in schema "${schemaName}".`,
+        error: `Table "${sanitizeLogText(table)}" does not exist in schema "${sanitizeLogText(schemaName)}".`,
         table,
         schema: schemaName,
         code: "TABLE_NOT_FOUND",
-        category: "query",
+        category: "resource",
         suggestion: "Create the table first, then add the spatial index.",
         recoverable: false,
       };

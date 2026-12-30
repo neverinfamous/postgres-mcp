@@ -70,6 +70,24 @@ function fencePgBackRestStrings(val: unknown, nonce: string, depth = 0): unknown
   return val;
 }
 
+// [BOUNDARY]: pgBackRest uses 1-based integer repository indices (1..256) in `repo[].key` /
+// `repo.key` and `repo-key` fields; only those exact integer indices bypass sensitive-key redaction.
+function isSafePgBackRestRepoIndex(
+  key: string,
+  value: unknown,
+  parentKey?: string,
+): boolean {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > 256
+  ) {
+    return false;
+  }
+  return key === "repo-key" || (key === "key" && parentKey === "repo");
+}
+
 function parsePgBackRestJson(
   raw: string,
   action: string,
@@ -83,7 +101,9 @@ function parsePgBackRestJson(
   }
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
-    const redacted = redactSensitiveValue(parsed);
+    const redacted = redactSensitiveValue(parsed, 0, undefined, undefined, {
+      isSafeProperty: isSafePgBackRestRepoIndex,
+    });
     return fencePgBackRestStrings(redacted, nonce);
   } catch {
     throw new QueryError(

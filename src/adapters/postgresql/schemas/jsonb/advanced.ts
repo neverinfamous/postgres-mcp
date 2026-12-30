@@ -81,27 +81,18 @@ export const JsonbNormalizeSchemaBase = z.object({
 
 const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
   limit: JsonbNormalizeLimitSchema,
-})
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      data.table !== undefined ||
-      data.tableName !== undefined,
-    {
-      error:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  )
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      data.column !== undefined ||
-      data.col !== undefined,
-    {
-      error:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  );
+}).refine(
+  (data) =>
+    data.json !== undefined ||
+    ((data.table !== undefined ||
+      data.tableName !== undefined ||
+      data.name !== undefined) &&
+      (data.column !== undefined || data.col !== undefined)),
+  {
+    error:
+      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
+  },
+);
 
 export const JsonbNormalizeSchema = z.preprocess(
   preprocessJsonbParams,

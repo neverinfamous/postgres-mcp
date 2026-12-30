@@ -96,7 +96,7 @@ async function diagnoseMissingSpatialTable(
       success: false,
       error: `Table "${sanitizeLogText(schemaName)}.${sanitizeLogText(table)}" does not exist.`,
       code: "TABLE_NOT_FOUND",
-      category: "query",
+      category: "resource",
       recoverable: false,
       suggestion: `Use pg_list_tables to see available tables.`,
     };

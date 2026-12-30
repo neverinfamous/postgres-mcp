@@ -22,6 +22,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   GeometryDistanceSchemaBase,
   GeometryDistanceSchema,
@@ -161,9 +162,9 @@ async function detectGeometryAndNonGeomColumns(
         ok: false,
         response: {
           success: false,
-          error: `Table "${schemaName}.${table}" does not exist.`,
+          error: `Table "${sanitizeLogText(schemaName)}.${sanitizeLogText(table)}" does not exist.`,
           code: "TABLE_NOT_FOUND",
-          category: "query",
+          category: "resource",
           suggestion: "Use pg_list_tables to see available tables.",
           recoverable: false,
         },

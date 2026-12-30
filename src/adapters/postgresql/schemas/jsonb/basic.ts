@@ -218,18 +218,10 @@ const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
   .refine(
     (data) =>
       data.json !== undefined ||
-      data.table !== undefined ||
-      data.tableName !== undefined,
-    {
-      error:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  )
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      data.column !== undefined ||
-      data.col !== undefined,
+      ((data.table !== undefined ||
+        data.tableName !== undefined ||
+        data.name !== undefined) &&
+        (data.column !== undefined || data.col !== undefined)),
     {
       error:
         "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",

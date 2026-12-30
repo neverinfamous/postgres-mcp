@@ -12,6 +12,7 @@ import {
   assertZeroExit,
   setPgBackRestExecutorForTesting,
 } from "../pgbackrest/exec.js";
+import { redactSensitiveValue } from "../../../../utils/log-sanitizer.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import {
@@ -311,5 +312,92 @@ describe("pgBackRest tools", () => {
     };
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/maximum nesting depth \(64\)/i);
+  });
+
+  it("preserves bounded integer repo-key/repo[].key indices while redacting secrets and non-matching shapes", async () => {
+    const payload = [
+      {
+        name: "main",
+        key: 1, // root-level key must still redact
+        db: [{ id: 1, "repo-key": 1 }],
+        repo: [
+          {
+            key: 1,
+            cipher: "none",
+            "s3-key": "AKIASECRET",
+            "cipher-pass": "super-secret",
+            nested: { key: 1 },
+          },
+          { key: "s3-secret-string" },
+          { key: 0 },
+          { key: -1 },
+          { key: 257 },
+          { key: 1.5 },
+          [{ key: 1 }], // nested array must clear parentKey
+        ],
+        archive: [
+          {
+            database: { id: 1, "repo-key": 2 },
+            min: "000000010000000000000001",
+            max: "000000010000000000000002",
+          },
+        ],
+        backup: [
+          {
+            label: "20261230-010000F",
+            database: { id: 1, "repo-key": 3 },
+            password: "pw",
+            token: "tok",
+          },
+        ],
+      },
+    ];
+    setPgBackRestExecutorForTesting(async () => ({
+      stdout: JSON.stringify(payload),
+      stderr: "",
+      exitCode: 0,
+    }));
+
+    const infoRes = (await findTool("pg_backrest_info").handler({}, ctx)) as {
+      success: boolean;
+      stanzas: Record<string, unknown>[];
+    };
+    expect(infoRes.success).toBe(true);
+    const stanza = infoRes.stanzas[0]!;
+    expect(String(stanza["key"])).toContain("[REDACTED]");
+    expect((stanza["db"] as { "repo-key": unknown }[])[0]!["repo-key"]).toBe(1);
+    const repos = stanza["repo"] as unknown[];
+    const repo0 = repos[0] as Record<string, unknown>;
+    expect(repo0["key"]).toBe(1);
+    expect(String(repo0["s3-key"])).toContain("[REDACTED]");
+    expect(String(repo0["cipher-pass"])).toContain("[REDACTED]");
+    expect(String((repo0["nested"] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String((repos[1] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String((repos[2] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String((repos[3] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String((repos[4] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String((repos[5] as Record<string, unknown>)["key"])).toContain("[REDACTED]");
+    expect(String(((repos[6] as Record<string, unknown>[])[0]!)["key"])).toContain("[REDACTED]");
+
+    vi.mocked(adapter.executeQuery).mockResolvedValueOnce({ rows: [] });
+    const statusRes = (await findTool("pg_backrest_archive_status").handler(
+      { stanza: "main" },
+      ctx,
+    )) as {
+      success: boolean;
+      archiveRange: { database: { "repo-key": unknown } }[];
+      latestBackup: { database: { "repo-key": unknown }; password: unknown; token: unknown };
+    };
+    expect(statusRes.success).toBe(true);
+    expect(statusRes.archiveRange[0]!.database["repo-key"]).toBe(2);
+    expect(statusRes.latestBackup.database["repo-key"]).toBe(3);
+    expect(String(statusRes.latestBackup.password)).toContain("[REDACTED]");
+    expect(String(statusRes.latestBackup.token)).toContain("[REDACTED]");
+
+    // Global default redactSensitiveValue without options must remain fail-closed.
+    expect(redactSensitiveValue({ key: 1, "repo-key": 1 })).toEqual({
+      key: "[REDACTED]",
+      "repo-key": "[REDACTED]",
+    });
   });
 });

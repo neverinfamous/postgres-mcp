@@ -27,7 +27,7 @@ const SAFE_TOKEN_KEYS_RE =
   /^(?:token_?estimate|tokens|tokenizer|primary_?key|partition_?key|subpartition_?key|foreign_?key|foreign_?keys|target_?key|schema_?key|conflict_?key|group_?key)$/i;
 
 const SENSITIVE_KEY_RE =
-  /password|passwd|pwd|secret|token|authorization|^key$|[_-]key$|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|authorization_?server_?url|bearer_?format|oauth_?config|^oauth$|scopes_?supported|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|secret[_-]?key|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i;
+  /password|passwd|pwd|(?:^|[_-])pass(?:$|[_-])|secret|token|authorization|^key$|[_-]key$|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|authorization_?server_?url|bearer_?format|oauth_?config|^oauth$|scopes_?supported|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|secret[_-]?key|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i;
 
 const CRED_URI_RE =
   /(\b(?:postgresql|postgres|mysql|mysqlx|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"'@]{1,256})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
@@ -140,14 +140,40 @@ function redactSqlString(val: string): string {
   );
 }
 
+export interface RedactSensitiveOptions {
+  /**
+   * Optional caller-scoped predicate exempting specific non-secret properties
+   * (e.g. integer repository indices in structured CLI JSON) from key-name redaction.
+   *
+   * `parentKey` is `undefined` at the root, the enclosing property key for nested
+   * object properties and direct elements of a 1-D array (`repo: [{ key: 1 }]`),
+   * and reset to `undefined` for nested arrays (`repo: [[{ key: 1 }]]`) so 1-D
+   * exemptions cannot leak into deeper arrays.
+   *
+   * Never bypasses inline secret redaction on string values.
+   */
+  isSafeProperty?: (
+    key: string,
+    value: unknown,
+    parentKey?: string,
+  ) => boolean;
+}
+
 function redactObjectProperty(
   key: string,
   val: unknown,
   depth: number,
   seen: WeakSet<object>,
   budget: { remaining: number },
+  isSafeProperty?: RedactSensitiveOptions["isSafeProperty"],
+  parentKey?: string,
 ): unknown {
-  if (isSensitiveKey(key) && val !== undefined && val !== null) {
+  if (
+    isSensitiveKey(key) &&
+    val !== undefined &&
+    val !== null &&
+    !isSafeProperty?.(key, val, parentKey)
+  ) {
     return "[REDACTED]";
   }
   if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
@@ -162,27 +188,45 @@ function redactObjectProperty(
       }
       if (typeof item === "string") {
         budget.remaining--;
-        out.push(redactSqlString(item));
+        out.push(depth + 1 > 16 ? "[MAX_DEPTH]" : redactSqlString(item));
       } else {
         if (item === null || typeof item !== "object") {
           budget.remaining--;
         }
-        out.push(redactSensitiveValue(item, depth + 1, seen, budget));
+        out.push(
+          redactSensitiveValueInternal(
+            item,
+            depth + 1,
+            seen,
+            budget,
+            isSafeProperty,
+            // [BOUNDARY]: Reset parentKey on nested arrays so 1-D array exemptions do not leak deeper.
+            isSafeProperty !== undefined && !Array.isArray(item)
+              ? key
+              : undefined,
+          ),
+        );
       }
     }
     return out;
   }
-  return redactSensitiveValue(val, depth + 1, seen, budget);
+  return redactSensitiveValueInternal(
+    val,
+    depth + 1,
+    seen,
+    budget,
+    isSafeProperty,
+    key,
+  );
 }
 
-/**
- * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
- */
-export function redactSensitiveValue(
+function redactSensitiveValueInternal(
   value: unknown,
-  depth = 0,
-  seen?: WeakSet<object>,
-  budget?: { remaining: number },
+  depth: number,
+  seen: WeakSet<object> | undefined,
+  budget: { remaining: number } | undefined,
+  isSafeProperty: RedactSensitiveOptions["isSafeProperty"],
+  parentKey: string | undefined,
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
   if (typeof value === "string") return stripUnsafeControlChars(redactInlineSecrets(value), true);
@@ -209,7 +253,21 @@ export function redactSensitiveValue(
           break;
         }
         if (item === null || typeof item !== "object") activeBudget.remaining--;
-        out.push(redactSensitiveValue(item, depth + 1, activeSeen, activeBudget));
+        out.push(
+          redactSensitiveValueInternal(
+            item,
+            depth + 1,
+            activeSeen,
+            activeBudget,
+            isSafeProperty,
+            // [BOUNDARY]: Reset parentKey on nested arrays so 1-D exemptions (e.g. `repo[].key`) do not leak into `repo[[{ key }]]`.
+            isSafeProperty !== undefined &&
+              parentKey !== undefined &&
+              !Array.isArray(item)
+              ? parentKey
+              : undefined,
+          ),
+        );
       }
       return out;
     }
@@ -217,20 +275,52 @@ export function redactSensitiveValue(
     // Safe plain object: __proto__, constructor, and prototype are explicitly skipped below.
     const out: Record<string, unknown> = {};
     let processed = 0;
-    for (const [key, val] of Object.entries(value)) {
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
       if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
       if (processed > 0 && activeBudget.remaining <= 0) {
         out["_truncated"] = "[TRUNCATED]";
         break;
       }
+      const val: unknown = value[key];
       if (val === null || typeof val !== "object") activeBudget.remaining--;
-      out[key] = redactObjectProperty(key, val, depth, activeSeen, activeBudget);
+      out[key] = redactObjectProperty(
+        key,
+        val,
+        depth,
+        activeSeen,
+        activeBudget,
+        isSafeProperty,
+        parentKey,
+      );
       processed++;
     }
     return out;
   } finally {
     activeSeen.delete(value);
   }
+}
+
+/**
+ * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
+ * Optional `options.isSafeProperty` allows callers to exempt tightly scoped non-secret
+ * properties (such as bounded integer indices) from key-name redaction.
+ */
+export function redactSensitiveValue(
+  value: unknown,
+  depth = 0,
+  seen?: WeakSet<object>,
+  budget?: { remaining: number },
+  options?: RedactSensitiveOptions,
+): unknown {
+  return redactSensitiveValueInternal(
+    value,
+    depth,
+    seen,
+    budget,
+    options?.isSafeProperty,
+    undefined,
+  );
 }
 
 // [INTENT]: Holds the auth method name (e.g., scram-sha-256), not a secret value.
