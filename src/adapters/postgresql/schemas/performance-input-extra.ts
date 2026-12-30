@@ -74,7 +74,7 @@ export const UnusedIndexesSchema = z.preprocess(
 
 export const DuplicateIndexesSchemaBase = z.object({
   schema: z
-    .string()
+    .unknown()
     .optional()
     .describe("Schema to filter (default: all user schemas)"),
   limit: z

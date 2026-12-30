@@ -137,7 +137,7 @@ export const TableStatsSchema = z.preprocess(
 );
 
 export const VacuumStatsSchemaBase = z.object({
-  schema: z.string().optional().describe("Schema to filter"),
+  schema: z.unknown().optional().describe("Schema to filter"),
   table: z.string().optional().describe("Table name to filter"),
   limit: z
     .unknown()
