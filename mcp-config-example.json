@@ -38,7 +38,7 @@
         "--tool-filter",
         "codemode",
         "--audit-log",
-        "/tmp/postgres-logs/audit.jsonl"
+        "/var/lib/postgres-mcp-audit/audit.jsonl"
       ],
       "env": {
         "POSTGRES_HOST": "host.docker.internal",
@@ -54,7 +54,7 @@
         "OAUTH_AUDIENCE": "",
         "AUDIT_BACKUP": "false",
         "AUDIT_REDACT": "false",
-        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
+        "ALLOWED_IO_ROOTS": "/var/lib/postgres-mcp-audit"
       }
     },
     "postgres-mcp-ecosystem": {
@@ -79,7 +79,7 @@
         "--tool-filter",
         "codemode",
         "--audit-log",
-        "/tmp/postgres-logs/audit.jsonl"
+        "/var/lib/postgres-mcp-audit/audit.jsonl"
       ],
       "env": {
         "POSTGRES_URL": "postgresql://postgres:your_password@host.docker.internal:5432/postgres",
@@ -87,7 +87,7 @@
         "PATRONI_URL": "https://patroni-1.internal:8008",
         "PATRONI_ALLOW_PRIVATE_IPS": "true",
         "PGBACKREST_STANZA": "main",
-        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
+        "ALLOWED_IO_ROOTS": "/var/lib/postgres-mcp-audit"
       }
     }
   }
