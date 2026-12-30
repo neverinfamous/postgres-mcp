@@ -262,7 +262,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 6: Code Mode Parity
 
-**6.1 API Validation** 12. Use Code Mode to dynamically fetch `pg_database_size()` and simultaneously evaluate raw `SELECT pg_database_size(current_database())` to confirm metric parsing integrity matches the raw DB output identically without parsing corruption.
+**6.1 API Validation** 12. Use Code Mode to dynamically fetch `pg.monitoring.databaseSize()` and simultaneously evaluate raw `SELECT pg_database_size(current_database())` to confirm metric parsing integrity matches the raw DB output identically without parsing corruption.
 
 ### Final Cleanup
 

@@ -282,7 +282,7 @@ Verify multi-step text search composition in Code Mode.
 
 Ensure sweeping reads cap context window exposure.
 
-11. `pg_like_search` → Map universal search mapping properties (`%`) against the highest row count database table available safely mapped perfectly natively bounded flawlessly against `.limit` properties explicitly confirming default token window mappings native restrictions accurately (`metrics.tokenEstimate`). Does the payload logic clip mapping data accurately perfectly securely natively properly smartly natively securely cleanly smartly dynamically correctly smoothly natively?
+11. `pg.text.likeSearch({ table: "test_articles", column: "body", pattern: "%", limit: 10 })` → Verify wildcard search against `test_articles` respects `limit` and keeps `metrics.tokenEstimate` within bounded token limits.
 
 ### Final Cleanup
 

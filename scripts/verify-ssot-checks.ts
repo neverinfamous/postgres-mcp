@@ -62,6 +62,7 @@ const RELAXED_CODEMODE_EXPECTATION_RE =
 const DOC_TOOL_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/gm;
 const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*(?:\{|\))/g;
 const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
+const DIRECT_PROSE_TOOL_REF_RE = /(?:^|[\s(])(?:via|run|call|use|cleanup:)\s+`(pg_[a-z0-9_]+)`/gi;
 const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
   "pg_backend_pid",
   "pg_blocking_pids",
@@ -166,8 +167,9 @@ export function collectUnknownToolInvocations(
 }
 
 /**
- * Collect direct MCP `pg_<name>(...)` invocations inside Code Mode checklist bodies
- * (excluding `pg_execute_code` and PostgreSQL SQL built-in functions).
+ * Collect direct MCP `pg_<name>(...)` invocations and imperative prose backtick
+ * references matching `DIRECT_PROSE_TOOL_REF_RE` (`via`/`run`/`call`/`use`/`cleanup:` `` `pg_<name>` ``)
+ * inside Code Mode checklist bodies (excluding `pg_execute_code` and PostgreSQL SQL built-in functions).
  */
 export function collectDirectToolInvocations(
   text: string,
@@ -177,6 +179,18 @@ export function collectDirectToolInvocations(
   DIRECT_CHECKLIST_CALL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = DIRECT_CHECKLIST_CALL_RE.exec(text)) !== null) {
+    const tool = match[1];
+    if (
+      tool !== undefined &&
+      tool !== "pg_execute_code" &&
+      allTools.has(tool) &&
+      !PG_SQL_BUILTIN_CALLS.has(tool)
+    ) {
+      direct.add(tool);
+    }
+  }
+  DIRECT_PROSE_TOOL_REF_RE.lastIndex = 0;
+  while ((match = DIRECT_PROSE_TOOL_REF_RE.exec(text)) !== null) {
     const tool = match[1];
     if (
       tool !== undefined &&

@@ -294,7 +294,7 @@ return {
 
 23. `pg.stats.descriptive({table: "nonexistent_table_xyz", column: "price"})` → structured error
 24. `pg.stats.descriptive({table: "test_products", column: "nonexistent_col"})` → structured error mentioning column name
-25. [REMOVED] -> `pg_capacity_planning` is a monitoring tool, tested in the advanced-1 suite.
+25. [REMOVED] -> `pg_capacity_planning` is a monitoring tool, tested in `test-tools-advanced-monitoring.md`.
 26. `pg.stats.correlation({table: "test_products", column1: "name", column2: "description"})` → error about non-numeric columns (both are VARCHAR)
 27. `pg_stats_time_series` with `timeColumn: "name"` (TEXT, not timestamp) on `test_products` → expect type validation error
 28. `pg_stats_distribution` with `buckets: 0` → expect error (must be > 0)

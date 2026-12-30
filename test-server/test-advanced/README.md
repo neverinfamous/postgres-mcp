@@ -16,7 +16,7 @@ The original monolithic advanced stress testing suite was split into 34 granular
 | File                                       | Primary Focus | Key Validations                                                                                       |
 | ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------- |
 | `test-tools-advanced-core-part1.md`        | Core          | Idempotent DDL bounds, boundary logic, empty states.                                                  |
-| `test-tools-advanced-core-part2.md`        | Core          | State pollution, duplicate object detection, alias combinations.                                      |
+| `test-tools-advanced-core-part2.md`        | Core          | Error message quality, large payload/truncation bounds, Code Mode parity.                             |
 | `test-tools-advanced-transactions.md`      | Transactions  | Transaction rollback recovery, abandoned transactions, rapid state transitions.                       |
 | `test-tools-advanced-jsonb-part1.md`       | JSONB         | JSON object path mutation workflows.                                                                  |
 | `test-tools-advanced-jsonb-part2.md`       | JSONB         | Nested key operations, array mutations.                                                               |

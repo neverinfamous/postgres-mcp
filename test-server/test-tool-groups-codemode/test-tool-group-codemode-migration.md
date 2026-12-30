@@ -253,14 +253,14 @@ migration Tool Group (6 tools +1 for code mode)
 
 - **pg_migration_apply**: Apply with version `"test-apply-1.0"`, migrationSql: `"CREATE TABLE temp_migration_test (id SERIAL PRIMARY KEY, name VARCHAR(100), created_at TIMESTAMP DEFAULT NOW());"`, rollbackSql: `"DROP TABLE IF EXISTS temp_migration_test;"`, sourceSystem: `"test"`, appliedBy: `"agent"`. Verify:
   - Response: `success: true` with `record.status = "applied"` and SHA-256 hash
-  - Table `temp_migration_test` **actually exists** (run `pg_read_query` with `SELECT * FROM temp_migration_test`)
-  - `pg_migration_history` shows the new record
+  - Table `temp_migration_test` **actually exists** (run `pg.core.readQuery` with `SELECT * FROM temp_migration_test`)
+  - `pg.migration.history` shows the new record
 
 **4. Apply migration — SQL failure + rollback + failed entry:**
 
 - **pg_migration_apply**: Apply with version `"test-apply-fail"`, migrationSql: `"ALTER TABLE nonexistent_table_xyz ADD COLUMN bad_col INT;"`. Verify:
   - Response: `success: false`, error contains `"Transaction was rolled back"`
-  - `pg_migration_history` with `status: "failed"` — verify the failed entry was recorded with version `"test-apply-fail"`
+  - `pg.migration.history` with `status: "failed"` — verify the failed entry was recorded with version `"test-apply-fail"`
 
 **5. Apply migration — duplicate hash detection:**
 

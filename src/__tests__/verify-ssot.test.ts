@@ -742,6 +742,25 @@ describe("scripts/verify-ssot.ts", () => {
           allTools,
         ),
       ).toEqual(["pg_read_query"]);
+
+      const proseTools = new Set([
+        "pg_read_query",
+        "pg_jsonb_set",
+        "pg_partman_undo_partition",
+        "pg_execute_code",
+        "pg_database_size",
+      ]);
+      expect(
+        collectDirectToolInvocations(
+          [
+            "run `pg_read_query` with SELECT 1",
+            "(restore via `pg_jsonb_set`)",
+            "Cleanup: `pg_partman_undo_partition` if applicable",
+            "use `pg_execute_code` and call `pg_database_size`",
+          ].join("\n"),
+          proseTools,
+        ),
+      ).toEqual(["pg_jsonb_set", "pg_partman_undo_partition", "pg_read_query"]);
     });
 
     it("detects pipe-table group count drift and scopes test-advanced checklists per group", () => {

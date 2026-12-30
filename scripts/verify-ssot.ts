@@ -11,7 +11,7 @@
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
  * `test-tool-groups/`, enforces Code Mode call syntax (`requireCodeModeCalls: true`, rejecting
- * direct `pg_<tool>()` invocations via `collectDirectToolInvocations`) in
+ * direct `pg_<tool>()` invocations and prose backtick refs via `collectDirectToolInvocations`) in
  * `test-tool-groups-codemode/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, flags relaxed Code Mode
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
@@ -125,22 +125,20 @@ export interface VerifySsotReport {
   docs: Record<string, DocParityReport>;
 }
 
-function readMarkdownDir(dirPath: string): { name: string; text: string; lines: string[] }[] {
+type MarkdownDirFile = { name: string; text: string; lines: string[] };
+
+function readMarkdownDir(dirPath: string): MarkdownDirFile[] {
   let entries: string[];
   try {
+    const st = fs.lstatSync(dirPath);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`Refusing non-directory or symlinked suite path: ${dirPath}`);
     entries = fs.readdirSync(dirPath).sort();
   } catch (err: unknown) {
-    if (
-      typeof err === "object" &&
-      err !== null &&
-      "code" in err &&
-      (err.code === "ENOENT" || err.code === "ENOTDIR")
-    ) {
-      return [];
-    }
+    const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
     throw err;
   }
-  const files: { name: string; text: string; lines: string[] }[] = [];
+  const files: MarkdownDirFile[] = [];
   for (const entry of entries) {
     if (!entry.endsWith(".md")) continue;
     const text = readRegularFileNoFollow(path.join(dirPath, entry));
@@ -250,7 +248,6 @@ function collectUnresolvedCalls(
 }
 
 function checkSuitesParity(
-  rootDir: string,
   allTools: ReadonlySet<string>,
   groupEntries: readonly [string, readonly string[]][],
   canonicalByGroup: ReadonlyMap<string, ReadonlySet<string>>,
@@ -259,10 +256,11 @@ function checkSuitesParity(
   wrappersByGroup: ReadonlyMap<string, ReadonlySet<string>>,
   topLevelBindingNames: ReadonlySet<string>,
   expectedCounts: ExpectedSsotCounts,
+  suiteFilesByDir: ReadonlyMap<string, readonly MarkdownDirFile[]>,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
   for (const { relDir, allowCodeModeSyntax, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
-    const files = readMarkdownDir(path.join(rootDir, relDir));
+    const files = suiteFilesByDir.get(relDir) ?? [];
     const bodyByFile = files
       .filter((f) => f.name.toLowerCase() !== "readme.md")
       .map((f) => ({ name: f.name, body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text }));
@@ -373,8 +371,10 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const missingSourcePaths: string[] = [];
   const promptNames = scanRegexMatchesInDir(path.join(rootDir, "src/adapters/postgresql/prompts"), PROMPT_NAME_RE, new Set(), missingSourcePaths, "src/adapters/postgresql/prompts");
   const resourceUris = scanResources(rootDir, missingSourcePaths);
-  const expectedCounts: ExpectedSsotCounts = { totalTools: allTools.size, groups: groupEntries.length, metaGroups: Object.keys(META_GROUPS).length, prompts: promptNames.length, resources: resourceUris.length };
-  const suites = checkSuitesParity(rootDir, allTools, groupEntries, canonicalByGroup, aliasesByGroupAndTarget, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames, expectedCounts);
+  const suiteFilesByDir = new Map(SUITE_DIRS.map((s) => [s.relDir, readMarkdownDir(path.join(rootDir, s.relDir))]));
+  const checklistCount = (suiteFilesByDir.get("test-server/test-tool-groups") ?? []).filter((f) => f.name.toLowerCase() !== "readme.md").length;
+  const expectedCounts: ExpectedSsotCounts = { totalTools: allTools.size, groups: groupEntries.length, metaGroups: Object.keys(META_GROUPS).length, prompts: promptNames.length, resources: resourceUris.length, ...(checklistCount > 0 ? { checklists: checklistCount } : {}) };
+  const suites = checkSuitesParity(allTools, groupEntries, canonicalByGroup, aliasesByGroupAndTarget, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames, expectedCounts, suiteFilesByDir);
   const docs = checkDocsParity(rootDir, allTools, expectedCounts);
 
   const suiteCounts = Object.values(suites).map((s) => s.fileCount);

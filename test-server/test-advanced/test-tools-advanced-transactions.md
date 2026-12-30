@@ -278,7 +278,7 @@ Verify multi-step transaction execution behaves deterministically.
 
 Ensure sweeping reads cap context window exposure.
 
-12. Massive Code Mode Block Wrapper -> Enclose purely native parsing logic tracking maps executing exactly seamlessly perfectly properly mapping bounds softly wrapping gracefully tightly seamlessly bounding natively wrapping tracking completely cleanly smartly neatly perfectly explicitly logically limits mapping explicit limits completely effectively flawlessly smartly tracking dynamically gracefully flawlessly natively implicitly wrapping `transaction.autoRollback` parsing properly tightly bounds correctly globally seamlessly securely dynamically tightly explicitly perfectly locally dynamically seamlessly expertly efficiently smoothly softly strictly.
+12. Massive Code Mode Block Wrapper -> Execute `pg.transactions.execute({ statements: [...] })` with a multi-statement batch where a later statement fails intentionally; verify automatic atomic rollback, structured error fields, and bounded `metrics.tokenEstimate`.
 
 ### Final Cleanup
 

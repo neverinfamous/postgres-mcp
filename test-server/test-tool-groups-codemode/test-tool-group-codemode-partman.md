@@ -252,7 +252,7 @@ partman Tool Group (10 tools +1 for code mode)
 3. `pg.partman.showPartitions({parentTable: "test_logs"})` → verify partitions created
 4. `pg.partman.runMaintenance({parentTable: "test_logs"})` → verify success response
 5. `pg.partman.analyzePartitionHealth()` → verify `{summary}` with `overallHealth` field
-6. Cleanup: `pg_partman_undo_partition` if applicable, or note state for reset-database.ps1
+6. Cleanup: `pg.partman.undoPartition` if applicable, or note state for reset-database.ps1
 7. 🔴 `pg.partman.showPartitions({parentTable: "nonexistent_xyz"})` → `{success: false, error: "..."}` handler error
 8. 🔴 `pg.partman.createParent({})` → `{success: false, error: "..."}` (Zod validation)
 9. 🔴 `pg.partman.partitionData({parentTable: "test_logs", batchSize: "abc"})` → must return structured `VALIDATION_ERROR` (`{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`) (wrong-type numeric param)
