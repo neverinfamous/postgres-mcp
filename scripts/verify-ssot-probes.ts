@@ -6,7 +6,8 @@
  * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), and strict
  * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`, plus
  * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`),
- * TypeScript comment stripping (`stripTsComments`), and `Tool-Reference.md`
+ * TypeScript comment stripping (`stripTsComments`), `Tool-Reference.md` table-row
+ * tool extraction (`collectToolReferenceRowTools`), and `Tool-Reference.md`
  * section-scoped drift detection (`collectToolReferenceSectionDrift`).
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
@@ -322,6 +323,22 @@ export function stripTsComments(source: string): string {
 
 const TOOL_REF_HEADING_RE = /^##\s+([a-z][a-z0-9_-]*)\b/i;
 const TOOL_REF_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/;
+
+/**
+ * Collect canonical tool names declared as table rows (`| `pg_<name>` |`)
+ * in `test-server/Tool-Reference.md` so prose cross-references cannot mask
+ * deleted tool rows.
+ */
+export function collectToolReferenceRowTools(text: string): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const line of text.split(LINE_SPLIT_RE)) {
+    const tool = TOOL_REF_ROW_RE.exec(line)?.[1];
+    if (tool !== undefined) {
+      found.add(tool);
+    }
+  }
+  return found;
+}
 
 /**
  * Scan `test-server/Tool-Reference.md` for duplicate or misgrouped tool rows

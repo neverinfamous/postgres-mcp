@@ -221,7 +221,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ## migration Group Advanced Tests
 
-> **Note:** Basic checklist and Part 1 Category 2.3 (State Pollution) already cover: init idempotency, apply success, duplicate hash detection, rollback execution, and re-apply after rollback. This category focuses on **record-only distinction, failure persistence, history filtering, status alignment, and rollback edge cases**.
+> **Note:** Basic migration checklists (`../test-tool-groups/test-tool-group-migration.md` and `../test-tool-groups-codemode/test-tool-group-codemode-migration.md`) already cover: init idempotency, apply success, duplicate hash detection, rollback execution, and re-apply after rollback. This category focuses on **record-only distinction, failure persistence, history filtering, status alignment, and rollback edge cases**.
 
 > **Prerequisite:** All tests require `pg_migration_init` first. Tests build on each other and must run in order.
 

@@ -62,6 +62,7 @@ import {
   verifyWrapperDefinitionsInSource,
 } from "./verify-ssot-checks.ts";
 import {
+  collectToolReferenceRowTools,
   collectToolReferenceSectionDrift,
   collectUnresolvedChecklistRefs,
 } from "./verify-ssot-probes.ts";
@@ -303,7 +304,10 @@ function checkDocsParity(
     }
     const missingTools = requireAllTools
       ? (() => {
-          const foundTools = collectToolTokens(text);
+          const foundTools =
+            relPath === "test-server/Tool-Reference.md"
+              ? collectToolReferenceRowTools(text)
+              : collectToolTokens(text);
           return [...allTools].filter((tool) => !foundTools.has(tool));
         })()
       : [];

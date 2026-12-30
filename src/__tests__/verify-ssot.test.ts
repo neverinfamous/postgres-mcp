@@ -419,6 +419,7 @@ describe("scripts/verify-ssot.ts", () => {
           .join("\n");
         const docWithoutExplain = allTools
           .filter((t) => t !== "pg_explain")
+          .map((t) => `| \`${t}\` |`)
           .join("\n");
 
         fs.writeFileSync(
@@ -1355,6 +1356,37 @@ describe("scripts/verify-ssot.ts", () => {
         "duplicate pg_read_query in ## core",
         "misgrouped pg_read_query in ## jsonb (expected core)",
       ]);
+    });
+
+    it("detects deleted Tool-Reference.md table rows even when prose mentions the tool", () => {
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-doc-row-${crypto.randomUUID()}`,
+      );
+      try {
+        const allTools = Object.values(TOOL_GROUPS).flat();
+        fs.mkdirSync(path.join(tmpRoot, "test-server"), { recursive: true });
+        const docContent = allTools
+          .filter((t) => t !== "pg_migration_apply")
+          .map((t) =>
+            t === "pg_migration_record"
+              ? `| \`${t}\` | Records without running; use \`pg_migration_apply\` to execute. |`
+              : `| \`${t}\` |`,
+          )
+          .join("\n");
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/Tool-Reference.md"),
+          docContent,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.docs["test-server/Tool-Reference.md"]?.missingTools).toEqual([
+          "pg_migration_apply",
+        ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
 
     it("detects truncated and unresolved backtick/markdown checklist refs while ignoring known docs and globs", () => {
