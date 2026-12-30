@@ -56,8 +56,8 @@ interface ConstraintQueryFilter {
 async function checkMissingPks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
+  nonce: string,
 ): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
-  const nonce = createResponseFenceNonce();
   const result = await adapter.executeQuery(
     `SELECT n.nspname AS schema, c.relname AS table_name
      FROM pg_class c
@@ -94,6 +94,7 @@ async function checkMissingPks(
 async function checkUnindexedFks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
+  nonce: string,
 ): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
@@ -123,7 +124,6 @@ async function checkUnindexedFks(
     ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
-  const nonce = createResponseFenceNonce();
   const rows = result.rows ?? [];
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
@@ -153,6 +153,7 @@ async function checkUnindexedFks(
 async function checkMissingNotNull(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
+  nonce: string,
 ): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
@@ -173,7 +174,6 @@ async function checkMissingNotNull(
     ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
-  const nonce = createResponseFenceNonce();
   const rows = result.rows ?? [];
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
@@ -202,6 +202,7 @@ async function checkMissingNotNull(
 async function checkRedundantIndexes(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
+  nonce: string,
 ): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
@@ -238,7 +239,6 @@ async function checkRedundantIndexes(
     ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
-  const nonce = createResponseFenceNonce();
   const rows = result.rows ?? [];
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
@@ -267,6 +267,7 @@ async function checkRedundantIndexes(
 async function checkMissingFks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
+  nonce: string,
 ): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
@@ -290,7 +291,6 @@ async function checkMissingFks(
     ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
-  const nonce = createResponseFenceNonce();
   const rows = result.rows ?? [];
   return {
     truncated: rows.length > MAX_FINDINGS_PER_CHECK,
@@ -356,21 +356,22 @@ async function handleConstraintAnalysis(
       tableWhere,
       schemaParams,
     };
+    const nonce = createResponseFenceNonce();
     const checkTasks: Promise<{ findings: ConstraintFinding[]; truncated: boolean }>[] = [];
     if (runAll || checks.has("redundant")) {
-      checkTasks.push(checkRedundantIndexes(adapter, filter));
+      checkTasks.push(checkRedundantIndexes(adapter, filter, nonce));
     }
     if (runAll || checks.has("missing_fk")) {
-      checkTasks.push(checkMissingFks(adapter, filter));
+      checkTasks.push(checkMissingFks(adapter, filter, nonce));
     }
     if (runAll || checks.has("missing_pk")) {
-      checkTasks.push(checkMissingPks(adapter, filter));
+      checkTasks.push(checkMissingPks(adapter, filter, nonce));
     }
     if (runAll || checks.has("unindexed_fk")) {
-      checkTasks.push(checkUnindexedFks(adapter, filter));
+      checkTasks.push(checkUnindexedFks(adapter, filter, nonce));
     }
     if (runAll || checks.has("missing_not_null")) {
-      checkTasks.push(checkMissingNotNull(adapter, filter));
+      checkTasks.push(checkMissingNotNull(adapter, filter, nonce));
     }
     const checkResults = await Promise.all(checkTasks);
     const findings = checkResults.flatMap((r) => r.findings);
