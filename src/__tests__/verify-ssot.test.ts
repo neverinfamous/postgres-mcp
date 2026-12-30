@@ -963,4 +963,64 @@ describe("scripts/verify-ssot.ts", () => {
       ]);
     });
   });
+
+  describe("Tool-Reference.md canonical section ownership", () => {
+    it("places every canonical tool exactly once under its canonical ## <group> heading", () => {
+      const refPath = path.resolve(
+        process.cwd(),
+        "test-server",
+        "Tool-Reference.md",
+      );
+      const text = fs.readFileSync(refPath, "utf8");
+      const allTools = new Set<string>();
+      const groupToolSets = new Map<string, ReadonlySet<string>>();
+      for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+        groupToolSets.set(group.toLowerCase(), new Set(tools));
+        for (const tool of tools) allTools.add(tool);
+      }
+
+      const headingRe = /^##\s+([a-z0-9_-]+)\b/i;
+      const rowRe = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/;
+      let currentGroup: string | undefined;
+      const seen = new Map<string, number>();
+      const issues: string[] = [];
+
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] ?? "";
+        const headingMatch = headingRe.exec(line);
+        if (headingMatch !== null) {
+          currentGroup = headingMatch[1]?.toLowerCase();
+          continue;
+        }
+        const rowMatch = rowRe.exec(line);
+        if (rowMatch === null) continue;
+        const tool = rowMatch[1];
+        if (tool === undefined) continue;
+        const prevLine = seen.get(tool);
+        if (prevLine !== undefined) {
+          issues.push(
+            `duplicate tool ${tool} at line ${String(i + 1)} (first at line ${String(prevLine)})`,
+          );
+          continue;
+        }
+        seen.set(tool, i + 1);
+        const expectedGroupTools =
+          currentGroup !== undefined ? groupToolSets.get(currentGroup) : undefined;
+        if (expectedGroupTools === undefined || !expectedGroupTools.has(tool)) {
+          issues.push(
+            `tool ${tool} at line ${String(i + 1)} under wrong heading "## ${currentGroup ?? "(none)"}"`,
+          );
+        }
+      }
+
+      for (const tool of allTools) {
+        if (!seen.has(tool)) {
+          issues.push(`missing canonical tool ${tool}`);
+        }
+      }
+      expect(issues).toEqual([]);
+      expect(seen.size).toBe(allTools.size);
+    });
+  });
 });

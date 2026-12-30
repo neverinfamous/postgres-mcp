@@ -6,12 +6,14 @@
  * every mapped parameter name exists in that tool's `inputSchema.shape`.
  */
 
+import { parse as parseAcorn } from "acorn";
 import { describe, expect, it } from "vitest";
 import { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import { JsonbAggSchema } from "../../adapters/postgresql/schemas/jsonb/basic-extra.js";
 import { TOP_LEVEL_ALIASES } from "../api/aliases.js";
 import { toolNameToMethodName } from "../api/group-api.js";
 import { METHOD_ALIASES } from "../api/maps-aliases.js";
+import { GROUP_EXAMPLES } from "../api/maps-examples.js";
 import {
   ARRAY_WRAP_MAP,
   OBJECT_WRAP_MAP,
@@ -109,6 +111,78 @@ function resolveTargets(
   return lookup.byMethod.get(key) ?? [];
 }
 
+interface AstNode {
+  readonly type: string;
+  readonly [key: string]: unknown;
+}
+
+function isAstNode(value: unknown): value is AstNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof (value as { type?: unknown }).type === "string"
+  );
+}
+
+function getPropertyKeyName(key: unknown): string | undefined {
+  if (!isAstNode(key)) return undefined;
+  if (key.type === "Identifier" && typeof key.name === "string") {
+    return key.name;
+  }
+  if (key.type === "Literal" && typeof key.value === "string") {
+    return key.value;
+  }
+  return undefined;
+}
+
+function extractPgGroupMethodCall(
+  callee: unknown,
+): { readonly group: string; readonly method: string } | undefined {
+  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+    return undefined;
+  }
+  if (callee.computed === true) return undefined;
+  const obj = callee.object;
+  const prop = callee.property;
+  if (
+    !isAstNode(obj) ||
+    obj.type !== "MemberExpression" ||
+    obj.computed === true ||
+    !isAstNode(prop) ||
+    prop.type !== "Identifier" ||
+    typeof prop.name !== "string"
+  ) {
+    return undefined;
+  }
+  const rootObj = obj.object;
+  const groupProp = obj.property;
+  if (
+    !isAstNode(rootObj) ||
+    rootObj.type !== "Identifier" ||
+    rootObj.name !== "pg" ||
+    !isAstNode(groupProp) ||
+    groupProp.type !== "Identifier" ||
+    typeof groupProp.name !== "string"
+  ) {
+    return undefined;
+  }
+  return { group: groupProp.name, method: prop.name };
+}
+
+function walkAst(node: unknown, visit: (current: AstNode) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walkAst(item, visit);
+    return;
+  }
+  if (!isAstNode(node)) return;
+  visit(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "type" || key === "start" || key === "end") continue;
+    walkAst(value, visit);
+  }
+}
+
 describe("Code Mode parameter-map schema invariants", () => {
   const lookup = buildLookup();
 
@@ -185,5 +259,50 @@ describe("Code Mode parameter-map schema invariants", () => {
     const parsed = JsonbAggSchema.parse(normalized);
     expect(parsed.table).toBe("test_jsonb_docs");
     expect(parsed.select).toEqual(["metadata"]);
+  });
+
+  it("validates GROUP_EXAMPLES object-literal argument keys against live tool schemas", () => {
+    const mismatches: string[] = [];
+    for (const [group, examples] of Object.entries(GROUP_EXAMPLES)) {
+      for (const example of examples) {
+        const sanitized = example.replaceAll("[...]", "[]");
+        const source = `async () => { ${sanitized} }`;
+        const ast = parseAcorn(source, {
+          ecmaVersion: 2022,
+          sourceType: "module",
+        });
+        walkAst(ast, (node) => {
+          if (node.type !== "CallExpression") return;
+          const call = extractPgGroupMethodCall(node.callee);
+          if (call === undefined) return;
+          const args = Array.isArray(node.arguments) ? node.arguments : [];
+          const firstArg = args[0];
+          if (!isAstNode(firstArg) || firstArg.type !== "ObjectExpression") {
+            return;
+          }
+          const qualified = `${call.group}.${call.method}`;
+          const target = lookup.byGroupMethod.get(qualified);
+          if (target === undefined) {
+            mismatches.push(`example ${group}: unresolved ${qualified}`);
+            return;
+          }
+          const properties = Array.isArray(firstArg.properties)
+            ? firstArg.properties
+            : [];
+          for (const prop of properties) {
+            if (!isAstNode(prop) || prop.type !== "Property") continue;
+            if (prop.computed === true) continue;
+            const propName = getPropertyKeyName(prop.key);
+            if (propName === undefined) continue;
+            if (!target.keys.has(propName)) {
+              mismatches.push(
+                `example ${group} (${qualified} -> ${target.toolName}): unknown param "${propName}"`,
+              );
+            }
+          }
+        });
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 });
