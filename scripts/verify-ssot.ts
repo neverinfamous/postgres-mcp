@@ -6,7 +6,7 @@
  * against hand-maintained checklists in `test-server/test-{tool-groups,tool-groups-codemode,advanced}/`
  * and reference docs (`test-server/README.md`, `Tool-Reference.md`, `test-preflight.md`, `code-map.md`).
  * Prompts and resources are only regex-inventoried from source files (verifying their paths exist).
- * Excludes suite `README.md` files from checklist token scanning (stale-count checked only);
+ * Excludes suite `README.md` files from checklist token scanning (stale-count and unresolved-ref checked only);
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
@@ -309,9 +309,15 @@ function checkDocsParity(
     }
     const isToolRef = relPath === "test-server/Tool-Reference.md";
     const docLines = isToolRef ? text.split(/\r?\n/) : undefined;
-    const missingTools = requireAllTools
-      ? [...allTools].filter((tool) => !(isToolRef ? collectToolReferenceRowTools(text, docLines) : collectToolTokens(text)).has(tool))
-      : [];
+    const docTools = requireAllTools
+      ? isToolRef
+        ? collectToolReferenceRowTools(text, docLines)
+        : collectToolTokens(text)
+      : undefined;
+    const missingTools =
+      docTools !== undefined
+        ? [...allTools].filter((tool) => !docTools.has(tool))
+        : [];
     const unknownTools = isToolRef
       ? [...collectUnknownDocTools(text, allTools), ...collectToolReferenceSectionDrift(text, toolOwner, docLines)]
       : relPath === "test-server/README.md" || relPath === "test-server/test-preflight.md"

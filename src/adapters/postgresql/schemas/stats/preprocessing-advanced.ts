@@ -82,8 +82,12 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
     result["where"] = result["filter"];
   }
 
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),
@@ -131,8 +135,12 @@ export function preprocessHypothesisParams(input: unknown): unknown {
     result["where"] = result["filter"];
   }
 
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),
@@ -204,8 +212,12 @@ export function preprocessDistributionParams(input: unknown): unknown {
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),
@@ -242,8 +254,12 @@ export function preprocessSamplingParams(input: unknown): unknown {
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),

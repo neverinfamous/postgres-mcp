@@ -4,7 +4,7 @@
  * [INTENT]: Native-Node TypeScript type-stripping compatible helper module containing
  * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), relaxed
  * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), and strict
- * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`, plus
+ * CLI argument parsing (`parseCliArgs`), plus
  * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`),
  * TypeScript comment stripping (`stripTsComments`), `Tool-Reference.md` table-row
  * tool extraction (`collectToolReferenceRowTools`), `Tool-Reference.md`

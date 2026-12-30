@@ -108,6 +108,7 @@ export const ConfigFileSchema = z
     pgbackrestStanza: z.string().trim().min(1).optional(),
     pgbackrestRepoPath: rawNonEmptyPathSchema.optional(),
     pgbackrestDockerContainer: z.string().trim().min(1).optional(),
+    // [INVARIANT]: Preserve raw string (no .trim()) so buildPgBackRestConfig rejects leading/trailing whitespace consistently with CLI/env inputs.
     pgbackrestDockerUser: z
       .string()
       .refine((v) => v.trim().length > 0, "Expected non-empty string")

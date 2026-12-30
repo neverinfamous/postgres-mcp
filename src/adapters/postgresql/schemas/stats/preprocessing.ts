@@ -22,7 +22,7 @@ export * from "./preprocessing-advanced.js";
 /**
  * Preprocess basic stats parameters to normalize common input patterns:
  * - tableName → table, col → column, filter → where, fractions → percentiles
- * - Parse schema.table format (embedded schema takes priority)
+ * - Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
  * - Auto-normalize percentiles from 0-100 to 0-1 format; replace empty array with defaults
  * - Strictly coerce numeric n, limit, and maxOutliers parameters
  */
@@ -48,8 +48,12 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
   ) {
     result["percentiles"] = result["fractions"];
   }
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),
@@ -115,7 +119,7 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
 /**
  * Preprocess correlation parameters:
  * - tableName → table, x/col1 → column1, y/col2 → column2, filter → where
- * - Parse schema.table format (embedded schema takes priority)
+ * - Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
  */
 export function preprocessCorrelationParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -142,8 +146,12 @@ export function preprocessCorrelationParams(input: unknown): unknown {
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),
@@ -197,8 +205,12 @@ export function preprocessRegressionParams(input: unknown): unknown {
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+  // Parse schema.table format (preserves conflicting explicit schema so validation fails closed)
+  if (
+    typeof result["table"] === "string" &&
+    result["table"].includes(".") &&
+    (result["schema"] === undefined || typeof result["schema"] === "string")
+  ) {
     const parsed = parseSchemaTable(
       result["table"],
       asOptionalString(result["schema"]),

@@ -222,7 +222,7 @@ export class PostgresMcpServer {
   }
 
   /**
-   * Register all tools, resources, prompts, and bundled SEP-2640 skills
+   * Register all tools, resources, and prompts on the MCP server (bundled SEP-2640 skills are registered via `extensions` in the constructor)
    */
   public registerComponents(): void {
     this.adapter.registerTools(this.mcpServer, this.filterConfig.enabledTools);
