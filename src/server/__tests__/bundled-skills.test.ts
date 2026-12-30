@@ -92,14 +92,9 @@ describe("SEP-2640 Bundled Agent Skills", () => {
   15_000,
   );
 
-  it("keeps skills/README.md path-neutral and aligned with src/cli/ flags", async () => {
+  it("keeps skills/README.md and owned SKILL.md files path-neutral and aligned with src/cli/ flags", async () => {
     const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
     const localPathRe = /(?:[A-Za-z]:\\Users\\|\/Users\/|\/home\/|\/mnt\/[a-z]\/)/;
-    const skillsReadme = await readFile(
-      path.join(repoRoot, "skills", "README.md"),
-      "utf8",
-    );
-    expect(skillsReadme).not.toMatch(localPathRe);
 
     const cliDir = path.join(repoRoot, "src", "cli");
     const cliFiles = (await readdir(cliDir)).filter((f) => f.endsWith(".ts"));
@@ -110,11 +105,23 @@ describe("SEP-2640 Bundled Agent Skills", () => {
     const knownFlags = new Set(
       [...cliCombined.matchAll(/--([a-z][a-z0-9-]*)/g)].map((m) => `--${m[1]}`),
     );
-    const readmeFlags = [
-      ...skillsReadme.matchAll(/`(--[a-z][a-z0-9-]*)`/g),
-    ].map((m) => m[1] ?? "");
-    for (const flag of readmeFlags) {
-      expect(knownFlags).toContain(flag);
+
+    const skillDocRelPaths = [
+      path.join("skills", "README.md"),
+      path.join("skills", "postgres", "SKILL.md"),
+      path.join("skills", "opentelemetry", "SKILL.md"),
+    ] as const;
+
+    for (const relPath of skillDocRelPaths) {
+      const content = await readFile(path.join(repoRoot, relPath), "utf8");
+      expect(content, relPath).not.toMatch(localPathRe);
+
+      const docFlags = [...content.matchAll(/`(--[a-z][a-z0-9-]*)`/g)].map(
+        (m) => m[1] ?? "",
+      );
+      for (const flag of docFlags) {
+        expect(knownFlags, `${relPath}: ${flag}`).toContain(flag);
+      }
     }
   });
 

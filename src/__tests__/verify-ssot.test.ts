@@ -95,6 +95,7 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites[suite]?.staleCounts).toEqual([]);
         expect(report.suites[suite]?.strictDirectProbes).toEqual([]);
         expect(report.suites[suite]?.relaxedCodeModeProbes).toEqual([]);
+        expect(report.suites[suite]?.unresolvedRefs).toEqual([]);
       }
 
       const md = formatSsotMarkdown(report);
@@ -720,6 +721,59 @@ describe("scripts/verify-ssot.ts", () => {
             file: "test-tools-advanced-all.md",
             line: allTools.length,
             match: "pg.backup.scheduleOptimize({unknownKey:",
+          },
+        ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("detects unresolved unprefixed sibling checklist refs while accepting valid local and ../ sibling refs", () => {
+      const tmpRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), `verify-ssot-refs-${crypto.randomUUID()}-`),
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(tmpRoot, "test-server/test-tool-groups-codemode");
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allTools = Object.values(TOOL_GROUPS).flat();
+        fs.writeFileSync(
+          path.join(tgDir, "test-tool-group-all.md"),
+          `**Checklist:**\n${allTools.filter((t) => t !== "pg_execute_code").join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "test-tool-group-codemode-all.md"),
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "test-tools-advanced-all.md"),
+          [
+            ...allTools.filter((t) => t !== "pg_execute_code"),
+            "Valid local: `test-tools-advanced-all.md`",
+            "Valid sibling: `../test-tool-groups/test-tool-group-all.md`",
+            "Broken unprefixed sibling: `test-tool-group-all.md`",
+          ].join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/Tool-Reference.md"),
+          `${allTools.join("\n")}\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suites["test-server/test-advanced"]?.unresolvedRefs).toEqual([
+          {
+            file: "test-tools-advanced-all.md",
+            line: allTools.length + 2,
+            match: "test-tool-group-all.md",
           },
         ]);
       } finally {

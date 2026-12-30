@@ -18,6 +18,7 @@
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, flags relaxed Code Mode
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
  * non-`README.md` `test-tool-groups-codemode/` and `test-advanced/` checklists (`allowCodeModeSyntax: true`),
+ * flags unresolved backtick checklist file refs (`collectUnresolvedChecklistRefs` / `unresolvedRefs`),
  * enforces equal non-zero
  * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
@@ -60,6 +61,7 @@ import {
   toolNameToMethodName,
   verifyWrapperDefinitionsInSource,
 } from "./verify-ssot-checks.ts";
+import { collectUnresolvedChecklistRefs } from "./verify-ssot-probes.ts";
 
 import type {
   DocParityReport,
@@ -237,6 +239,10 @@ function checkSuitesParity(
   suiteFilesByDir: ReadonlyMap<string, readonly MarkdownDirFile[]>,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
+  const validSuiteFilePaths = new Set<string>();
+  for (const [dir, dirFiles] of suiteFilesByDir) {
+    for (const f of dirFiles) validSuiteFilePaths.add(`${dir}/${f.name}`);
+  }
   for (const { relDir, allowCodeModeSyntax, forbidDirectCalls, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
     const files = suiteFilesByDir.get(relDir) ?? [];
     const bodyByFile = files
@@ -272,6 +278,7 @@ function checkSuitesParity(
       staleCounts: collectStaleCounts(files, expectedCounts),
       strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
       relaxedCodeModeProbes: allowCodeModeSyntax ? collectRelaxedCodeModeProbeDrift(files) : [],
+      unresolvedRefs: collectUnresolvedChecklistRefs(relDir, validSuiteFilePaths, files),
     };
   }
   return suites;
@@ -314,10 +321,10 @@ function checkDocsParity(
  * [INVARIANT]: Never mutates repository state; returns `ok: false` on any
  * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
  * suite file-count mismatch, unresolved Code Mode call, unknown tool invocation
- * (`unknown tool <tool>()` from `collectUnknownToolInvocations`), direct MCP call
+ * (`unknown tool <tool>()` collected inline in `collectSuiteTokens` from `parsed.directCalls` excluding `allTools` and `PG_SQL_BUILTIN_CALLS`), direct MCP call
  * in `test-tool-groups-codemode/` and `test-advanced/` (`forbidDirectCalls: true`; `direct call <tool>() in codemode suite`),
  * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
- * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), missing source path,
+ * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), unresolved checklist refs (`unresolvedRefs`), missing source path,
  * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`),
  * or stale count across suites/docs.
  */
@@ -372,7 +379,8 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
       s.unresolvedCalls.length > 0 ||
       s.staleCounts.length > 0 ||
       s.strictDirectProbes.length > 0 ||
-      s.relaxedCodeModeProbes.length > 0,
+      s.relaxedCodeModeProbes.length > 0 ||
+      s.unresolvedRefs.length > 0,
   );
   const hasDocDrift = Object.values(docs).some(
     (d) => d.missingFile || d.missingTools.length > 0 || d.unknownTools.length > 0 || d.staleCounts.length > 0,
@@ -447,10 +455,11 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
         info.unresolvedCalls.length > 0 ||
         info.staleCounts.length > 0 ||
         info.strictDirectProbes.length > 0 ||
-        info.relaxedCodeModeProbes.length > 0
+        info.relaxedCodeModeProbes.length > 0 ||
+        info.unresolvedRefs.length > 0
       ) {
         console.error(
-          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)} strictDirectProbes=${String(info.strictDirectProbes.length)} relaxedCodeModeProbes=${String(info.relaxedCodeModeProbes.length)}`,
+          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)} strictDirectProbes=${String(info.strictDirectProbes.length)} relaxedCodeModeProbes=${String(info.relaxedCodeModeProbes.length)} unresolvedRefs=${String(info.unresolvedRefs.length)}`,
         );
       }
     }

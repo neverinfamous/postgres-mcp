@@ -341,6 +341,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     lines.push(`- Stale counts: ${String(info.staleCounts.length)}${info.staleCounts.length > 0 ? ` -> ${info.staleCounts.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
     lines.push(`- Strict direct-probe drift: ${String(info.strictDirectProbes.length)}${info.strictDirectProbes.length > 0 ? ` -> ${info.strictDirectProbes.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
     lines.push(`- Relaxed Code Mode probe drift: ${String(info.relaxedCodeModeProbes.length)}${info.relaxedCodeModeProbes.length > 0 ? ` -> ${info.relaxedCodeModeProbes.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
+    lines.push(`- Unresolved checklist refs: ${String(info.unresolvedRefs.length)}${info.unresolvedRefs.length > 0 ? ` -> ${info.unresolvedRefs.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
   }
 
   lines.push("", "## Doc Parity");

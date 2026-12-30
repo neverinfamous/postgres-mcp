@@ -4,13 +4,17 @@
  * [INTENT]: Native-Node TypeScript type-stripping compatible helper module containing
  * strict direct-probe drift detection (`collectStrictDirectProbeDrift`), relaxed
  * Code Mode probe drift detection (`collectRelaxedCodeModeProbeDrift`), and strict
- * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`.
+ * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`, plus
+ * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`).
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
 
+import * as path from "node:path";
 import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot-types.ts";
 
 const LINE_SPLIT_RE = /\r?\n/;
+const CHECKLIST_FILE_REF_RE =
+  /`((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?(?:test-tool-group(?:-codemode)?|test-tools-advanced)-[a-z0-9-]+\.md)`/g;
 const DIRECT_UNKNOWN_KEY_PROBE_RE =
   /\bpg_[a-z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
 const STRICT_EXPECTATION_RE =
@@ -67,6 +71,38 @@ export function collectRelaxedCodeModeProbeDrift(
       if (probeMatch === null) continue;
       if (RELAXED_CODEMODE_EXPECTATION_RE.test(line) && !STRICT_EXPECTATION_RE.test(line)) {
         hits.push({ file: file.name, line: idx + 1, match: probeMatch[0] });
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Flag backtick checklist file references (`test-tool-group-*.md`,
+ * `test-tool-group-codemode-*.md`, `test-tools-advanced-*.md`, with optional
+ * sibling `../<suite>/` prefix) that do not resolve to an existing file in
+ * `validSuiteFilePaths` relative to `suiteDir`.
+ */
+export function collectUnresolvedChecklistRefs(
+  suiteDir: string,
+  validSuiteFilePaths: ReadonlySet<string>,
+  files: readonly { name: string; text: string; lines?: readonly string[] }[],
+): StaleCountHit[] {
+  const hits: StaleCountHit[] = [];
+  const normalizedSuiteDir = suiteDir.replaceAll("\\", "/");
+  for (const file of files) {
+    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx] ?? "";
+      CHECKLIST_FILE_REF_RE.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = CHECKLIST_FILE_REF_RE.exec(line)) !== null) {
+        const ref = match[1];
+        if (ref === undefined) continue;
+        const resolved = path.posix.normalize(`${normalizedSuiteDir}/${ref}`);
+        if (!validSuiteFilePaths.has(resolved)) {
+          hits.push({ file: file.name, line: idx + 1, match: ref });
+        }
       }
     }
   }
