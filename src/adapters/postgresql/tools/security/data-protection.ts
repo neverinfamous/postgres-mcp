@@ -149,7 +149,7 @@ function handleMaskData(params: unknown): Promise<unknown> {
     if (!VALID_MASK_TYPES.includes(type)) {
       return Promise.resolve({
         success: false,
-        error: `Invalid type: '${type}' — expected one of: ${VALID_MASK_TYPES.join(", ")}`,
+        error: `Invalid type: '${sanitizeLogText(type)}' — expected one of: ${VALID_MASK_TYPES.join(", ")}`,
         code: "VALIDATION_ERROR",
         category: "validation",
         recoverable: false,

@@ -23,7 +23,10 @@ import {
   createSecurityEncryptionStatusTool,
   createSecuritySSLStatusTool,
 } from "../adapters/postgresql/tools/security/encryption.js";
-import { createSecuritySensitiveTablesTool } from "../adapters/postgresql/tools/security/data-protection.js";
+import {
+  createSecurityMaskDataTool,
+  createSecuritySensitiveTablesTool,
+} from "../adapters/postgresql/tools/security/data-protection.js";
 import { createSecurityUserPrivilegesTool } from "../adapters/postgresql/tools/security/user-privileges.js";
 import { createRoleGrantsTool } from "../adapters/postgresql/tools/roles/privileges.js";
 import { createUserRolesTool } from "../adapters/postgresql/tools/roles/session.js";
@@ -398,5 +401,72 @@ describe("Backtick template-literal and PG 18 setting redaction", () => {
         "/usr/lib/postgresql/oauth_val.so",
       ),
     ).toBe("[REDACTED]");
+  });
+});
+
+describe("Code-quality audit regressions (2026-12-30)", () => {
+  it("sanitizes echoed invalid type values in pg_security_firewall_rules and pg_security_mask_data", async () => {
+    const adapter = makeMockAdapter(async () => ({ rows: [] }));
+    const dirtyType = "\u001b[31mfoo\r\nbar\u202e";
+
+    const fwRes = (await createSecurityFirewallRulesTool(adapter).handler(
+      { type: dirtyType },
+      dummyCtx,
+    )) as { success: boolean; code: string; error: string };
+    expect(fwRes.success).toBe(false);
+    expect(fwRes.code).toBe("VALIDATION_ERROR");
+    expect(fwRes.error.includes("\u001b")).toBe(false);
+    expect(fwRes.error.includes("\r")).toBe(false);
+    expect(fwRes.error.includes("\n")).toBe(false);
+    expect(fwRes.error.includes("\u202e")).toBe(false);
+
+    const maskRes = (await createSecurityMaskDataTool(adapter).handler(
+      { value: "hello", type: dirtyType },
+      dummyCtx,
+    )) as { success: boolean; code: string; error: string };
+    expect(maskRes.success).toBe(false);
+    expect(maskRes.code).toBe("VALIDATION_ERROR");
+    expect(maskRes.error.includes("\u001b")).toBe(false);
+    expect(maskRes.error.includes("\r")).toBe(false);
+    expect(maskRes.error.includes("\n")).toBe(false);
+    expect(maskRes.error.includes("\u202e")).toBe(false);
+  });
+
+  it("aligns isolate KV_SECRET_RE backtick boundary and escaped-newline parity", async () => {
+    const sandbox = CodeModeSandbox.create();
+    try {
+      const res = await sandbox.execute(
+        'return "password=secret`tail " + "x".repeat(120000);',
+        {},
+      );
+      expect(res.success).toBe(true);
+      const preview = (res.result as { preview: string }).preview;
+      expect(preview).not.toContain("secret");
+      expect(preview).toContain("password=[REDACTED]`tail");
+    } finally {
+      sandbox.dispose();
+    }
+
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const bootstrapSrc = readFileSync(
+      resolve("src/codemode/sandbox-ivm-bootstrap.ts"),
+      "utf8",
+    );
+    const sanitizerSrc = readFileSync(
+      resolve("src/utils/log-sanitizer.ts"),
+      "utf8",
+    );
+    const bootMatch = /const KV_SECRET_RE = pinRegex\(\s*(\/[^\n]+\/gi),/.exec(
+      bootstrapSrc,
+    );
+    const hostMatch = /const KV_SECRET_RE =\s*(\/[^\n]+\/gi);/.exec(
+      sanitizerSrc,
+    );
+    expect(bootMatch?.[1]).toBeDefined();
+    expect(hostMatch?.[1]).toBeDefined();
+    expect(bootMatch?.[1]?.replaceAll("\\\\", "\\").replaceAll("\\`", "`")).toBe(
+      hostMatch?.[1],
+    );
   });
 });

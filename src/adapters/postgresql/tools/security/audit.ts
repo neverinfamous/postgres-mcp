@@ -379,7 +379,7 @@ async function handleFirewallRules(
     if (type && !VALID_HBA_TYPES.includes(type)) {
       return {
         success: false,
-        error: `Invalid type: '${type}' — expected one of: ${VALID_HBA_TYPES.join(", ")}`,
+        error: `Invalid type: '${sanitizeLogText(type)}' — expected one of: ${VALID_HBA_TYPES.join(", ")}`,
         code: "VALIDATION_ERROR",
         category: "validation",
         recoverable: false,
