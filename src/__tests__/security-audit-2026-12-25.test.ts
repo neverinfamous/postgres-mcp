@@ -465,8 +465,11 @@ describe("Code-quality audit regressions (2026-12-30)", () => {
     );
     expect(bootMatch?.[1]).toBeDefined();
     expect(hostMatch?.[1]).toBeDefined();
-    expect(bootMatch?.[1]?.replaceAll("\\\\", "\\").replaceAll("\\`", "`")).toBe(
-      hostMatch?.[1],
-    );
+    const normalizedBoot = bootMatch?.[1]
+      ?.replaceAll("\\\\", "\\")
+      .replaceAll("\\`", "`");
+    // [INTENT]: Isolate KV_SECRET_RE intentionally adds (?!\\") before the unquoted branch to skip escaped quotes already handled by KV_ESC_PREFIX_RE.
+    expect(normalizedBoot).toContain('|(?!\\\\")[^\\s,;)"\'`]+');
+    expect(normalizedBoot?.replace('|(?!\\\\")', "|")).toBe(hostMatch?.[1]);
   });
 });
