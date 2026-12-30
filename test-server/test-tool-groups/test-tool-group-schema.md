@@ -260,9 +260,10 @@ schema Tool Group (12 tools +1 for code mode)
 10. 🔴 `pg_create_schema({})` → `{success: false, error: "..."}` (missing required `name`)
 11. `pg_drop_schema({name: "temp_schema_test", ifExists: true})` → `{success: true}`
 12. 🔴 `pg_drop_schema({})` → `{success: false, error: "..."}` (missing required `name`)
-13. `pg_drop_sequence({name: "temp_seq_test", ifExists: true})` → `{success: true}`
-14. 🔴 `pg_drop_sequence({})` → `{success: false, error: "..."}` (missing required `name`)
-15. `pg_create_view({name: "temp_view_products", sql: "SELECT id, name FROM test_products"})` → `{success: true}`
-16. 🔴 `pg_create_view({})` → `{success: false, error: "..."}` (missing required `name`/`sql`)
-17. `pg_drop_view({name: "temp_view_products", ifExists: true})` → `{success: true}`
-18. 🔴 `pg_drop_view({})` → `{success: false, error: "..."}` (missing required `name`)
+13. `pg_create_sequence({name: "temp_seq_test", start: 100})` → `{success: true}`
+14. `pg_drop_sequence({name: "temp_seq_test", ifExists: true})` → `{success: true}`
+15. 🔴 `pg_drop_sequence({})` → `{success: false, error: "..."}` (missing required `name`)
+16. `pg_create_view({name: "temp_view_products", sql: "SELECT id, name FROM test_products"})` → `{success: true}`
+17. 🔴 `pg_create_view({})` → `{success: false, error: "..."}` (missing required `name`/`sql`)
+18. `pg_drop_view({name: "temp_view_products", ifExists: true})` → `{success: true}`
+19. 🔴 `pg_drop_view({})` → `{success: false, error: "..."}` (missing required `name`)

@@ -10,7 +10,8 @@
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
- * `test-tool-groups/`, requires Code Mode call syntax (`requireCodeModeCalls: true`) in
+ * `test-tool-groups/` (while requiring direct `pg_<tool>(` invocations via `collectTokens().directCalls`
+ * so bare prose mentions cannot mask removed tools), requires Code Mode call syntax (`requireCodeModeCalls: true`) in
  * `test-tool-groups-codemode/` only, rejects direct `pg_<tool>()` invocations and prose backtick
  * refs (`forbidDirectCalls: true` via `collectDirectToolInvocations`) in both
  * `test-tool-groups-codemode/` and `test-advanced/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
@@ -44,6 +45,7 @@ import {
 import {
   CROSS_GROUP_WRAPPERS,
   type ExpectedSsotCounts,
+  PG_SQL_BUILTIN_CALLS,
   collectDirectToolInvocations,
   collectRelaxedCodeModeProbeDrift,
   collectStaleCounts,
@@ -51,7 +53,6 @@ import {
   collectTokens,
   collectToolTokens,
   collectUnknownDocTools,
-  collectUnknownToolInvocations,
   countBaselineTables,
   extractChecklistGroup,
   parseCliArgs,
@@ -143,6 +144,7 @@ function collectSuiteTokens(
   bodyByFile: readonly { name: string; body: string }[],
   allTools: ReadonlySet<string>,
   forbidDirectCalls: boolean,
+  requireDirectCalls: boolean,
 ): {
   foundTools: Set<string>;
   foundCalls: Set<string>;
@@ -153,6 +155,7 @@ function collectSuiteTokens(
 } {
   // [INVARIANT]: Tokenize each checklist body once and merge into both suite-wide
   // and per-group sets so cross-group setup/cleanup mentions cannot mask deletions.
+  // Direct suites require `pg_<tool>(` invocations so bare prose cannot mask removals.
   const foundTools = new Set<string>();
   const foundCalls = new Set<string>();
   const foundTopLevelCalls = new Set<string>();
@@ -161,10 +164,13 @@ function collectSuiteTokens(
   const directCallsInCodeMode = new Set<string>();
   for (const f of bodyByFile) {
     const parsed = collectTokens(f.body);
-    for (const t of parsed.tools) foundTools.add(t);
+    const effectiveTools = requireDirectCalls ? parsed.directCalls : parsed.tools;
+    for (const t of effectiveTools) foundTools.add(t);
     for (const c of parsed.calls) foundCalls.add(c);
     for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
-    for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
+    for (const u of parsed.directCalls) {
+      if (!allTools.has(u) && !PG_SQL_BUILTIN_CALLS.has(u)) unknownToolCalls.add(u);
+    }
     if (forbidDirectCalls) {
       for (const d of collectDirectToolInvocations(f.body, allTools)) directCallsInCodeMode.add(d);
     }
@@ -172,9 +178,9 @@ function collectSuiteTokens(
     if (fileGroup === undefined) continue;
     const existing = tokensByGroup.get(fileGroup);
     if (existing === undefined) {
-      tokensByGroup.set(fileGroup, { tools: new Set(parsed.tools), calls: new Set(parsed.calls) });
+      tokensByGroup.set(fileGroup, { tools: new Set(effectiveTools), calls: new Set(parsed.calls) });
     } else {
-      for (const t of parsed.tools) existing.tools.add(t);
+      for (const t of effectiveTools) existing.tools.add(t);
       for (const c of parsed.calls) existing.calls.add(c);
     }
   }
@@ -237,7 +243,7 @@ function checkSuitesParity(
       .filter((f) => f.name.toLowerCase() !== "readme.md")
       .map((f) => ({ name: f.name, body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text }));
     const { foundTools, foundCalls, foundTopLevelCalls, tokensByGroup, unknownToolCalls, directCallsInCodeMode } =
-      collectSuiteTokens(bodyByFile, allTools, forbidDirectCalls);
+      collectSuiteTokens(bodyByFile, allTools, forbidDirectCalls, !allowCodeModeSyntax);
     const missingTools: string[] = [];
     // [INVARIANT]: When a suite uses group-named checklists, fail closed on missing
     // group files instead of falling back to suite-wide tokens so cross-group mentions

@@ -243,11 +243,11 @@ partman Tool Group (10 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-**Test data:** Uses `test_logs`: `PARTITION BY RANGE (created_at)` — no partitions created yet (for partman to manage).
+**Test data:** After `test-resources.sql` / `reset-database.ps1`, `test_logs` (`PARTITION BY RANGE (created_at)`) is already pre-managed by `pg_partman` (50 rows). Use a fresh partitioned `temp_partman_test` (`CREATE TABLE IF NOT EXISTS temp_partman_test (id BIGSERIAL, created_at TIMESTAMPTZ NOT NULL, payload TEXT) PARTITION BY RANGE (created_at);`) for `createParent` testing (or run item 1 on `test_logs` only before `test-resources.sql`).
 
 **Checklist:**
 
-1. `pg.partman.createParent({parentTable: "test_logs", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success
+1. `pg.partman.createParent({parentTable: "temp_partman_test", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success (use `test_logs` only if running against pre-resource baseline before `test-resources.sql`)
 2. `pg.partman.showConfig({table: "test_logs"})` → verify config is returned
 3. `pg.partman.showPartitions({parentTable: "test_logs"})` → verify partitions created
 4. `pg.partman.runMaintenance({parentTable: "test_logs"})` → verify success response

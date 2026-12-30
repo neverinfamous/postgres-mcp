@@ -53,7 +53,7 @@ const CREATE_TEST_TABLE_RE = /^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(tes
 const QUARTER_PARTITION_SUFFIX_RE = /_\d{4}_q\d$/i;
 const METHOD_ASSIGNMENT_RE = /\b((?:this\.)?[a-zA-Z0-9_]+)\s*\[\s*["']([a-zA-Z0-9_]+)["']\s*\]\s*=/g;
 const DIRECT_PROSE_TOOL_REF_RE = /(?:^|[\s(])(?:via|run|call|use|cleanup:)\s+`(pg_[a-z0-9_]+)`/gi;
-const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
+export const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
   "pg_backend_pid",
   "pg_blocking_pids",
   "pg_current_wal_lsn",
@@ -423,11 +423,17 @@ export function collectToolTokens(text: string): Set<string> {
   return tools;
 }
 
-export function collectTokens(text: string): { tools: Set<string>; calls: Set<string>; topLevelCalls: Set<string> } {
+export function collectTokens(text: string): { tools: Set<string>; directCalls: Set<string>; calls: Set<string>; topLevelCalls: Set<string> } {
   const tools = collectToolTokens(text);
+  const directCalls = new Set<string>();
+  DIRECT_CHECKLIST_CALL_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = DIRECT_CHECKLIST_CALL_RE.exec(text)) !== null) {
+    const tool = m[1];
+    if (tool !== undefined) directCalls.add(tool);
+  }
   const calls = new Set<string>();
   PG_CODEMODE_CALL_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
   while ((m = PG_CODEMODE_CALL_RE.exec(text)) !== null) {
     calls.add(`${m[1]}.${m[2]}`);
   }
@@ -437,7 +443,7 @@ export function collectTokens(text: string): { tools: Set<string>; calls: Set<st
     const fn = m[1];
     if (fn !== undefined) topLevelCalls.add(fn);
   }
-  return { tools, calls, topLevelCalls };
+  return { tools, directCalls, calls, topLevelCalls };
 }
 
 /**

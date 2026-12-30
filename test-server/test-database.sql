@@ -15,18 +15,28 @@ CREATE EXTENSION IF NOT EXISTS unaccent SCHEMA public CASCADE;
 
 -- Move extensions to public if they were accidentally installed in topology
 DO $$
+DECLARE
+  ext text;
 BEGIN
-  EXECUTE 'ALTER EXTENSION ltree SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION vector SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION postgis SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION citext SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pgcrypto SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_stat_statements SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_stat_kcache SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_partman SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION unaccent SET SCHEMA public';
-EXCEPTION WHEN OTHERS THEN
-  -- Ignore errors if extension doesn't exist yet or already in public
+  FOREACH ext IN ARRAY ARRAY[
+    'ltree',
+    'vector',
+    'postgis',
+    'citext',
+    'pgcrypto',
+    'pg_stat_statements',
+    'pg_stat_kcache',
+    'pg_partman',
+    'unaccent'
+  ]
+  LOOP
+    BEGIN
+      EXECUTE format('ALTER EXTENSION %I SET SCHEMA public', ext);
+    EXCEPTION WHEN undefined_object OR object_not_in_prerequisite_state OR feature_not_supported THEN
+      -- Ignore missing, already-in-public, or non-relocatable extensions
+      NULL;
+    END;
+  END LOOP;
 END $$;
 
 -- Core test tables

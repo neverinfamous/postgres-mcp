@@ -245,11 +245,11 @@ partman Tool Group (10 tools +1 for code mode)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
-**Test data:** Uses `test_logs`: `PARTITION BY RANGE (created_at)` — no partitions created yet (for partman to manage).
+**Test data:** After `test-resources.sql` / `reset-database.ps1`, `test_logs` (`PARTITION BY RANGE (created_at)`) is already pre-managed by `pg_partman` (50 rows). Use a fresh partitioned `temp_partman_test` (`CREATE TABLE IF NOT EXISTS temp_partman_test (id BIGSERIAL, created_at TIMESTAMPTZ NOT NULL, payload TEXT) PARTITION BY RANGE (created_at);`) for `create_parent` testing (or run item 1 on `test_logs` only before `test-resources.sql`).
 
 **Checklist:**
 
-1. `pg_partman_create_parent({parentTable: "test_logs", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success
+1. `pg_partman_create_parent({parentTable: "temp_partman_test", controlColumn: "created_at", interval: "1 day", startPartition: "now"})` → verify success (use `test_logs` only if running against pre-resource baseline before `test-resources.sql`)
 2. `pg_partman_show_config({table: "test_logs"})` → verify config is returned
 3. `pg_partman_show_partitions({parentTable: "test_logs"})` → verify partitions created
 4. `pg_partman_run_maintenance({parentTable: "test_logs"})` → verify success response

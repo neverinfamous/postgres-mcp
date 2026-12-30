@@ -253,7 +253,7 @@ describe("scripts/verify-ssot.ts", () => {
           .flatMap(([, tools]) => tools);
         fs.writeFileSync(
           path.join(tgDir, "tx.md"),
-          `Header: pg_transaction_rollback\n\n> **Instructions**:\n${allNonCodemode.filter((t) => t !== "pg_transaction_rollback").join("\n")}\n`,
+          `Header: pg_transaction_rollback()\n\n> **Instructions**:\n${allNonCodemode.filter((t) => t !== "pg_transaction_rollback").map((t) => `${t}()`).join("\n")}\n`,
           "utf8",
         );
         const report = verifySsot(tmpRoot);
@@ -291,7 +291,7 @@ describe("scripts/verify-ssot.ts", () => {
         fs.writeFileSync(path.join(tgDir, "README.md"), "pg_read_query\nLegacy 24 prompts\n", "utf8");
         fs.writeFileSync(
           path.join(tgDir, "all.md"),
-          `Header: pg_read_query\n\n**Checklist:**\n${allNonCodemode.filter((t) => t !== "pg_read_query").join("\n")}\n`,
+          `Header: pg_read_query()\n\n**Checklist:**\n${allNonCodemode.filter((t) => t !== "pg_read_query").map((t) => `${t}()`).join("\n")}\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -350,7 +350,7 @@ describe("scripts/verify-ssot.ts", () => {
 
         fs.writeFileSync(
           path.join(tgDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}`,
+          `**Checklist:**\n${allNonCodemode.map((t) => `${t}()`).join("\n")}`,
           "utf8",
         );
         fs.writeFileSync(
@@ -408,6 +408,7 @@ describe("scripts/verify-ssot.ts", () => {
         // Omit `pg_explain` while keeping `pg_explain_analyze` present.
         const withoutExplain = allNonCodemode
           .filter((t) => t !== "pg_explain")
+          .map((t) => `${t}()`)
           .join("\n");
         const docWithoutExplain = allTools
           .filter((t) => t !== "pg_explain")
@@ -475,7 +476,7 @@ describe("scripts/verify-ssot.ts", () => {
 
         fs.writeFileSync(
           path.join(tgDir, "all.md"),
-          `**Checklist:**\n${allNonCodemode.join("\n")}\npg.core.readQuery()\npg.readQuery("SELECT 1")\n28 underlying tool groups\n28 tool groups\n`,
+          `**Checklist:**\n${allNonCodemode.map((t) => `${t}()`).join("\n")}\npg.core.readQuery()\npg.readQuery("SELECT 1")\n28 underlying tool groups\n28 tool groups\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -602,12 +603,12 @@ describe("scripts/verify-ssot.ts", () => {
         // Put `pg_truncate` inside admin's checklist instead of core's own checklist.
         fs.writeFileSync(
           path.join(tgDir, "test-tool-group-admin.md"),
-          `**Checklist:**\n${adminTools.join("\n")}\npg_truncate\npg_fake_tool({ foo: 1 })\n`,
+          `**Checklist:**\n${adminTools.map((t) => `${t}()`).join("\n")}\npg_truncate()\npg_fake_tool({ foo: 1 })\n`,
           "utf8",
         );
         fs.writeFileSync(
           path.join(tgDir, "test-tool-group-core-part1.md"),
-          `**Checklist:**\n${coreTools.filter((t) => t !== "pg_truncate").join("\n")}\n${otherNonCodemode.join("\n")}\n`,
+          `**Checklist:**\n${coreTools.filter((t) => t !== "pg_truncate").map((t) => `${t}()`).join("\n")}\n${otherNonCodemode.map((t) => `${t}()`).join("\n")}\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -899,7 +900,7 @@ describe("scripts/verify-ssot.ts", () => {
         const coreTools = TOOL_GROUPS["core"] ?? [];
         fs.writeFileSync(
           path.join(tgDir, "test-tool-group-core.md"),
-          `**Checklist:**\n${coreTools.join("\n")}\npg_transaction_begin\n`,
+          `**Checklist:**\n${coreTools.map((t) => `${t}()`).join("\n")}\npg_transaction_begin()\n`,
           "utf8",
         );
         fs.writeFileSync(
@@ -917,6 +918,46 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites["test-server/test-tool-groups"]?.missingTools).toContain(
           "pg_transaction_begin (transactions)",
         );
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("requires pg_<tool>() invocations rather than bare prose tokens in test-tool-groups", () => {
+      const tmpRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), `verify-ssot-direct-call-${crypto.randomUUID()}-`),
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(tmpRoot, "test-server/test-tool-groups-codemode");
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+        fs.writeFileSync(
+          path.join(tgDir, "all.md"),
+          `**Checklist:**\n${allNonCodemode.map((t) => (t === "pg_read_query" ? `Prose mention: ${t}` : `${t}()`)).join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "all.md"),
+          `**Checklist:**\n${ALL_CODEMODE_CALLS.join("\n")}\n`,
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "all.md"),
+          `${allNonCodemode.join("\n")}\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.suites["test-server/test-tool-groups"]?.missingTools).toEqual([
+          "pg_read_query (core)",
+        ]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }

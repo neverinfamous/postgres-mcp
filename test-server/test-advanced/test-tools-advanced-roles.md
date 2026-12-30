@@ -244,6 +244,8 @@ DROP ROLE IF EXISTS stress_test_role_writer;
 
 ### Category 1: Boundary Values & Empty States
 
+**Setup (standalone execution):** Before item 3, create `stress_rls_demo` if not already present: `CREATE TABLE IF NOT EXISTS stress_rls_demo (id SERIAL PRIMARY KEY, data TEXT);`
+
 Test tools against extreme parameters, zero-state inputs, and boundary sizing.
 
 1. `pg_role_list` → Supply `pattern: ""` empty-string filter. Verify whether handler returns all roles or clamps to safe default.
@@ -263,7 +265,7 @@ Ensure tools execute safely when repeated identically multiple times.
 
 Test parametric fallback modes and configuration matrices.
 
-8. `pg_role_grant` → Execute privilege grant matrix across all privilege types (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `ALL`) on `stress_rls_demo` table for `stress_test_role_privtest`. Verify each privilege is accepted. Then verify `pg_role_grants` shows all expected privileges. Revoke ALL at end.
+8. `pg_role_grant` → Create `stress_test_role_privtest` (`pg.roles.create({name: "stress_test_role_privtest"})`), then execute privilege grant matrix across all privilege types (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `ALL`) on `stress_rls_demo` table for `stress_test_role_privtest`. Verify each privilege is accepted. Then verify `pg_role_grants` shows all expected privileges. Revoke ALL and drop `stress_test_role_privtest` (`pg.roles.drop({name: "stress_test_role_privtest"})`) at end.
 9. `pg_role_create` → Create roles with different attribute combinations in sequence: `{login: true}`, `{createdb: true}`, `{createrole: true}`, `{connectionLimit: 5}`, `{validUntil: "2099-12-31"}`. Verify `pg_role_attributes` for each confirms the set attribute. Drop all at end.
 10. `pg_role_rls_enable` → Toggle RLS enable→disable→enable on `stress_rls_demo`. After each toggle, query `pg_class.relrowsecurity` directly to verify the actual catalog state matches the tool's response.
 
@@ -301,4 +303,4 @@ Ensure sweeping reads cap context window exposure.
 
 ### Final Cleanup
 
-15. Verify no `stress_*` tables or `stress_test_role_*` roles remain. Execute `pg.core.readQuery({ sql: "SELECT rolname FROM pg_roles WHERE rolname LIKE 'stress_test_role_%'" })` and assert zero rows. Execute `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and assert zero rows.
+15. Drop `stress_rls_demo` (`DROP TABLE IF EXISTS stress_rls_demo;`) if still present, then verify no `stress_*` tables or `stress_test_role_*` roles remain. Execute `pg.core.readQuery({ sql: "SELECT rolname FROM pg_roles WHERE rolname LIKE 'stress_test_role_%'" })` and assert zero rows. Execute `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and assert zero rows.

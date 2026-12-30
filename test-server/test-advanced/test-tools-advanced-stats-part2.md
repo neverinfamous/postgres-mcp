@@ -223,6 +223,8 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 3: Analysis Tool Edge Cases
 
+**Setup (standalone execution):** If `stress_empty_table` is not already present (e.g., running Part 2 standalone after Part 1 dropped it), create and seed it first: `CREATE TABLE IF NOT EXISTS stress_empty_table (id SERIAL PRIMARY KEY, value NUMERIC); INSERT INTO stress_empty_table (value) SELECT 42.00 FROM generate_series(1, 5) WHERE NOT EXISTS (SELECT 1 FROM stress_empty_table);`
+
 **3.1 Outlier Detection Edge Cases**
 
 13. `pg.stats.outliers({table: "stress_empty_table", column: "value"})` → with all-identical values: verify `outlierCount: 0` (no deviation = no outliers)
@@ -302,5 +304,5 @@ return {
 
 ### Final Cleanup
 
-- Run `DROP TABLE IF EXISTS stress_no_num;` and verify no `stress_*` tables remain.
+- Run `DROP TABLE IF EXISTS stress_no_num, stress_empty_table;` and verify no `stress_*` tables remain.
 - Confirm `test_measurements` row count is still 640 (post-resource-seed baseline).
