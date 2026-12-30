@@ -128,17 +128,21 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
 });
 
 export const DumpSchemaSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  schema: z.string().optional().describe("Schema name"),
+  table: z.unknown().optional().describe("Table name"),
+  schema: z.unknown().optional().describe("Schema name"),
   filename: z
-    .string()
+    .unknown()
     .optional()
     .describe("Output filename (default: backup.dump)"),
 });
 
 export const DumpSchemaSchema = z.preprocess(
   (val: unknown) => val ?? {},
-  DumpSchemaSchemaBase,
+  z.object({
+    table: z.string().optional(),
+    schema: z.string().optional(),
+    filename: z.string().optional(),
+  }),
 );
 
 export const CreateBackupPlanSchemaBase = z.object({

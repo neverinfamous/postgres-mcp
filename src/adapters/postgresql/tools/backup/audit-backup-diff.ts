@@ -166,7 +166,7 @@ async function computeVolumeDrift(
   try {
     const sizeResult = await adapter.executeQuery(
       `SELECT reltuples::bigint AS row_count,
-              relpages::bigint * current_setting('block_size')::bigint AS total_size_bytes
+              pg_table_size(c.oid)::bigint AS total_size_bytes
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE c.relname = $1 AND n.nspname = $2`,
