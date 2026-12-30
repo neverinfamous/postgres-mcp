@@ -21,9 +21,10 @@ import {
   stripTrailingArraySuffix,
   stripTrailingTypeArrayBefore,
   stripTypeArraySuffix,
+  tryConsumeQualifiedCompositeCast,
 } from "./scope-regtype-array-helpers.js";
 
-export { consumeTrailingTypeArrayTokens, stripTrailingTypeArrayBefore };
+export { consumeTrailingTypeArrayTokens, stripTrailingTypeArrayBefore, tryConsumeQualifiedCompositeCast };
 
 export type MetadataProbeKind = "regclass" | "regtype" | "regnamespace" | "regfail";
 
@@ -50,10 +51,6 @@ const COMPOUND_EXPR_OPS = new Set(["|", "+", "-", "*", "/", "%", "^", "<", ">"])
 
 function isWordOrIdent(tok: PgToken | undefined): tok is PgToken {
   return tok?.kind === "word" || tok?.kind === "ident";
-}
-
-function tokenIdentValue(tok: PgToken): string {
-  return tok.kind === "ident" ? tok.raw : tok.lower;
 }
 
 function isDoubleColonAt(tokens: readonly PgToken[], idx: number): boolean {
@@ -379,92 +376,6 @@ export function tryConsumeRegtypeCoercion(
     const arg = tokens[arr.endIdx + 1];
     const ok = arg?.kind === "string" && tokens[arr.endIdx + 2]?.kind === "rparen" && pushMetadataProbeTarget(arg.raw, typed.kind, targets);
     return { matched: true, ok, endIdx: arr.endIdx + 2 };
-  }
-  return { matched: false, ok: true, endIdx: i };
-}
-
-/**
- * Consume schema-qualified composite/row type casts (`::schema.type`, `CAST(expr AS schema.type)`,
- * and typed literals `schema.type [[]] '...'`), excluding `pg_catalog.*`.
- */
-export function tryConsumeQualifiedCompositeCast(
-  tokens: readonly PgToken[],
-  i: number,
-  targets: ScopedTarget[],
-  rparenMap: Int32Array | null,
-  scanNested: (
-    allTokens: readonly PgToken[],
-    nestedTargets: ScopedTarget[],
-    startIdx: number,
-    endIdx: number,
-    existingRparenMap?: Int32Array | null,
-  ) => { ok: boolean; count: number },
-): { matched: boolean; ok: boolean; endIdx: number } {
-  if (isDoubleColonAt(tokens, i)) {
-    const schemaTok = tokens[i + 2];
-    const dotTok = tokens[i + 3];
-    const typeTok = tokens[i + 4];
-    if (
-      isWordOrIdent(schemaTok) &&
-      dotTok?.kind === "dot" &&
-      isWordOrIdent(typeTok) &&
-      tokens[i + 5]?.kind === "dot"
-    ) {
-      // Fail closed on 3-part catalog.schema.type casts.
-      return { matched: true, ok: false, endIdx: i + 5 };
-    }
-    if (
-      isWordOrIdent(schemaTok) &&
-      dotTok?.kind === "dot" &&
-      isWordOrIdent(typeTok) &&
-      tokenIdentValue(schemaTok) !== "pg_catalog"
-    ) {
-      targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
-      return { matched: true, ok: true, endIdx: i + 4 };
-    }
-    return { matched: false, ok: true, endIdx: i };
-  }
-
-  const tok = tokens[i];
-  if (isWordOrIdent(tok) && tok.lower === "cast" && tokens[i + 1]?.kind === "lparen") {
-    const rparenIdx = rparenMap?.[i + 1] ?? -1;
-    if (rparenIdx === -1) return { matched: false, ok: true, endIdx: i };
-    const { typeEnd } = stripTrailingTypeArrayBefore(tokens, rparenIdx, i + 6);
-    if (
-      tokens[typeEnd - 6]?.kind === "word" &&
-      tokens[typeEnd - 6]?.lower === "as" &&
-      tokens[typeEnd - 4]?.kind === "dot" &&
-      tokens[typeEnd - 2]?.kind === "dot"
-    ) {
-      // Fail closed on 3-part CAST(expr AS catalog.schema.type).
-      return { matched: true, ok: false, endIdx: rparenIdx };
-    }
-    const asTok = tokens[typeEnd - 4];
-    const schemaTok = tokens[typeEnd - 3];
-    const dotTok = tokens[typeEnd - 2];
-    const typeTok = tokens[typeEnd - 1];
-    if (
-      asTok?.kind === "word" &&
-      asTok.lower === "as" &&
-      isWordOrIdent(schemaTok) &&
-      dotTok?.kind === "dot" &&
-      isWordOrIdent(typeTok) &&
-      tokenIdentValue(schemaTok) !== "pg_catalog"
-    ) {
-      const inner = scanNested(tokens, targets, i + 2, typeEnd - 4, rparenMap);
-      if (!inner.ok) return { matched: true, ok: false, endIdx: rparenIdx };
-      targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
-      return { matched: true, ok: true, endIdx: rparenIdx };
-    }
-  }
-
-  const typeTok = tokens[i + 2];
-  if (isWordOrIdent(tok) && tokens[i + 1]?.kind === "dot" && isWordOrIdent(typeTok) && tokenIdentValue(tok) !== "pg_catalog") {
-    const arr = consumeTrailingTypeArrayTokens(tokens, i + 3, tokens.length);
-    if (tokens[arr.endIdx]?.kind === "string") {
-      targets.push({ schema: tokenIdentValue(tok), table: tokenIdentValue(typeTok) });
-      return { matched: true, ok: true, endIdx: arr.endIdx };
-    }
   }
   return { matched: false, ok: true, endIdx: i };
 }

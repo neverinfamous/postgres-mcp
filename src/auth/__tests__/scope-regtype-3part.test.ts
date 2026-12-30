@@ -28,4 +28,44 @@ describe("tryConsumeQualifiedCompositeCast 3-part catalog.schema.type fail-close
     expect(res.ok).toBe(false);
     expect(targets).toHaveLength(0);
   });
+
+  it("fails closed on catalog.schema.type 'foo' typed literal", () => {
+    const tokens = tokenizePgSql("SELECT mydb.secret.my_type 'foo'");
+    const targets: { schema: string; table: string }[] = [];
+    const schemaIdx = tokens.findIndex((t) => t.kind === "word" && t.lower === "secret");
+    const res = tryConsumeQualifiedCompositeCast(tokens, schemaIdx, targets, null, noopScan);
+    expect(res.matched).toBe(true);
+    expect(res.ok).toBe(false);
+    expect(targets).toHaveLength(0);
+  });
+
+  it("fails closed on catalog.schema.type[] 'foo' typed literal", () => {
+    const tokens = tokenizePgSql("SELECT mydb.secret.my_type[] 'foo'");
+    const targets: { schema: string; table: string }[] = [];
+    const schemaIdx = tokens.findIndex((t) => t.kind === "word" && t.lower === "secret");
+    const res = tryConsumeQualifiedCompositeCast(tokens, schemaIdx, targets, null, noopScan);
+    expect(res.matched).toBe(true);
+    expect(res.ok).toBe(false);
+    expect(targets).toHaveLength(0);
+  });
+
+  it("allows pg_catalog.int4 '1' without adding a target", () => {
+    const tokens = tokenizePgSql("SELECT pg_catalog.int4 '1'");
+    const targets: { schema: string; table: string }[] = [];
+    const schemaIdx = tokens.findIndex((t) => t.kind === "word" && t.lower === "pg_catalog");
+    const res = tryConsumeQualifiedCompositeCast(tokens, schemaIdx, targets, null, noopScan);
+    expect(res.matched).toBe(true);
+    expect(res.ok).toBe(true);
+    expect(targets).toHaveLength(0);
+  });
+
+  it("extracts 2-part secret.my_type 'foo' typed literal", () => {
+    const tokens = tokenizePgSql("SELECT secret.my_type 'foo'");
+    const targets: { schema: string; table: string }[] = [];
+    const schemaIdx = tokens.findIndex((t) => t.kind === "word" && t.lower === "secret");
+    const res = tryConsumeQualifiedCompositeCast(tokens, schemaIdx, targets, null, noopScan);
+    expect(res.matched).toBe(true);
+    expect(res.ok).toBe(true);
+    expect(targets).toEqual([{ schema: "secret", table: "my_type" }]);
+  });
 });

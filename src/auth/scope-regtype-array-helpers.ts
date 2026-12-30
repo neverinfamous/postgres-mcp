@@ -1,12 +1,16 @@
 /**
- * postgres-mcp - Lexical Array-Type Suffix Helpers for `reg*` & Composite Cast Scanning
+ * postgres-mcp - Lexical Array-Type Suffix & Qualified Composite Cast Helpers
  *
- * [INTENT]: Scans and strips trailing `ARRAY` / `[]` / `[N]` type modifiers while matching `tokenizePgSql()` digit emission.
+ * [INTENT]: Scans and strips trailing `ARRAY` / `[]` / `[N]` type modifiers while matching
+ * `tokenizePgSql()` digit emission, and consumes schema-qualified composite type casts
+ * (`::schema.type`, `CAST(... AS schema.type)`, `schema.type 'literal'`).
  * [INVARIANT]: `tokenizePgSql()` emits ASCII digits as individual single-char `{ kind: "op" }`
  * tokens, never `{ kind: "word" }` — array-bound checks must inspect contiguous digit `op` tokens.
+ * 3-part `catalog.schema.type` forms fail closed uniformly across `::`, `CAST(...)`, and typed literals.
  */
 
 import type { PgToken } from "../utils/pg-sql-lexer.js";
+import type { ScopedTarget } from "./scope-target-extraction.js";
 
 /** Match a single ASCII digit emitted by `tokenizePgSql()` as `{ kind: "op", raw: "0".."9" }`. */
 export function isAsciiDigitOp(tok: PgToken | undefined): boolean {
@@ -116,4 +120,112 @@ export function stripTrailingTypeArrayBefore(
     }
   }
   return { typeEnd: pos, isArray };
+}
+
+function isWordOrIdent(tok: PgToken | undefined): tok is PgToken {
+  return tok?.kind === "word" || tok?.kind === "ident";
+}
+
+function tokenIdentValue(tok: PgToken): string {
+  return tok.kind === "ident" ? tok.raw : tok.lower;
+}
+
+function isDoubleColonAt(tokens: readonly PgToken[], idx: number): boolean {
+  return (
+    tokens[idx]?.kind === "op" &&
+    tokens[idx]?.raw === ":" &&
+    tokens[idx + 1]?.kind === "op" &&
+    tokens[idx + 1]?.raw === ":"
+  );
+}
+
+function tryConsumeDoubleColonCompositeCast(
+  tokens: readonly PgToken[],
+  i: number,
+  targets: ScopedTarget[],
+): { matched: boolean; ok: boolean; endIdx: number } {
+  const schemaTok = tokens[i + 2];
+  const typeTok = tokens[i + 4];
+  if (!isWordOrIdent(schemaTok) || tokens[i + 3]?.kind !== "dot" || !isWordOrIdent(typeTok)) {
+    return { matched: false, ok: true, endIdx: i };
+  }
+  if (tokens[i + 5]?.kind === "dot") {
+    // Fail closed on 3-part catalog.schema.type casts.
+    return { matched: true, ok: false, endIdx: i + 5 };
+  }
+  if (tokenIdentValue(schemaTok) !== "pg_catalog") {
+    targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
+  }
+  return { matched: true, ok: true, endIdx: i + 4 };
+}
+
+/**
+ * Consume schema-qualified composite/row type casts (`::schema.type`, `CAST(expr AS schema.type)`,
+ * and typed literals `schema.type [[]] '...'`), excluding `pg_catalog.*`.
+ */
+export function tryConsumeQualifiedCompositeCast(
+  tokens: readonly PgToken[],
+  i: number,
+  targets: ScopedTarget[],
+  rparenMap: Int32Array | null,
+  scanNested: (
+    allTokens: readonly PgToken[],
+    nestedTargets: ScopedTarget[],
+    startIdx: number,
+    endIdx: number,
+    existingRparenMap?: Int32Array | null,
+  ) => { ok: boolean; count: number },
+): { matched: boolean; ok: boolean; endIdx: number } {
+  if (isDoubleColonAt(tokens, i)) {
+    return tryConsumeDoubleColonCompositeCast(tokens, i, targets);
+  }
+
+  const tok = tokens[i];
+  if (isWordOrIdent(tok) && tok.lower === "cast" && tokens[i + 1]?.kind === "lparen") {
+    const rparenIdx = rparenMap?.[i + 1] ?? -1;
+    if (rparenIdx === -1) return { matched: false, ok: true, endIdx: i };
+    const { typeEnd } = stripTrailingTypeArrayBefore(tokens, rparenIdx, i + 6);
+    if (
+      tokens[typeEnd - 6]?.kind === "word" &&
+      tokens[typeEnd - 6]?.lower === "as" &&
+      tokens[typeEnd - 4]?.kind === "dot" &&
+      tokens[typeEnd - 2]?.kind === "dot"
+    ) {
+      // Fail closed on 3-part CAST(expr AS catalog.schema.type).
+      return { matched: true, ok: false, endIdx: rparenIdx };
+    }
+    const asTok = tokens[typeEnd - 4];
+    const schemaTok = tokens[typeEnd - 3];
+    const dotTok = tokens[typeEnd - 2];
+    const typeTok = tokens[typeEnd - 1];
+    if (
+      asTok?.kind === "word" &&
+      asTok.lower === "as" &&
+      isWordOrIdent(schemaTok) &&
+      dotTok?.kind === "dot" &&
+      isWordOrIdent(typeTok) &&
+      tokenIdentValue(schemaTok) !== "pg_catalog"
+    ) {
+      const inner = scanNested(tokens, targets, i + 2, typeEnd - 4, rparenMap);
+      if (!inner.ok) return { matched: true, ok: false, endIdx: rparenIdx };
+      targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
+      return { matched: true, ok: true, endIdx: rparenIdx };
+    }
+  }
+
+  const typeTok = tokens[i + 2];
+  if (isWordOrIdent(tok) && tokens[i + 1]?.kind === "dot" && isWordOrIdent(typeTok)) {
+    const arr = consumeTrailingTypeArrayTokens(tokens, i + 3, tokens.length);
+    if (tokens[arr.endIdx]?.kind === "string") {
+      if (tokens[i - 1]?.kind === "dot") {
+        // Fail closed on 3-part catalog.schema.type 'literal' typed literals.
+        return { matched: true, ok: false, endIdx: arr.endIdx };
+      }
+      if (tokenIdentValue(tok) !== "pg_catalog") {
+        targets.push({ schema: tokenIdentValue(tok), table: tokenIdentValue(typeTok) });
+      }
+      return { matched: true, ok: true, endIdx: arr.endIdx };
+    }
+  }
+  return { matched: false, ok: true, endIdx: i };
 }
