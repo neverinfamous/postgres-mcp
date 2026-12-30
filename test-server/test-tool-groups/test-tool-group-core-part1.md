@@ -253,7 +253,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Read/Write/Schema tools:**
 
-12. `pg_read_query({sql: "SELECT COUNT(*) AS n FROM test_orders"})` → `{rows: [{n: 20}], rowCount: 1}`
+12. `pg_read_query({sql: "SELECT COUNT(*) AS n FROM test_orders"})` → `{rows: [{n: "20"}], rowCount: 1}`
 13. `pg_list_tables({schema: "public", limit: 5})` → `{tables: [...], count: 5, truncated: true}`
 14. `pg_describe_table({table: "test_products"})` → verify `columns` includes `id`, `name`, `price`; `primaryKey` present
 15. `pg_list_objects({type: "view"})` → verify `test_order_summary` appears in results

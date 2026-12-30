@@ -249,7 +249,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Read/Write/Schema tools (Happy Paths):**
 
-1. `pg.core.readQuery({sql: "SELECT COUNT(*) AS n FROM test_orders"})` → `{rows: [{n: 20}], rowCount: 1}`
+1. `pg.core.readQuery({sql: "SELECT COUNT(*) AS n FROM test_orders"})` → `{rows: [{n: "20"}], rowCount: 1}`
 2. `pg.core.writeQuery({sql: "INSERT INTO temp_lifecycle (name) VALUES ('Alice') RETURNING id"})` → `{rowsAffected: 1, rows: [...]}` (run this after creating temp table below)
 3. `pg.core.listTables({schema: "public", limit: 5})` → `{tables: [...], count: 5, truncated: true}`
 4. `pg.core.describeTable({table: "test_products"})` → verify `columns` includes `id`, `name`, `price`; `primaryKey` present
