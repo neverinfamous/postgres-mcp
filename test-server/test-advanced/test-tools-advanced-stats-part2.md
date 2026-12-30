@@ -233,7 +233,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 **3.2 Top-N Edge Cases**
 
 15. `pg.stats.topN({table: "test_measurements", column: "temperature", n: 0})` → report behavior (should error or return empty)
-16. `pg.stats.topN({table: "test_measurements", column: "temperature", n: 1000})` → with 640 rows: verify returns all rows or caps at configured max
+16. 🔴 `pg.stats.topN({table: "test_measurements", column: "temperature", n: 1000})` → verify `StatsTopNSchema` (`.int().min(1).max(100)`) returns structured `VALIDATION_ERROR` (`{success: false, code: "VALIDATION_ERROR"}`) rather than silently capping; pair with `pg.stats.topN({table: "test_measurements", column: "temperature", n: 100})` to verify max-cap return (`100` rows)
 
 **3.3 Distinct/Frequency Edge Cases**
 
