@@ -91,7 +91,7 @@ flowchart LR
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [dockerfile-patch-drift.yml](dockerfile-patch-drift.yml) | schedule / PR / `workflow_dispatch` | Audits `pnpm-workspace.yaml` / `package.json` dependency overrides against upstream npm releases and verifies production `Dockerfile` `npm` removal |
+| [dockerfile-patch-drift.yml](dockerfile-patch-drift.yml) | daily schedule (`0 12 * * *`) / PR / `workflow_dispatch` | Audits `pnpm-workspace.yaml` / `package.json` dependency overrides against upstream npm releases and verifies production `Dockerfile` `npm` removal |
 
 ---
 
