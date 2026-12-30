@@ -251,15 +251,15 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 1. `pg_count({table: "test_products"})` → `{count: 15}`
 2. `pg_count({table: "test_products", where: "price > $1", params: [50]})` → `{count: N}` where N > 0
-3. `pg_count({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` mentioning table name
-4. `pg_count({table: "fake_schema.test_products"})` → `{success: false, error: "..."}` mentioning schema
+3. 🔴 `pg_count({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` mentioning table name
+4. 🔴 `pg_count({table: "fake_schema.test_products"})` → `{success: false, error: "..."}` mentioning schema
 5. `pg_exists({table: "test_products"})` → `{exists: true, mode: "any_rows"}`
 6. `pg_exists({table: "test_products", where: "id = $1", params: [1]})` → `{exists: true, mode: "filtered"}`
 7. `pg_exists({table: "test_products", where: "id = $1", params: [99999]})` → `{exists: false, mode: "filtered"}`
-8. `pg_exists({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
-9. `pg_truncate({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
-10. `pg_batch_insert({table: "nonexistent_table_xyz", rows: [{id: 1}]})` → `{success: false}` structured error
-11. `pg_upsert({table: "nonexistent_table_xyz", data: {id: 1}, conflictColumns: ["id"]})` → `{success: false}` structured error
+8. 🔴 `pg_exists({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
+9. 🔴 `pg_truncate({table: "nonexistent_table_xyz"})` → `{success: false}` structured error
+10. 🔴 `pg_batch_insert({table: "nonexistent_table_xyz", rows: [{id: 1}]})` → `{success: false}` structured error
+11. 🔴 `pg_upsert({table: "nonexistent_table_xyz", data: {id: 1}, conflictColumns: ["id"]})` → `{success: false}` structured error
 
 **Read/Write/Schema tools:**
 
@@ -272,6 +272,13 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 **Zod validation error paths (🔴 — verify `"Validation error: ..."` format, NOT raw JSON array):**
 
 36. 🔴 `pg_count({table: "test_products", params: "not_an_array"})` → `{success: false, error: "..."}` structured error for bad param type
+36a. 🔴 `pg_count({})` → `{success: false, error: "..."}` (missing required `table`)
+36b. 🔴 `pg_exists({})` → `{success: false, error: "..."}` (missing required `table`)
+36c. 🔴 `pg_truncate({})` → `{success: false, error: "..."}` (missing required `table`)
+36d. 🔴 `pg_batch_insert({})` → `{success: false, error: "..."}` (missing required params)
+36e. 🔴 `pg_upsert({})` → `{success: false, error: "..."}` (missing required params)
+36f. 🔴 `pg_object_details({})` → `{success: false, error: "..."}` (missing required `name`)
+36g. 🔴 `pg_analyze_query_indexes({})` → `{success: false, error: "..."}` (missing required `sql`)
 
 **Alias acceptance (verify aliases produce identical results to primary parameter name):**
 

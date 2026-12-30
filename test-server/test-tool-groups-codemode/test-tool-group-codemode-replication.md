@@ -9,4 +9,5 @@
 5. `pg.replication.walStatus()`
 6. `pg.replication.walReceiver()` (verify `conninfo` redaction when active)
 7. `pg.replication.logicalReplication()` (verify `subconninfo` redaction when subscriptions exist)
-8. 🔴 `pg.replication.replicationSlots({ slotType: "invalid" })` → structured error `{ success: false }`
+8. 🔴 `pg.replication.replicationSlots({ slotType: "invalid" })` → structured error `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+9. 🔴 `pg.replication.replicationSlots({ limit: -1 })` → structured error `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (Zod bounds check)

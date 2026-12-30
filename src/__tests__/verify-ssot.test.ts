@@ -146,6 +146,7 @@ describe("scripts/verify-ssot.ts", () => {
             '2. 🔴 `pg.monitoring.systemHealth({unexpectedKey: true})` → `{success: false, code: "VALIDATION_ERROR"}`',
             "3. 🔴 `pg.admin.reloadConf({invalidParam: true})` → verify relaxed base schema ignores unknown keys",
             "4. 🔴 `pg.admin.resetStats({invalidParam: true})` → verify clean structured response",
+            "5. 🔴 `pg.readQuery({extraKey: true})` → verify handler returns `{success: true}`",
           ].join("\n"),
         },
       ]);
@@ -159,6 +160,11 @@ describe("scripts/verify-ssot.ts", () => {
           file: "test-tool-group-codemode-sample.md",
           line: 3,
           match: "pg.admin.reloadConf({invalidParam:",
+        },
+        {
+          file: "test-tool-group-codemode-sample.md",
+          line: 5,
+          match: "pg.readQuery({extraKey:",
         },
       ]);
     });

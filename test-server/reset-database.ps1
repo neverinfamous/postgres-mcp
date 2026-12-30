@@ -129,7 +129,7 @@ BEGIN
     -- Drop test and stress functions
     FOR r IN SELECT routine_schema, routine_name
              FROM information_schema.routines
-             WHERE routine_name LIKE 'test_func_%' OR routine_name LIKE 'stress_func_%' OR routine_name = 'test_get_order_count'
+             WHERE routine_name LIKE 'test_func_%' OR routine_name LIKE 'stress_func_%' OR routine_name = 'test_get_order_count' OR routine_name LIKE 'fn_occ_temp_%' OR routine_name LIKE 'fn_occ_stress_%' OR routine_name LIKE 'fn_occ_test_%'
     LOOP
         EXECUTE 'DROP FUNCTION IF EXISTS ' || quote_ident(r.routine_schema) || '.' || quote_ident(r.routine_name) || ' CASCADE';
     END LOOP;

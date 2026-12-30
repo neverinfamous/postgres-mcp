@@ -18,7 +18,7 @@ const STRICT_EXPECTATION_RE =
 const ALLOWS_STRIPPED_SUCCESS_RE =
   /\{\s*success:\s*true\s*\}|valid defaults|clean handling|ignores extra keys/i;
 const CODEMODE_UNKNOWN_KEY_PROBE_RE =
-  /\bpg\.[a-z0-9_-]+\.[a-zA-Z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
+  /\bpg\.(?:[a-z0-9_-]+\.)?[a-zA-Z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
 const RELAXED_CODEMODE_EXPECTATION_RE =
   /\{\s*success:\s*true\s*\}|ignores (?:extra|unknown) keys|relaxed\b[^.\n]{0,40}schema/i;
 
@@ -49,9 +49,10 @@ export function collectStrictDirectProbeDrift(
 /**
  * Line-level regex scan (does not inspect handler schemas for `.strict()`) that flags
  * Code Mode checklist lines probing `{unexpected*: ...}`, `{unknown*: ...}`,
- * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}` when the line
- * expects `{success: true}`, `ignores extra/unknown keys`, or a `relaxed ... schema`
- * without also asserting `.strict()` or `VALIDATION_ERROR`.
+ * `{invalidParam*: ...}`, `{extraKey*: ...}`, or `{bogusKey*: ...}` across both
+ * 2-segment `pg.<group>.<method>({ ... })` and 1-segment `pg.<alias>({ ... })` calls
+ * when the line expects `{success: true}`, `ignores extra/unknown keys`, or a
+ * `relaxed ... schema` without also asserting `.strict()` or `VALIDATION_ERROR`.
  */
 export function collectRelaxedCodeModeProbeDrift(
   files: readonly { name: string; text: string; lines?: readonly string[] }[],
