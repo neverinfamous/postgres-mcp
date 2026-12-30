@@ -9,7 +9,7 @@
 ![E2E](https://img.shields.io/badge/E2E-717%20passing%20%C2%B7%200%20skipped-blue.svg)
 [![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/postgres-mcp)
 [![E2E CI Status](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml/badge.svg)](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml)
-[![Coverage](https://img.shields.io/badge/Coverage-86.29%25-green.svg)](https://github.com/neverinfamous/postgres-mcp)
+[![Coverage](https://img.shields.io/badge/Coverage-86.57%25-green.svg)](https://github.com/neverinfamous/postgres-mcp)
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/postgres-mcp/wiki)** • **[Changelog](CHANGELOG.md)** • **[Security](SECURITY.md)**
 
