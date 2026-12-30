@@ -765,7 +765,44 @@ describe("scripts/verify-ssot.ts", () => {
           ].join("\n"),
           proseTools,
         ),
-      ).toEqual(["pg_jsonb_set", "pg_partman_undo_partition", "pg_read_query"]);
+      ).toEqual([
+        "pg_database_size",
+        "pg_jsonb_set",
+        "pg_partman_undo_partition",
+        "pg_read_query",
+      ]);
+
+      expect(
+        collectDirectToolInvocations(
+          [
+            "SELECT pg_database_size(current_database())",
+            "SELECT pg_database_size('postgres')",
+          ].join("\n"),
+          proseTools,
+        ),
+      ).toEqual([]);
+
+      expect(
+        collectDirectToolInvocations("pg_database_size()", proseTools),
+      ).toEqual(["pg_database_size"]);
+      expect(
+        collectDirectToolInvocations("pg_database_size( )", proseTools),
+      ).toEqual(["pg_database_size"]);
+      expect(
+        collectDirectToolInvocations(
+          'pg_database_size({ database: "postgres" })',
+          proseTools,
+        ),
+      ).toEqual(["pg_database_size"]);
+      expect(
+        collectDirectToolInvocations(
+          'pg_database_size( { database: "postgres" })',
+          proseTools,
+        ),
+      ).toEqual(["pg_database_size"]);
+      expect(
+        collectDirectToolInvocations("via `pg_database_size`", proseTools),
+      ).toEqual(["pg_database_size"]);
     });
 
     it("detects pipe-table group count drift and scopes test-advanced checklists per group", () => {

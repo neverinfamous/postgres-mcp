@@ -6,7 +6,7 @@
  * `prompts/get` (`authorizePromptRead`), and `resources/{read,directory/read,subscribe,unsubscribe}`
  * (`authorizeResourceRead`, with `postgres://table/*` reads and subscriptions checking `SCOPES.READ` pre-SDK) before
  * dispatching into `@modelcontextprotocol/node` transports (because
- * `SkillCatalog.attach()` registers handlers directly on `McpServer`).
+ * `McpServer`'s `extensions: [skillCatalog]` option registers handlers directly on `McpServer`).
  */
 
 import type { ServerResponse } from "node:http";

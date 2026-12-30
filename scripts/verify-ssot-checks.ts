@@ -154,7 +154,9 @@ export function collectUnknownToolInvocations(
 /**
  * Collect direct MCP `pg_<name>(...)` invocations and imperative prose backtick
  * references matching `DIRECT_PROSE_TOOL_REF_RE` (`via`/`run`/`call`/`use`/`cleanup:` `` `pg_<name>` ``)
- * inside Code Mode checklist bodies (excluding `pg_execute_code` and PostgreSQL SQL built-in functions).
+ * inside Code Mode checklist bodies (excluding `pg_execute_code` and PostgreSQL
+ * SQL built-in calls with scalar arguments, while still flagging direct MCP calls
+ * such as `pg_database_size()` / `pg_database_size({ ... })` and prose tool refs).
  */
 export function collectDirectToolInvocations(
   text: string,
@@ -165,24 +167,26 @@ export function collectDirectToolInvocations(
   let match: RegExpExecArray | null;
   while ((match = DIRECT_CHECKLIST_CALL_RE.exec(text)) !== null) {
     const tool = match[1];
-    if (
-      tool !== undefined &&
-      tool !== "pg_execute_code" &&
-      allTools.has(tool) &&
-      !PG_SQL_BUILTIN_CALLS.has(tool)
-    ) {
+    if (tool === undefined || tool === "pg_execute_code" || !allTools.has(tool)) {
+      continue;
+    }
+    if (!PG_SQL_BUILTIN_CALLS.has(tool)) {
+      direct.add(tool);
+      continue;
+    }
+    let idx = match.index + match[0].length;
+    while (idx < text.length && /\s/.test(text[idx] ?? "")) {
+      idx++;
+    }
+    const nextChar = text[idx];
+    if (nextChar === "{" || nextChar === ")") {
       direct.add(tool);
     }
   }
   DIRECT_PROSE_TOOL_REF_RE.lastIndex = 0;
   while ((match = DIRECT_PROSE_TOOL_REF_RE.exec(text)) !== null) {
     const tool = match[1];
-    if (
-      tool !== undefined &&
-      tool !== "pg_execute_code" &&
-      allTools.has(tool) &&
-      !PG_SQL_BUILTIN_CALLS.has(tool)
-    ) {
+    if (tool !== undefined && tool !== "pg_execute_code" && allTools.has(tool)) {
       direct.add(tool);
     }
   }

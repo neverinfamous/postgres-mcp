@@ -75,8 +75,8 @@ BEGIN
     -- Drop known test schemas
     DROP SCHEMA IF EXISTS test_schema CASCADE;
     DROP SCHEMA IF EXISTS test_vector_schema CASCADE;
-    -- Drop stress test schemas (stress_schema_* prefix)
-    FOR r IN SELECT nspname FROM pg_namespace WHERE nspname LIKE 'stress_schema_%'
+    -- Drop temporary/stress test schemas (stress_schema_* and test_schema_* prefixes)
+    FOR r IN SELECT nspname FROM pg_namespace WHERE starts_with(nspname, 'stress_schema_') OR starts_with(nspname, 'test_schema_')
     LOOP
         EXECUTE 'DROP SCHEMA IF EXISTS ' || quote_ident(r.nspname) || ' CASCADE';
     END LOOP;
