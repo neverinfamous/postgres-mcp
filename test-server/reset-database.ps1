@@ -5,12 +5,13 @@
 
 .DESCRIPTION
     This script performs a full cleanup of the postgres-mcp test database:
-    1. Drops test schemas (test_schema, test_vector_schema)
-    2. Drops temp_* tables
-    3. Drops test_* tables
-    4. Drops ai_test_* tables
-    5. Drops other accumulated artifacts (partman_*, prompt_*, mcp_*, etc.)
-    6. Re-seeds the database from test-database.sql
+    1. Drops test schemas (test_schema, test_vector_schema, stress_*, test_schema_*, temp_schema_*)
+    2. Drops test/stress/temp views (test_view_*, stress_view_*, temp_view_*, test_order_summary)
+    3. Drops test functions, triggers, sequences, and inactive test_resource_slot
+    4. Drops temp_* tables and cleans up pg_partman configurations and template tables
+    5. Drops test_* tables, ai_test_* tables, and other accumulated artifacts (partman_*, prompt_*, mcp_*, _mcp_schema_versions, etc.)
+    6. Unschedules test/checklist/temp/stress pg_cron jobs and drops orphaned test roles (temp_test_role_*, stress_test_role_*)
+    7. Re-seeds the database from test-database.sql and test-resources.sql
 
 .PARAMETER SkipVerify
     Skip the verification step after reset.
@@ -75,8 +76,8 @@ BEGIN
     -- Drop known test schemas
     DROP SCHEMA IF EXISTS test_schema CASCADE;
     DROP SCHEMA IF EXISTS test_vector_schema CASCADE;
-    -- Drop temporary/stress test schemas (stress_schema_* and test_schema_* prefixes)
-    FOR r IN SELECT nspname FROM pg_namespace WHERE starts_with(nspname, 'stress_schema_') OR starts_with(nspname, 'test_schema_')
+    -- Drop temporary/stress test schemas (stress_*, test_schema_*, and temp_schema_* prefixes)
+    FOR r IN SELECT nspname FROM pg_namespace WHERE starts_with(nspname, 'stress_') OR starts_with(nspname, 'test_schema_') OR starts_with(nspname, 'temp_schema_')
     LOOP
         EXECUTE 'DROP SCHEMA IF EXISTS ' || quote_ident(r.nspname) || ' CASCADE';
     END LOOP;
@@ -100,7 +101,7 @@ DO `$`$
 DECLARE r RECORD;
 BEGIN
     FOR r IN SELECT schemaname, viewname FROM pg_views
-             WHERE (viewname LIKE 'test_view_%' OR viewname LIKE 'stress_view_%') AND schemaname = 'public'
+             WHERE (starts_with(viewname, 'test_view_') OR starts_with(viewname, 'stress_view_') OR starts_with(viewname, 'temp_view_')) AND schemaname = 'public'
     LOOP
         EXECUTE 'DROP VIEW IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.viewname) || ' CASCADE';
     END LOOP;
@@ -334,6 +335,58 @@ if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all accumulated artifact tables"
 } else {
     Write-Err "Failed to drop artifact tables: $result"
+    $failedSteps++
+}
+
+# ============================================================================
+# Step 8b: Clean up pg_cron jobs and orphaned test roles
+# ============================================================================
+Write-Step "8b" "Cleaning up pg_cron jobs and orphaned test roles..."
+
+$sql8b = @"
+DO `$`$
+DECLARE r RECORD;
+BEGIN
+    -- Unschedule test/checklist/temp/stress pg_cron jobs (prevents duplicate resource_test_job rows on re-seed)
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron')
+       AND EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'cron' AND table_name = 'job') THEN
+        FOR r IN
+            SELECT jobid
+            FROM cron.job
+            WHERE jobname = 'resource_test_job'
+               OR starts_with(jobname, 'checklist_')
+               OR starts_with(jobname, 'temp_')
+               OR starts_with(jobname, 'stress_')
+        LOOP
+            BEGIN
+                PERFORM cron.unschedule(r.jobid);
+            EXCEPTION WHEN OTHERS THEN
+                RAISE WARNING 'Failed to unschedule cron job %: %', r.jobid, SQLERRM;
+            END;
+        END LOOP;
+    END IF;
+
+    -- Drop orphaned test roles left behind by aborted roles checklist runs
+    FOR r IN
+        SELECT rolname
+        FROM pg_roles
+        WHERE starts_with(rolname, 'temp_test_role_')
+           OR starts_with(rolname, 'stress_test_role_')
+    LOOP
+        BEGIN
+            EXECUTE 'DROP OWNED BY ' || quote_ident(r.rolname) || ' CASCADE';
+            EXECUTE 'DROP ROLE IF EXISTS ' || quote_ident(r.rolname);
+        EXCEPTION WHEN OTHERS THEN
+            RAISE WARNING 'Failed to drop test role %: %', r.rolname, SQLERRM;
+        END;
+    END LOOP;
+END`$`$;
+"@
+$result = $sql8b | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
+if ($LASTEXITCODE -eq 0) {
+    Write-Success "Cleaned up pg_cron jobs and orphaned test roles"
+} else {
+    Write-Err "Failed to clean up pg_cron jobs or test roles: $result"
     $failedSteps++
 }
 
