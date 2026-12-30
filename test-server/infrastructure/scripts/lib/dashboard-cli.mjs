@@ -10,11 +10,10 @@ import { execFileSync } from "node:child_process";
 import {
   closeSync,
   constants as fsConstants,
-  existsSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   openSync,
-  readFileSync,
   readSync,
   writeFileSync,
 } from "node:fs";
@@ -69,15 +68,33 @@ export function sanitizePupError(detail, knownIds = []) {
 
 function assertNotSymlink(filePath) {
   try {
-    if (lstatSync(filePath).isSymbolicLink()) {
+    const st = lstatSync(filePath, { bigint: true });
+    if (st.isSymbolicLink()) {
       throw new Error(`Refusing to follow symlink: ${filePath}`);
     }
+    return st;
   } catch (err) {
     if (err && typeof err === "object" && err.code === "ENOENT") {
-      return;
+      return null;
     }
     throw err;
   }
+}
+
+function assertFdMatchesPreStat(fd, preStat, noFollowFlag, filePath) {
+  const st = fstatSync(fd, { bigint: true });
+  if (!st.isFile()) {
+    throw new Error(`Dashboard path is not a regular file: ${filePath}`);
+  }
+  if (
+    noFollowFlag === 0 &&
+    preStat !== null &&
+    preStat.ino !== 0n &&
+    (st.dev !== preStat.dev || st.ino !== preStat.ino)
+  ) {
+    throw new Error(`Dashboard path changed concurrently: ${filePath}`);
+  }
+  return st;
 }
 
 export const MANAGED_DASHBOARDS = [
@@ -216,8 +233,9 @@ export function validateDashboardObject(parsed, source) {
 }
 
 export function validateDashboardJson(filePath) {
-  assertNotSymlink(filePath);
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  const preStat = assertNotSymlink(filePath);
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  const flags = fsConstants.O_RDONLY | noFollowFlag;
   let fd;
   try {
     fd = openSync(filePath, flags);
@@ -229,14 +247,11 @@ export function validateDashboardJson(filePath) {
   }
   let raw;
   try {
-    const st = fstatSync(fd);
-    if (!st.isFile()) {
-      throw new Error(`Dashboard path is not a regular file: ${filePath}`);
-    }
-    if (st.size > MAX_DASHBOARD_JSON_BYTES) {
+    const st = assertFdMatchesPreStat(fd, preStat, noFollowFlag, filePath);
+    if (st.size > BigInt(MAX_DASHBOARD_JSON_BYTES)) {
       throw new Error(`Dashboard file exceeds ${MAX_DASHBOARD_JSON_BYTES} bytes: ${filePath}`);
     }
-    const buf = Buffer.allocUnsafe(Math.max(0, st.size));
+    const buf = Buffer.allocUnsafe(Math.max(0, Number(st.size)));
     let offset = 0;
     while (offset < buf.length) {
       const n = readSync(fd, buf, offset, buf.length - offset, null);
@@ -287,12 +302,52 @@ export function fetchDashboardPortableJson(dashboardId) {
   return output;
 }
 
+/**
+ * Atomically compare and update a portable dashboard JSON file.
+ * [BOUNDARY]: Strips leading UTF-8 BOM, enforces trailing LF, refuses symlinks via
+ * `assertNotSymlink` + `O_NOFOLLOW` (with `dev`/`ino` check on Windows where `O_NOFOLLOW === 0`),
+ * and validates `fstat` before truncating.
+ * [SIDE-EFFECT]: Creates new files with mode `0o600` (existing file mode is preserved).
+ */
 export function writeIfChanged(filePath, content) {
-  assertNotSymlink(filePath);
-  const normalized = content.endsWith("\n") ? content : `${content}\n`;
-  if (existsSync(filePath) && readFileSync(filePath, "utf8") === normalized) {
-    return false;
+  const preStat = assertNotSymlink(filePath);
+  const clean = content.replace(/^\uFEFF/, "");
+  const normalized = clean.endsWith("\n") ? clean : `${clean}\n`;
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  let readFd;
+  try {
+    readFd = openSync(filePath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (err) {
+    if (!err || typeof err !== "object" || err.code !== "ENOENT") throw err;
   }
-  writeFileSync(filePath, normalized, "utf8");
+  if (readFd !== undefined) {
+    try {
+      const st = assertFdMatchesPreStat(readFd, preStat, noFollowFlag, filePath);
+      if (st.size <= BigInt(MAX_DASHBOARD_JSON_BYTES)) {
+        const buf = Buffer.allocUnsafe(Math.max(0, Number(st.size)));
+        let offset = 0;
+        while (offset < buf.length) {
+          const n = readSync(readFd, buf, offset, buf.length - offset, null);
+          if (n === 0) break;
+          offset += n;
+        }
+        if (buf.subarray(0, offset).toString("utf8") === normalized) {
+          return false;
+        }
+      }
+    } finally {
+      closeSync(readFd);
+    }
+  }
+  const writePreStat = assertNotSymlink(filePath);
+  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | noFollowFlag;
+  const fd = openSync(filePath, flags, 0o600);
+  try {
+    assertFdMatchesPreStat(fd, writePreStat, noFollowFlag, filePath);
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, normalized, "utf8");
+  } finally {
+    closeSync(fd);
+  }
   return true;
 }

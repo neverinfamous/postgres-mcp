@@ -104,3 +104,9 @@ REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC;
 GRANT USAGE ON SCHEMA datadog TO metrics_exporter;
 GRANT EXECUTE ON FUNCTION datadog.explain_statement(TEXT) TO metrics_exporter;
 EOSQL
+
+if [ -n "${PGDATA:-}" ] && [ -f "${PGDATA}/pg_hba.conf" ]; then
+  if ! grep -qE '^[[:space:]]*host[[:space:]]+replication[[:space:]]+replicator[[:space:]]' "${PGDATA}/pg_hba.conf"; then
+    echo "host replication replicator all scram-sha-256" >> "${PGDATA}/pg_hba.conf"
+  fi
+fi

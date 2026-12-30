@@ -4,7 +4,7 @@
  * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check + pgbackrest check),
  * postgres-mcp-exporter (/metrics availability + image freshness),
  * postgres-pgbouncer, postgres-etcd, postgres-patroni-{1,2} (2-node cluster check),
- * and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`).
+ * and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`, and `reported_hostname` vhost pinning).
  */
 
 import { execFile } from "node:child_process";
@@ -63,7 +63,7 @@ const inspectRaw = await runDocker(
   [
     "inspect",
     "--format",
-    '{{.Name}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{.Created}}|{{index .Config.Labels "org.opencontainers.image.revision"}}',
+    '{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}\t{{.Created}}\t{{index .Config.Labels "org.opencontainers.image.revision"}}\t{{index .Config.Labels "com.datadoghq.ad.instances"}}',
     ...inspectTargets,
   ],
   { allowPartialStdout: true }
@@ -71,9 +71,17 @@ const inspectRaw = await runDocker(
 const containerInfo = new Map();
 if (inspectRaw) {
   for (const line of inspectRaw.split("\n")) {
-    const [rawName = "", state = "", health = "none", created = "", rev = ""] = line.trim().split("|");
-    const name = rawName.replace(/^\//, "");
-    if (name) containerInfo.set(name, { state, health, created, rev });
+    const [rawName = "", state = "", health = "none", created = "", rev = "", adInstances = ""] = line.split("\t");
+    const name = rawName.trim().replace(/^\//, "");
+    if (name) {
+      containerInfo.set(name, {
+        state: state.trim(),
+        health: health.trim() || "none",
+        created: created.trim(),
+        rev: rev.trim(),
+        adInstances: adInstances.trim(),
+      });
+    }
   }
 }
 
@@ -243,6 +251,36 @@ if (ddRunning) {
   console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
   console.log(`${hasLogs ? "✅" : "⚠️"} datadog-unified logs     : ${hasLogs ? "discovered" : "not found"}`);
   if (!hasPg || !hasOm || !hasPgb || !hasLogs) allOk = false;
+
+  // [INVARIANT]: Pinned reported_hostname prevents Datadog Autodiscovery virtual-host drift on containerized checks.
+  const HOST_TEMPLATE_MARKER = ["%", "%", "host", "%", "%"].join("");
+  const vhostTargets = ["postgres-server", "postgres-pgbouncer", "postgres-mcp-exporter"];
+  const unpinned = [];
+  let checkedCount = 0;
+  for (const name of vhostTargets) {
+    const rawInstances = containerInfo.get(name)?.adInstances ?? "";
+    if (!rawInstances || rawInstances === "<no value>") continue;
+    checkedCount++;
+    try {
+      const instances = JSON.parse(rawInstances);
+      if (!Array.isArray(instances) || instances.length === 0) {
+        unpinned.push(name);
+        continue;
+      }
+      const ok = instances.every((inst) => {
+        const rh = inst && typeof inst === "object" ? inst.reported_hostname : undefined;
+        return typeof rh === "string" && rh.trim().length > 0 && !rh.includes(HOST_TEMPLATE_MARKER);
+      });
+      if (!ok) unpinned.push(name);
+    } catch {
+      unpinned.push(name);
+    }
+  }
+  const vhostOk = checkedCount === vhostTargets.length && unpinned.length === 0;
+  console.log(
+    `${vhostOk ? "✅" : "❌"} datadog-unified vhost    : ${vhostOk ? `pinned (${checkedCount}/${vhostTargets.length} containers)` : `unpinned (${unpinned.join(", ") || `${checkedCount}/${vhostTargets.length} inspected`})`}`,
+  );
+  if (!vhostOk) allOk = false;
 } else {
   console.log("ℹ️  datadog-unified          : offline (skipping shared Datadog check verification)");
 }

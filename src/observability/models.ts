@@ -5,7 +5,7 @@
  * percentiles and supports hydration from `SystemDb` snapshots.
  */
 
-import { isRecord } from "../utils/type-guards.js";
+import { exceedsJsonBracketDepth, isRecord } from "../utils/type-guards.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
@@ -20,6 +20,8 @@ import {
 } from "./types.js";
 
 const MAX_SAMPLES = 1000;
+const MAX_PERSISTED_CATEGORIES_CHARS = 65_536;
+const MAX_PERSISTED_CATEGORIES_DEPTH = 64;
 
 function clampNonNegativeNumber(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
@@ -43,7 +45,13 @@ function computePercentile(sorted: readonly number[], p: number): number {
 function parsePersistedCategories(
   categoriesJson: string | null,
 ): Map<MetricErrorCategory, number> | null {
-  if (!categoriesJson) return null;
+  if (
+    !categoriesJson ||
+    categoriesJson.length > MAX_PERSISTED_CATEGORIES_CHARS ||
+    exceedsJsonBracketDepth(categoriesJson, MAX_PERSISTED_CATEGORIES_DEPTH)
+  ) {
+    return null;
+  }
   try {
     const parsed: unknown = JSON.parse(categoriesJson);
     if (!isRecord(parsed)) return null;

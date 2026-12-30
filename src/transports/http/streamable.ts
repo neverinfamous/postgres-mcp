@@ -87,8 +87,9 @@ function writeJsonRpcError(
   statusCode: number,
   code: number,
   message: string,
+  extraHeaders?: Record<string, string>,
 ): void {
-  res.writeHead(statusCode, { "Content-Type": "application/json" });
+  res.writeHead(statusCode, { "Content-Type": "application/json", ...extraHeaders });
   res.end(
     JSON.stringify({
       jsonrpc: "2.0",
@@ -427,6 +428,7 @@ export async function handleStreamableRequest(
       405,
       -32000,
       "Method Not Allowed: Only GET, POST, and DELETE are supported",
+      { Allow: "GET, POST, DELETE" },
     );
     return;
   }

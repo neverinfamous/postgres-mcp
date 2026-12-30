@@ -30,6 +30,10 @@ import {
 } from "../../transports/http/metrics-endpoint.js";
 import { setCorsHeaders } from "../../transports/http/security.js";
 import { checkRequestLimits } from "../../transports/http/request-guards.js";
+import { handleStatelessRequest } from "../../transports/http/stateless.js";
+import { handleStreamableRequest } from "../../transports/http/streamable.js";
+import { HttpTransport } from "../../transports/http/server.js";
+import { serializeAuditLine } from "../../audit/logger-codec.js";
 import {
   redactInlineSecrets,
   redactPgSqlLiterals,
@@ -1494,6 +1498,171 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       });
       expect(validEntry.args).toEqual({ ok: true });
       expect(validEntry.scopes).toEqual(["read"]);
+    });
+
+    it("rejects persisted error category JSON exceeding 65_536 chars or depth 64", () => {
+      const mDeep = new ToolMetric();
+      mDeep.restoreFromSnapshot({
+        toolName: "pg_read_query",
+        calls: 5,
+        errors: 1,
+        totalDurationMs: 10,
+        inputTokens: 1,
+        outputTokens: 2,
+        p50: 1,
+        p95: 2,
+        p99: 3,
+        categoriesJson: `${'{"a":'.repeat(65)}1${"}".repeat(65)}`,
+      });
+      expect(mDeep.getSummary().errorCategories).toEqual({});
+
+      const mHuge = new ToolMetric();
+      mHuge.restoreFromSnapshot({
+        toolName: "pg_read_query",
+        calls: 5,
+        errors: 1,
+        totalDurationMs: 10,
+        inputTokens: 1,
+        outputTokens: 2,
+        p50: 1,
+        p95: 2,
+        p99: 3,
+        categoriesJson: JSON.stringify({ timeout: 1, pad: "x".repeat(65_600) }),
+      });
+      expect(mHuge.getSummary().errorCategories).toEqual({});
+    });
+
+    it("serializeAuditLine never throws on unserializable args (BigInt / circular)", () => {
+      const circular: Record<string, unknown> = {};
+      circular["self"] = circular;
+      for (const badArgs of [{ n: 123n }, circular]) {
+        const line = serializeAuditLine({
+          timestamp: "2026-12-29T00:00:00.000Z",
+          requestId: "req-unser",
+          tool: "pg_read_query",
+          category: "read",
+          scope: "read",
+          user: null,
+          scopes: [],
+          durationMs: 1,
+          success: true,
+          args: badArgs,
+        });
+        expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(49_152);
+        const parsed = JSON.parse(line) as { args?: Record<string, unknown> };
+        expect(parsed.args).toEqual({ _unserializable: true });
+      }
+    });
+
+    it("sets Allow header on stateless and streamable /mcp 405 responses", async () => {
+      const makeMockRes = () => {
+        const state = { status: 0, headers: {} as Record<string, unknown>, body: "" };
+        const res = {
+          headersSent: false,
+          writableEnded: false,
+          writeHead: vi.fn((status: number, headers?: Record<string, unknown>) => {
+            state.status = status;
+            if (headers) Object.assign(state.headers, headers);
+            res.headersSent = true;
+            return res;
+          }),
+          setHeader: vi.fn((k: string, v: unknown) => {
+            state.headers[k] = v;
+          }),
+          end: vi.fn((chunk?: string) => {
+            if (chunk) state.body += chunk;
+            res.writableEnded = true;
+            return res;
+          }),
+        } as unknown as ServerResponse;
+        return { res, state };
+      };
+
+      const statelessGet = makeMockRes();
+      await handleStatelessRequest(
+        { method: "GET", headers: {} } as IncomingMessage,
+        statelessGet.res,
+        { port: 0 },
+      );
+      expect(statelessGet.state.status).toBe(405);
+      expect(statelessGet.state.headers["Allow"]).toBe("POST, DELETE");
+
+      const statelessPut = makeMockRes();
+      await handleStatelessRequest(
+        { method: "PUT", headers: {} } as IncomingMessage,
+        statelessPut.res,
+        { port: 0 },
+      );
+      expect(statelessPut.state.status).toBe(405);
+      expect(statelessPut.state.headers["Allow"]).toBe("POST, DELETE");
+
+      const streamablePut = makeMockRes();
+      await handleStreamableRequest(
+        { method: "PUT", headers: {} } as IncomingMessage,
+        streamablePut.res,
+        { port: 0 },
+        new Map(),
+      );
+      expect(streamablePut.state.status).toBe(405);
+      expect(streamablePut.state.headers["Allow"]).toBe("GET, POST, DELETE");
+    });
+
+    it("reports oauthEnabled: false on /health when resourceServer lacks tokenValidator", async () => {
+      const dummyResourceServer = {} as NonNullable<
+        ConstructorParameters<typeof HttpTransport>[0]["resourceServer"]
+      >;
+      const dummyTokenValidator = {} as NonNullable<
+        ConstructorParameters<typeof HttpTransport>[0]["tokenValidator"]
+      >;
+      const invokeHealth = async (transport: HttpTransport) => {
+        const headers: Record<string, unknown> = {};
+        let body = "";
+        const res = {
+          headersSent: false,
+          writableEnded: false,
+          destroyed: false,
+          setHeader: vi.fn((k: string, v: unknown) => {
+            headers[k] = v;
+          }),
+          writeHead: vi.fn(() => {
+            res.headersSent = true;
+            return res;
+          }),
+          end: vi.fn((chunk?: string) => {
+            if (chunk) body += chunk;
+            res.writableEnded = true;
+            return res;
+          }),
+          on: vi.fn(),
+        } as unknown as ServerResponse;
+        const req = {
+          method: "GET",
+          url: "/health",
+          headers: { host: "127.0.0.1:3000" },
+          socket: { remoteAddress: "127.0.0.1" },
+        } as unknown as IncomingMessage;
+        await (
+          transport as unknown as {
+            handleRequest: (q: IncomingMessage, s: ServerResponse) => Promise<void>;
+          }
+        ).handleRequest(req, res);
+        return JSON.parse(body) as { oauthEnabled?: boolean };
+      };
+
+      const withoutValidator = new HttpTransport({
+        port: 0,
+        host: "127.0.0.1",
+        resourceServer: dummyResourceServer,
+      });
+      expect((await invokeHealth(withoutValidator)).oauthEnabled).toBe(false);
+
+      const withValidator = new HttpTransport({
+        port: 0,
+        host: "127.0.0.1",
+        resourceServer: dummyResourceServer,
+        tokenValidator: dummyTokenValidator,
+      });
+      expect((await invokeHealth(withValidator)).oauthEnabled).toBe(true);
     });
   });
 });

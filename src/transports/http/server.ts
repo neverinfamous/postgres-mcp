@@ -143,8 +143,12 @@ export class HttpTransport {
           if (!res.headersSent) {
             res.writeHead(500, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: "Internal server error" }));
-          } else if (!res.writableEnded) {
-            res.end();
+          } else if (!res.writableEnded && !res.destroyed) {
+            try {
+              res.end();
+            } catch {
+              if (!res.destroyed) res.destroy();
+            }
           }
         });
       });
@@ -317,7 +321,7 @@ export class HttpTransport {
     ) {
       handleHealthCheck(
         res,
-        !!this.config.resourceServer,
+        Boolean(this.config.resourceServer && this.config.tokenValidator),
         req.method === "HEAD",
       );
       return;

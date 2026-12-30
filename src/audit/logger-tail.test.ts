@@ -115,4 +115,25 @@ describe("readRecentAuditJsonlWithMeta", () => {
 
     expect(res.entries.map((e) => e.requestId)).toEqual(["req-a", "req-b"]);
   });
+
+  it("skips lines exceeding JSON bracket depth 64 without crashing", async () => {
+    const logPath = join(tempDir, "deep-line.jsonl");
+    const deepLine = `${'{"a":'.repeat(65)}1${"}".repeat(65)}`;
+    await writeFile(
+      logPath,
+      `${makeEntryLine("req-ok-1")}\n${deepLine}\n${makeEntryLine("req-ok-2")}\n`,
+      "utf8",
+    );
+
+    const res = await readRecentAuditJsonlWithMeta({
+      logPath,
+      count: 3,
+      tailReadBytes: 65_536,
+      allowedIoRoots: [tempDir],
+      assertNotSymlink: async () => null,
+      parseAuditEntry,
+    });
+
+    expect(res.entries.map((e) => e.requestId)).toEqual(["req-ok-1", "req-ok-2"]);
+  });
 });

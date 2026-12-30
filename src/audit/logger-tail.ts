@@ -11,6 +11,7 @@ import { open, rename } from "node:fs/promises";
 import { runSequential } from "../utils/async-helpers.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import { exceedsJsonBracketDepth } from "../utils/type-guards.js";
 import { isEnoentError } from "./backup-io.js";
 import type { AuditSearchFilters } from "../observability/system-db.js";
 import type { AuditEntry } from "./types.js";
@@ -40,6 +41,7 @@ function parseTailLines(
   for (let i = lines.length - 1; i >= 0 && entries.length < count; i--) {
     const line = lines[i];
     if (line === undefined || line.trim() === "") continue;
+    if (exceedsJsonBracketDepth(line, 64)) continue;
     try {
       const entry = parseAuditEntry(JSON.parse(line));
       if (entry) entries.push(entry);

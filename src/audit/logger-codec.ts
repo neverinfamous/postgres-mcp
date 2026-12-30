@@ -59,8 +59,41 @@ export function parseAuditEntry(raw: unknown): AuditEntry | null {
 const MAX_AUDIT_LINE_BYTES = 49_152;
 const MAX_TRUNCATED_ERROR_CHARS = 2_048;
 
+function buildMinimalAuditLine(entry: AuditEntry): string {
+  return JSON.stringify({
+    timestamp: entry.timestamp,
+    requestId: entry.requestId.slice(0, 128),
+    tool: entry.tool.slice(0, 128),
+    category: entry.category,
+    scope: entry.scope.slice(0, 128),
+    user: typeof entry.user === "string" ? entry.user.slice(0, 128) : null,
+    scopes: [],
+    durationMs: entry.durationMs,
+    success: entry.success,
+    args: { _truncated: true },
+  });
+}
+
+/**
+ * Serialize an audit entry into a single JSONL line capped at MAX_AUDIT_LINE_BYTES (48 KiB).
+ * [INVARIANT]: Non-throwing contract — falls back to `{ _unserializable: true }` / minimal
+ * bounded entry when any field fails `JSON.stringify` (e.g., BigInt, circular refs, throwing `toJSON()`).
+ */
 export function serializeAuditLine(entry: AuditEntry): string {
-  const full = JSON.stringify(entry);
+  const safeFallback: AuditEntry = {
+    ...entry,
+    args: { _unserializable: true },
+  };
+  let full: string;
+  try {
+    full = JSON.stringify(entry);
+  } catch {
+    try {
+      full = JSON.stringify(safeFallback);
+    } catch {
+      return buildMinimalAuditLine(safeFallback);
+    }
+  }
   if (
     full.length * 3 <= MAX_AUDIT_LINE_BYTES ||
     Buffer.byteLength(full, "utf-8") <= MAX_AUDIT_LINE_BYTES
@@ -71,7 +104,12 @@ export function serializeAuditLine(entry: AuditEntry): string {
     ...entry,
     ...(entry.args !== undefined ? { args: { _truncated: true } } : {}),
   };
-  const compactLine = JSON.stringify(compactEntry);
+  let compactLine: string;
+  try {
+    compactLine = JSON.stringify(compactEntry);
+  } catch {
+    return buildMinimalAuditLine(safeFallback);
+  }
   if (
     compactLine.length * 3 <= MAX_AUDIT_LINE_BYTES ||
     Buffer.byteLength(compactLine, "utf-8") <= MAX_AUDIT_LINE_BYTES
@@ -83,29 +121,20 @@ export function serializeAuditLine(entry: AuditEntry): string {
     compactEntry.error.length > MAX_TRUNCATED_ERROR_CHARS
       ? `${compactEntry.error.slice(0, MAX_TRUNCATED_ERROR_CHARS)}...[truncated]`
       : compactEntry.error;
-  const errorTruncatedLine = JSON.stringify({
-    ...compactEntry,
-    ...(truncatedError !== undefined ? { error: truncatedError } : {}),
-  });
+  let errorTruncatedLine: string;
+  try {
+    errorTruncatedLine = JSON.stringify({
+      ...compactEntry,
+      ...(truncatedError !== undefined ? { error: truncatedError } : {}),
+    });
+  } catch {
+    return buildMinimalAuditLine(compactEntry);
+  }
   if (
     errorTruncatedLine.length * 3 <= MAX_AUDIT_LINE_BYTES ||
     Buffer.byteLength(errorTruncatedLine, "utf-8") <= MAX_AUDIT_LINE_BYTES
   ) {
     return errorTruncatedLine;
   }
-  return JSON.stringify({
-    timestamp: compactEntry.timestamp,
-    requestId: compactEntry.requestId.slice(0, 128),
-    tool: compactEntry.tool.slice(0, 128),
-    category: compactEntry.category,
-    scope: compactEntry.scope.slice(0, 128),
-    user:
-      typeof compactEntry.user === "string"
-        ? compactEntry.user.slice(0, 128)
-        : null,
-    scopes: [],
-    durationMs: compactEntry.durationMs,
-    success: compactEntry.success,
-    args: { _truncated: true },
-  });
+  return buildMinimalAuditLine(compactEntry);
 }

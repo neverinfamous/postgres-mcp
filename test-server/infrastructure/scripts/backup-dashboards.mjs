@@ -9,6 +9,7 @@ import {
   fetchDashboardPortableJson,
   parseDashboardCliFlags,
   resolveDashboardIds,
+  sanitizePupError,
   writeIfChanged,
 } from "./lib/dashboard-cli.mjs";
 
@@ -20,7 +21,8 @@ try {
   const { resolveByTitle } = parseDashboardCliFlags();
   dashboards = resolveDashboardIds(process.env, { resolveByTitle, dashboardsDir });
 } catch (err) {
-  console.error(`Error: ${err.message}`);
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`Error: ${sanitizePupError(msg)}`);
   process.exit(1);
 }
 
@@ -33,7 +35,7 @@ for (const d of dashboards) {
     console.log(`${changed ? "Updated" : "Unchanged"}: ${d.file}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Error backing up ${d.file}: ${msg}`);
+    console.error(`Error backing up ${d.file}: ${sanitizePupError(msg, d.id ? [d.id] : [])}`);
     failed = true;
   }
 }

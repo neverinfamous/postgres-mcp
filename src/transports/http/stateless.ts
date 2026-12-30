@@ -72,7 +72,8 @@ async function readStatelessPostBody(
  * Handle stateless HTTP requests on `/mcp`.
  *
  * Each request creates a fresh transport — no sessions, no SSE stream.
- * Only POST is supported; GET (SSE) returns 405 and DELETE returns 204 (no-op).
+ * `POST` and `DELETE` (204 no-op) are allowed; `GET` (SSE) and other methods
+ * return `405` with `Allow: "POST, DELETE"`.
  */
 export async function handleStatelessRequest(
   req: IncomingMessage,
@@ -81,7 +82,10 @@ export async function handleStatelessRequest(
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
   if (req.method === "GET") {
-    res.writeHead(405, { "Content-Type": "application/json" });
+    res.writeHead(405, {
+      "Content-Type": "application/json",
+      Allow: "POST, DELETE",
+    });
     res.end(
       JSON.stringify({
         error: {
@@ -100,7 +104,10 @@ export async function handleStatelessRequest(
   }
 
   if (req.method !== "POST") {
-    res.writeHead(405, { "Content-Type": "application/json" });
+    res.writeHead(405, {
+      "Content-Type": "application/json",
+      Allow: "POST, DELETE",
+    });
     res.end(JSON.stringify({ error: { message: "Method not allowed" } }));
     return;
   }
