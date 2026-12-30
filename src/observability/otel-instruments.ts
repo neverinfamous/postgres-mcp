@@ -120,11 +120,17 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
           duration.record(Math.max(0, durationMs) / 1000, callAttrs);
         }
         count.add(1, callAttrs);
-        const safeInput = Number.isFinite(inputTokens) ? Math.trunc(inputTokens) : 0;
+        const safeInput =
+          Number.isFinite(inputTokens) && inputTokens > 0
+            ? Math.min(Math.trunc(inputTokens), Number.MAX_SAFE_INTEGER)
+            : 0;
         if (safeInput > 0) {
           tokens.add(safeInput, attrs.inputTokens);
         }
-        const safeOutput = Number.isFinite(outputTokens) ? Math.trunc(outputTokens) : 0;
+        const safeOutput =
+          Number.isFinite(outputTokens) && outputTokens > 0
+            ? Math.min(Math.trunc(outputTokens), Number.MAX_SAFE_INTEGER)
+            : 0;
         if (safeOutput > 0) {
           tokens.add(safeOutput, attrs.outputTokens);
         }

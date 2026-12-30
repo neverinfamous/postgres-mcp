@@ -7,17 +7,19 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants as fsConstants,
   fstatSync,
-  ftruncateSync,
   lstatSync,
   openSync,
   readSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const MAX_DASHBOARD_JSON_BYTES = 10 * 1024 * 1024;
 const MAX_JSON_NESTING_DEPTH = 64;
@@ -50,11 +52,23 @@ function exceedsJsonDepth(text, maxDepth) {
   return false;
 }
 
-export function sanitizePupError(detail, knownIds = []) {
+export function sanitizePupError(detail, knownIds = [], env = process.env) {
   let sanitized = String(detail).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ");
   for (const id of knownIds) {
     if (typeof id === "string" && id.length > 0) {
       sanitized = sanitized.split(id).join("<redacted>");
+    }
+  }
+  const trimIfString = (v) => (typeof v === "string" ? v.trim() : "");
+  const secretCandidates = new Set([
+    trimIfString(env?.DD_API_KEY),
+    trimIfString(env?.DD_APP_KEY),
+    trimIfString(process.env.DD_API_KEY),
+    trimIfString(process.env.DD_APP_KEY),
+  ]);
+  for (const secret of secretCandidates) {
+    if (secret.length >= 8) {
+      sanitized = sanitized.split(secret).join("<redacted>");
     }
   }
   return sanitized
@@ -117,6 +131,7 @@ function fetchLiveDashboardsList(env = process.env) {
       "pup",
       ["--read-only", "dashboards", "list", "-o", "json"],
       {
+        env,
         stdio: ["ignore", "pipe", "pipe"],
         encoding: "utf8",
         timeout: 30_000,
@@ -131,7 +146,7 @@ function fetchLiveDashboardsList(env = process.env) {
         : "";
     const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
     const knownIds = MANAGED_DASHBOARDS.map((d) => env[d.envVar]?.trim()).filter(Boolean);
-    throw new Error(`pup dashboards list failed: ${sanitizePupError(detail, knownIds)}`);
+    throw new Error(`pup dashboards list failed: ${sanitizePupError(detail, knownIds, env)}`);
   }
   if (exceedsJsonDepth(output, MAX_JSON_NESTING_DEPTH)) {
     throw new Error(
@@ -303,11 +318,11 @@ export function fetchDashboardPortableJson(dashboardId) {
 }
 
 /**
- * Atomically compare and update a portable dashboard JSON file.
+ * Update a portable dashboard JSON file via atomic temp-file replacement when its normalized content changes.
  * [BOUNDARY]: Strips leading UTF-8 BOM, enforces trailing LF, refuses symlinks via
  * `assertNotSymlink` + `O_NOFOLLOW` (with `dev`/`ino` check on Windows where `O_NOFOLLOW === 0`),
- * and validates `fstat` before truncating.
- * [SIDE-EFFECT]: Creates new files with mode `0o600` (existing file mode is preserved).
+ * and writes via a unique sibling temp file (`O_CREAT | O_EXCL | O_NOFOLLOW`) swapped with `renameSync`.
+ * [SIDE-EFFECT]: Temp files and newly created or replaced targets use mode `0o600` (subject to POSIX `umask`).
  */
 export function writeIfChanged(filePath, content) {
   const preStat = assertNotSymlink(filePath);
@@ -322,7 +337,9 @@ export function writeIfChanged(filePath, content) {
   }
   if (readFd !== undefined) {
     try {
-      const st = assertFdMatchesPreStat(readFd, preStat, noFollowFlag, filePath);
+      const effectivePreStat =
+        noFollowFlag === 0 && preStat === null ? assertNotSymlink(filePath) : preStat;
+      const st = assertFdMatchesPreStat(readFd, effectivePreStat, noFollowFlag, filePath);
       if (st.size <= BigInt(MAX_DASHBOARD_JSON_BYTES)) {
         const buf = Buffer.allocUnsafe(Math.max(0, Number(st.size)));
         let offset = 0;
@@ -339,15 +356,27 @@ export function writeIfChanged(filePath, content) {
       closeSync(readFd);
     }
   }
-  const writePreStat = assertNotSymlink(filePath);
-  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | noFollowFlag;
-  const fd = openSync(filePath, flags, 0o600);
+  assertNotSymlink(filePath);
+  const tmpPath = join(
+    dirname(filePath),
+    `.${basename(filePath)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+  );
+  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollowFlag;
+  const fd = openSync(tmpPath, flags, 0o600);
   try {
-    assertFdMatchesPreStat(fd, writePreStat, noFollowFlag, filePath);
-    ftruncateSync(fd, 0);
-    writeFileSync(fd, normalized, "utf8");
-  } finally {
-    closeSync(fd);
+    try {
+      writeFileSync(fd, normalized, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      /* ignore cleanup error */
+    }
+    throw err;
   }
   return true;
 }

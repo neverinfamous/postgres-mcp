@@ -76,6 +76,10 @@ interface ToolMetricFamilies {
   tokensPerCall: string[];
 }
 
+function safeMetricValue(value: number): string {
+  return Number.isFinite(value) ? String(value) : "0";
+}
+
 function collectSingleToolSeries(
   families: ToolMetricFamilies,
   name: string,
@@ -93,44 +97,44 @@ function collectSingleToolSeries(
     : 0;
 
   families.calls.push(
-    `postgres_mcp_tool_calls_total${labels} ${String(summary.calls)}`,
+    `postgres_mcp_tool_calls_total${labels} ${safeMetricValue(summary.calls)}`,
   );
   families.errors.push(
-    `postgres_mcp_tool_errors_total${labels} ${String(summary.errors)}`,
+    `postgres_mcp_tool_errors_total${labels} ${safeMetricValue(summary.errors)}`,
   );
   for (const [category, count] of Object.entries(summary.errorCategories)) {
     if (count > 0) {
       families.errorCategories.push(
-        `postgres_mcp_tool_errors_by_category_total{tool="${safeTool}",category="${escapePromLabel(category)}"} ${String(count)}`,
+        `postgres_mcp_tool_errors_by_category_total{tool="${safeTool}",category="${escapePromLabel(category)}"} ${safeMetricValue(count)}`,
       );
     }
   }
   families.durationSeconds.push(
-    `postgres_mcp_tool_duration_seconds_total${labels} ${String(durationSeconds)}`,
+    `postgres_mcp_tool_duration_seconds_total${labels} ${safeMetricValue(durationSeconds)}`,
   );
   families.tokens.push(
-    `postgres_mcp_tool_tokens_total${labels} ${String(summary.tokens)}`,
+    `postgres_mcp_tool_tokens_total${labels} ${safeMetricValue(summary.tokens)}`,
   );
   families.p50.push(
-    `postgres_mcp_tool_latency_ms_p50${labels} ${String(summary.p50)}`,
+    `postgres_mcp_tool_latency_ms_p50${labels} ${safeMetricValue(summary.p50)}`,
   );
   families.p95.push(
-    `postgres_mcp_tool_latency_ms_p95${labels} ${String(summary.p95)}`,
+    `postgres_mcp_tool_latency_ms_p95${labels} ${safeMetricValue(summary.p95)}`,
   );
   families.p99.push(
-    `postgres_mcp_tool_latency_ms_p99${labels} ${String(summary.p99)}`,
+    `postgres_mcp_tool_latency_ms_p99${labels} ${safeMetricValue(summary.p99)}`,
   );
   families.inputTokens.push(
-    `gen_ai_usage_prompt_tokens_total${labels} ${String(summary.inputTokens)}`,
+    `gen_ai_usage_prompt_tokens_total${labels} ${safeMetricValue(summary.inputTokens)}`,
   );
   families.outputTokens.push(
-    `gen_ai_usage_completion_tokens_total${labels} ${String(summary.outputTokens)}`,
+    `gen_ai_usage_completion_tokens_total${labels} ${safeMetricValue(summary.outputTokens)}`,
   );
   families.promptTokensPerCall.push(
-    `gen_ai_usage_prompt_tokens_per_call${labels} ${String(promptTokensPerCall)}`,
+    `gen_ai_usage_prompt_tokens_per_call${labels} ${safeMetricValue(promptTokensPerCall)}`,
   );
   families.tokensPerCall.push(
-    `gen_ai_usage_completion_tokens_per_call${labels} ${String(tokensPerCall)}`,
+    `gen_ai_usage_completion_tokens_per_call${labels} ${safeMetricValue(tokensPerCall)}`,
   );
 }
 

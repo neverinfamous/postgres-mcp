@@ -1,9 +1,9 @@
 /**
- * Idempotent pgBackRest stanza initializer for `postgres-server`.
+ * Idempotent pgBackRest stanza initializer for `postgres-server` (configurable via env vars).
  *
- * Checks `pgbackrest --stanza=main info --output=json` as `postgres` inside
- * `postgres-server`; when uninitialized, runs `stanza-create`, initial full
- * backup, and `check`. Uses `execFile` (`shell: false`, `windowsHide: true`).
+ * Checks `pgbackrest --stanza=<stanza> info --output=json` as `<user>` inside
+ * `<container>`; runs `stanza-create` and initial full backup when needed, then
+ * always runs `check`. Uses `execFile` (`shell: false`, `windowsHide: true`).
  */
 
 import { execFile } from "node:child_process";
@@ -18,14 +18,27 @@ const STANZA = process.env.PGBACKREST_STANZA ?? "main";
 const DOCKER_USER = process.env.PGBACKREST_DOCKER_USER ?? "postgres";
 const TIMEOUT_MS = 300_000;
 
+function sanitizeControlChars(text) {
+  return String(text).replace(
+    /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+    " ",
+  );
+}
+
 if (!CONTAINER_OR_STANZA_RE.test(CONTAINER)) {
-  throw new Error(`Invalid PGBACKREST_DOCKER_CONTAINER: '${CONTAINER}'`);
+  throw new Error(
+    `Invalid PGBACKREST_DOCKER_CONTAINER: '${sanitizeControlChars(CONTAINER)}'`,
+  );
 }
 if (!CONTAINER_OR_STANZA_RE.test(STANZA)) {
-  throw new Error(`Invalid PGBACKREST_STANZA: '${STANZA}'`);
+  throw new Error(
+    `Invalid PGBACKREST_STANZA: '${sanitizeControlChars(STANZA)}'`,
+  );
 }
 if (DOCKER_USER.length > 64 || !DOCKER_USER_RE.test(DOCKER_USER)) {
-  throw new Error(`Invalid PGBACKREST_DOCKER_USER: '${DOCKER_USER}'`);
+  throw new Error(
+    `Invalid PGBACKREST_DOCKER_USER: '${sanitizeControlChars(DOCKER_USER)}'`,
+  );
 }
 
 async function runPgBackRest(args, { ignoreError = false } = {}) {
@@ -44,6 +57,7 @@ async function runPgBackRest(args, { ignoreError = false } = {}) {
   try {
     const { stdout, stderr } = await execFileAsync(cmd, finalArgs, {
       encoding: "utf8",
+      shell: false,
       timeout: TIMEOUT_MS,
       windowsHide: true,
     });
@@ -80,7 +94,7 @@ async function main() {
       }
     } catch (err) {
       console.warn(
-        `Warning: could not parse pgbackrest info JSON (${err instanceof Error ? err.message : String(err)}); running stanza-create + full backup.`,
+        `Warning: could not parse pgbackrest info JSON (${sanitizeControlChars(err instanceof Error ? err.message : String(err))}); running stanza-create + full backup.`,
       );
       needsCreate = true;
       needsBackup = true;
@@ -101,6 +115,8 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`❌ init-pgbackrest failed: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(
+    `❌ init-pgbackrest failed: ${sanitizeControlChars(err instanceof Error ? err.message : String(err))}`,
+  );
   process.exit(1);
 });

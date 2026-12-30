@@ -4,6 +4,7 @@
 
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -1663,6 +1664,101 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         tokenValidator: dummyTokenValidator,
       });
       expect((await invokeHealth(withValidator)).oauthEnabled).toBe(true);
+    });
+
+    it("saturates huge metric accumulators and formats finite Prometheus values", () => {
+      const reg = new MetricsRegistry();
+      reg.recordToolCall("pg_read_query", 1e308, true, 1e308, 1e308);
+      reg.recordToolCall("pg_read_query", 1e308, true, 1e308, 1e308);
+
+      const summary = reg.getSummary().tools["pg_read_query"];
+      expect(summary?.inputTokens).toBe(Number.MAX_SAFE_INTEGER);
+      expect(summary?.outputTokens).toBe(Number.MAX_SAFE_INTEGER);
+      expect(summary?.tokens).toBe(Number.MAX_SAFE_INTEGER);
+      expect(summary?.totalDurationMs).toBe(Number.MAX_SAFE_INTEGER);
+
+      const text = reg.toPrometheus();
+      expect(text).not.toContain("Infinity");
+      expect(text).not.toContain("NaN");
+      expect(text).toContain(
+        `postgres_mcp_tool_tokens_total{tool="pg_read_query"} ${String(Number.MAX_SAFE_INTEGER)}`,
+      );
+    });
+
+    it("caps huge token counts to MAX_SAFE_INTEGER in OTel metrics bundle", () => {
+      const recorded: { value: number; attrs?: Record<string, unknown> }[] = [];
+      const mockMeter = {
+        createHistogram: () => ({ record: vi.fn() }),
+        createCounter: () => ({
+          add: vi.fn((value: number, attrs?: Record<string, unknown>) => {
+            recorded.push({ value, attrs });
+          }),
+        }),
+      } as unknown as Meter;
+      const mockProvider = {
+        getMeter: () => mockMeter,
+      } as unknown as MeterProvider;
+      const getProviderSpy = vi
+        .spyOn(otelMetrics, "getMeterProvider")
+        .mockReturnValue(mockProvider);
+
+      try {
+        const bundle = createOtelMetricsBundle();
+        bundle.recordToolCall("pg_read_query", 12, true, 1e308, 1e308);
+        const tokenCalls = recorded.filter(
+          (c) => c.attrs !== undefined && "gen_ai.token.type" in c.attrs,
+        );
+        expect(tokenCalls).toHaveLength(2);
+        expect(tokenCalls[0]?.value).toBe(Number.MAX_SAFE_INTEGER);
+        expect(tokenCalls[0]?.attrs).toEqual({
+          tool: "pg_read_query",
+          "gen_ai.token.type": "input",
+        });
+        expect(tokenCalls[1]?.value).toBe(Number.MAX_SAFE_INTEGER);
+        expect(tokenCalls[1]?.attrs).toEqual({
+          tool: "pg_read_query",
+          "gen_ai.token.type": "output",
+        });
+      } finally {
+        getProviderSpy.mockRestore();
+      }
+    });
+
+    it("writes dashboard JSON atomically without leaving temp files and redacts raw DD keys", async () => {
+      const cli = (await import(
+        "../../../test-server/infrastructure/scripts/lib/dashboard-cli.mjs" as string
+      )) as {
+        writeIfChanged: (filePath: string, content: string) => boolean;
+        sanitizePupError: (
+          detail: string,
+          knownIds?: string[],
+          env?: NodeJS.ProcessEnv,
+        ) => string;
+      };
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-dash-cli-"));
+      try {
+        const target = join(dir, "dash.json");
+        expect(cli.writeIfChanged(target, "\uFEFF{\"widgets\":[]}")).toBe(true);
+        expect(readFileSync(target, "utf8")).toBe("{\"widgets\":[]}\n");
+        expect(cli.writeIfChanged(target, "{\"widgets\":[]}\n")).toBe(false);
+        expect(readdirSync(dir)).toEqual(["dash.json"]);
+
+        const fakeApi = "ddapi_1234567890abcdef";
+        const fakeApp = "ddapp_fedcba0987654321";
+        const scrubbed = cli.sanitizePupError(
+          `auth rejected for dash-id-1 using ${fakeApi} and ${fakeApp}`,
+          ["dash-id-1"],
+          { DD_API_KEY: fakeApi, DD_APP_KEY: fakeApp },
+        );
+        expect(scrubbed).not.toContain("dash-id-1");
+        expect(scrubbed).not.toContain(fakeApi);
+        expect(scrubbed).not.toContain(fakeApp);
+        expect(scrubbed).toBe(
+          "auth rejected for <redacted> using <redacted> and <redacted>",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 });

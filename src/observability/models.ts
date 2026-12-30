@@ -24,11 +24,22 @@ const MAX_PERSISTED_CATEGORIES_CHARS = 65_536;
 const MAX_PERSISTED_CATEGORIES_DEPTH = 64;
 
 function clampNonNegativeNumber(value: number): number {
-  return Number.isFinite(value) && value > 0 ? value : 0;
+  return Number.isFinite(value) && value > 0
+    ? Math.min(value, Number.MAX_SAFE_INTEGER)
+    : 0;
 }
 
 function clampNonNegativeInt(value: number): number {
-  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  return Number.isFinite(value) && value > 0
+    ? Math.min(Math.trunc(value), Number.MAX_SAFE_INTEGER)
+    : 0;
+}
+
+function saturatingAdd(a: number, b: number): number {
+  const sum = a + b;
+  return Number.isFinite(sum)
+    ? Math.min(sum, Number.MAX_SAFE_INTEGER)
+    : Number.MAX_SAFE_INTEGER;
 }
 
 function computePercentile(sorted: readonly number[], p: number): number {
@@ -61,7 +72,7 @@ function parsePersistedCategories(
         const count = clampNonNegativeInt(v);
         if (count <= 0) continue;
         const cat = normalizeMetricErrorCategory(k);
-        map.set(cat, (map.get(cat) ?? 0) + count);
+        map.set(cat, saturatingAdd(map.get(cat) ?? 0, count));
       }
     }
     return map.size > 0 ? map : null;
@@ -98,16 +109,25 @@ export class ToolMetric {
     errorCategory?: string,
   ): void {
     const safeDuration = clampNonNegativeNumber(durationMs);
-    this.calls++;
-    this.totalDurationMs += safeDuration;
+    this.calls = saturatingAdd(this.calls, 1);
+    this.totalDurationMs = saturatingAdd(this.totalDurationMs, safeDuration);
     if (!success) {
-      this.errors++;
+      this.errors = saturatingAdd(this.errors, 1);
       const cat = normalizeMetricErrorCategory(errorCategory);
       this.errorCategories ??= new Map<MetricErrorCategory, number>();
-      this.errorCategories.set(cat, (this.errorCategories.get(cat) ?? 0) + 1);
+      this.errorCategories.set(
+        cat,
+        saturatingAdd(this.errorCategories.get(cat) ?? 0, 1),
+      );
     }
-    this.inputTokens += clampNonNegativeInt(inputTokens);
-    this.outputTokens += clampNonNegativeInt(outputTokens);
+    this.inputTokens = saturatingAdd(
+      this.inputTokens,
+      clampNonNegativeInt(inputTokens),
+    );
+    this.outputTokens = saturatingAdd(
+      this.outputTokens,
+      clampNonNegativeInt(outputTokens),
+    );
 
     this.samples ??= new Array<number>(MAX_SAMPLES).fill(0);
     this.samples[this.sampleIndex] = safeDuration;
@@ -121,11 +141,20 @@ export class ToolMetric {
   restoreFromSnapshot(row: PersistedToolMetricRow): void {
     // [INVARIANT]: Accumulate (+=) onto any early startup calls recorded while SystemDb initialized asynchronously.
     const prevCalls = this.calls;
-    this.calls += clampNonNegativeInt(row.calls);
-    this.errors += clampNonNegativeInt(row.errors);
-    this.totalDurationMs += clampNonNegativeNumber(row.totalDurationMs);
-    this.inputTokens += clampNonNegativeInt(row.inputTokens);
-    this.outputTokens += clampNonNegativeInt(row.outputTokens);
+    this.calls = saturatingAdd(this.calls, clampNonNegativeInt(row.calls));
+    this.errors = saturatingAdd(this.errors, clampNonNegativeInt(row.errors));
+    this.totalDurationMs = saturatingAdd(
+      this.totalDurationMs,
+      clampNonNegativeNumber(row.totalDurationMs),
+    );
+    this.inputTokens = saturatingAdd(
+      this.inputTokens,
+      clampNonNegativeInt(row.inputTokens),
+    );
+    this.outputTokens = saturatingAdd(
+      this.outputTokens,
+      clampNonNegativeInt(row.outputTokens),
+    );
     if (prevCalls === 0) {
       this.cachedP50 = clampNonNegativeInt(row.p50);
       this.cachedP95 = clampNonNegativeInt(row.p95);
@@ -139,14 +168,14 @@ export class ToolMetric {
       for (const [cat, count] of persistedCats) {
         this.errorCategories.set(
           cat,
-          (this.errorCategories.get(cat) ?? 0) + count,
+          saturatingAdd(this.errorCategories.get(cat) ?? 0, count),
         );
       }
     }
   }
 
   get tokens(): number {
-    return this.inputTokens + this.outputTokens;
+    return saturatingAdd(this.inputTokens, this.outputTokens);
   }
 
   private buildErrorCategoriesRecord(): Record<string, number> {
@@ -197,12 +226,15 @@ export class ResourceMetric {
   }
 
   recordBytes(bytes: number): void {
-    this.readBytes += clampNonNegativeInt(bytes);
+    this.readBytes = saturatingAdd(this.readBytes, clampNonNegativeInt(bytes));
   }
 
   restore(reads: number, readBytes: number): void {
-    this.reads += clampNonNegativeInt(reads);
-    this.readBytes += clampNonNegativeInt(readBytes);
+    this.reads = saturatingAdd(this.reads, clampNonNegativeInt(reads));
+    this.readBytes = saturatingAdd(
+      this.readBytes,
+      clampNonNegativeInt(readBytes),
+    );
   }
 
   getSummary(): ResourceMetricSummary {
@@ -228,7 +260,7 @@ export class CacheMetric {
   }
 
   recordEviction(count = 1): void {
-    this.evictions += clampNonNegativeInt(count);
+    this.evictions = saturatingAdd(this.evictions, clampNonNegativeInt(count));
   }
 
   setItems(count: number): void {
@@ -236,9 +268,12 @@ export class CacheMetric {
   }
 
   restore(row: PersistedCacheMetricRow): void {
-    this.hits += clampNonNegativeInt(row.hits);
-    this.misses += clampNonNegativeInt(row.misses);
-    this.evictions += clampNonNegativeInt(row.evictions);
+    this.hits = saturatingAdd(this.hits, clampNonNegativeInt(row.hits));
+    this.misses = saturatingAdd(this.misses, clampNonNegativeInt(row.misses));
+    this.evictions = saturatingAdd(
+      this.evictions,
+      clampNonNegativeInt(row.evictions),
+    );
     if (this.items === 0) {
       this.items = clampNonNegativeInt(row.items);
     }
@@ -266,8 +301,8 @@ export class HttpTrafficMetric {
   public txBytes = 0;
 
   record(rxBytes: number, txBytes: number): void {
-    this.rxBytes += clampNonNegativeInt(rxBytes);
-    this.txBytes += clampNonNegativeInt(txBytes);
+    this.rxBytes = saturatingAdd(this.rxBytes, clampNonNegativeInt(rxBytes));
+    this.txBytes = saturatingAdd(this.txBytes, clampNonNegativeInt(txBytes));
   }
 
   getSummary(): HttpTrafficSummary {
