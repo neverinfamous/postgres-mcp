@@ -105,6 +105,11 @@ BEGIN
     LOOP
         EXECUTE 'DROP VIEW IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.viewname) || ' CASCADE';
     END LOOP;
+    FOR r IN SELECT schemaname, matviewname FROM pg_matviews
+             WHERE (starts_with(matviewname, 'test_view_') OR starts_with(matviewname, 'stress_view_') OR starts_with(matviewname, 'temp_view_')) AND schemaname = 'public'
+    LOOP
+        EXECUTE 'DROP MATERIALIZED VIEW IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.matviewname) || ' CASCADE';
+    END LOOP;
     -- Also drop the seeded view
     DROP VIEW IF EXISTS test_order_summary CASCADE;
 END`$`$;
@@ -126,12 +131,16 @@ $sql3a = @"
 DO `$`$
 DECLARE r RECORD;
 BEGIN
-    -- Drop test and stress functions
-    FOR r IN SELECT routine_schema, routine_name
-             FROM information_schema.routines
-             WHERE routine_name LIKE 'test_func_%' OR routine_name LIKE 'stress_func_%' OR routine_name = 'test_get_order_count' OR routine_name LIKE 'fn_occ_temp_%' OR routine_name LIKE 'fn_occ_stress_%' OR routine_name LIKE 'fn_occ_test_%'
+    -- Drop test and stress functions (with identity arg signatures for overloads)
+    FOR r IN SELECT n.nspname AS routine_schema,
+                    p.proname AS routine_name,
+                    pg_get_function_identity_arguments(p.oid) AS identity_args
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.prokind = 'f'
+               AND (p.proname LIKE 'test_func_%' OR p.proname LIKE 'stress_func_%' OR p.proname = 'test_get_order_count' OR p.proname LIKE 'fn_occ_temp_%' OR p.proname LIKE 'fn_occ_stress_%' OR p.proname LIKE 'fn_occ_test_%')
     LOOP
-        EXECUTE 'DROP FUNCTION IF EXISTS ' || quote_ident(r.routine_schema) || '.' || quote_ident(r.routine_name) || ' CASCADE';
+        EXECUTE 'DROP FUNCTION IF EXISTS ' || quote_ident(r.routine_schema) || '.' || quote_ident(r.routine_name) || '(' || r.identity_args || ') CASCADE';
     END LOOP;
     -- Drop test and stress triggers
     FOR r IN SELECT trigger_name, event_object_table

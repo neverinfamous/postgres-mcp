@@ -35,7 +35,7 @@ const PG_CODEMODE_CALL_RE = /\bpg\.([a-z0-9_-]+)\.([a-zA-Z0-9_]+)\b/g;
 const PG_TOP_LEVEL_CALL_RE = /\bpg\.([a-zA-Z0-9_]+)\s*\(/g;
 const LINE_SPLIT_RE = /\r?\n/;
 const COUNT_MENTION_RE =
-  /\b(\d+)\s+(?:(tools|specialized)|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
+  /\b(\d+)[`*]*\s+(?:(tools|specialized)|((?:tool\s+)?groups)|(meta-?groups)|(prompts)|(resources)|(baseline\s+test_\*\s+tables)|(checklists))\b/gi;
 // [INVARIANT]: Allows `exp.groups - 1` (28) and `exp.totalTools - 1` (319) only in explicit non-codemode/`pg.help()` contexts.
 const NON_CODEMODE_GROUPS_CONTEXT_RE =
   /\b(?:underlying|non-codemode|groups\s+above|excluding\s+codemode|outside\s+codemode)\b|pg\.help\(\)/i;
@@ -399,7 +399,16 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
       }
     }
   }
-  const postApiStat = fs.lstatSync(apiDir, { bigint: true });
+  let postApiStat: fs.BigIntStats;
+  try {
+    postApiStat = fs.lstatSync(apiDir, { bigint: true });
+  } catch (err: unknown) {
+    if (isMissingPathErr(err)) {
+      issues.push("wrapper source directory changed during read: src/codemode/api");
+      return issues;
+    }
+    throw err;
+  }
   if (postApiStat.isSymbolicLink() || !postApiStat.isDirectory() || (postApiStat.ino !== 0n && (apiDirStat.dev !== postApiStat.dev || apiDirStat.ino !== postApiStat.ino))) {
     issues.push("wrapper source directory changed during read: src/codemode/api");
   }

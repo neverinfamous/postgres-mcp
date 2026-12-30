@@ -1051,6 +1051,23 @@ describe("scripts/verify-ssot.ts", () => {
         "4:319 tools",
       ]);
     });
+
+    it("detects stale counts wrapped in backticks or bold emphasis", () => {
+      const hits = collectStaleCounts([
+        {
+          name: "test-server/README.md",
+          text: [
+            "Suite contains `34` checklists per directory.",
+            "Suite contains `33` checklists per directory.",
+            "Server exposes **319** tools total.",
+          ].join("\n"),
+        },
+      ]);
+      expect(hits.map((h) => `${String(h.line)}:${h.match}`)).toEqual([
+        "2:33` checklists",
+        "3:319** tools",
+      ]);
+    });
   });
 
   describe("Tool-Reference.md canonical section ownership", () => {
