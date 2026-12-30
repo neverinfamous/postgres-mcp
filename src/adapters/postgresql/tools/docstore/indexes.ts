@@ -91,7 +91,8 @@ async function handleCreateDocIndex(
         tool: "pg_doc_create_index",
       });
     }
-    if (schema && !isValidSqlIdentifier(schema)) {
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_create_index",
       });
@@ -108,7 +109,6 @@ async function handleCreateDocIndex(
       });
     }
 
-    const schemaName = normalizeDocSchema(schema);
     const idxCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!idxCheck.exists) {
       return idxCheck.reason === "schema"

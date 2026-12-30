@@ -186,13 +186,12 @@ export function createCreateCollectionTool(
             { tool: "pg_doc_create_collection" },
           );
         }
-        if (schema && !isValidSqlIdentifier(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_create_collection",
           });
         }
-
-        const schemaName = normalizeDocSchema(schema);
         if (ifNotExists) {
           const precheckResult = await assertCollectionPrecheck(
             adapter,
@@ -253,13 +252,12 @@ export function createDropCollectionTool(
             { tool: "pg_doc_drop_collection" },
           );
         }
-        if (schema && !isValidSqlIdentifier(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_drop_collection",
           });
         }
-
-        const schemaName = normalizeDocSchema(schema);
         if (ifExists) {
           const check = await checkCollectionExists(adapter, name, schemaName);
           if (!check.exists) {
@@ -384,13 +382,12 @@ async function handleCollectionInfo(
         tool: "pg_doc_collection_info",
       });
     }
-    if (schema && !isValidSqlIdentifier(schema)) {
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_collection_info",
       });
     }
-
-    const schemaName = normalizeDocSchema(schema);
     const infoCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!infoCheck.exists) {
       return infoCheck.reason === "schema"

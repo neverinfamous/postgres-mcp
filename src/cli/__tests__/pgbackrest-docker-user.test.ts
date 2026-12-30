@@ -108,6 +108,17 @@ describe("pgbackrest dockerUser option", () => {
     }
   });
 
+  it("preserves raw untrimmed pgbackrestDockerUser in parseArgs so buildPgBackRestConfig rejects it", () => {
+    expect(() =>
+      parseArgs([
+        "--pgbackrest-docker-container",
+        "postgres-server",
+        "--pgbackrest-docker-user",
+        " postgres ",
+      ]),
+    ).toThrow(/Invalid --pgbackrest-docker-user Docker user/);
+  });
+
   it("prepends -u <user> before container name in buildSpawnSpec", () => {
     const spec = buildSpawnSpec(
       {

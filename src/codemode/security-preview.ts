@@ -13,6 +13,10 @@ import {
 
 const JSON_KV_STR_RE = /"([^"\\]{1,128})"\s*:\s*"/g;
 const JSON_ESC_KV_STR_RE = /\\"([^"\\]{1,128})\\"\s*:\s*\\"/g;
+const KV_ESC_PREFIX_RE =
+  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*\\"/gi;
+const CLI_FLAG_ESC_PREFIX_RE =
+  /(^|[\s(,;])(--?[a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|token))(\s+)\\"/gi;
 
 function scanEscapedQuoteEnd(
   s: string,
@@ -57,8 +61,36 @@ function redactEscapedJsonKvSecrets(text: string): string {
   return last === 0 ? text : out + text.slice(last);
 }
 
+function redactEscapedByPrefix(
+  text: string,
+  re: RegExp,
+  applyInline: (chunk: string) => string,
+): string {
+  if (!text.includes('\\"')) return applyInline(text);
+  let out = "";
+  let last = 0;
+  re.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    if (match.index < last) continue;
+    const prefixEnd = match.index + match[0].length;
+    const { end, closed } = scanEscapedQuoteEnd(text, prefixEnd);
+    out +=
+      applyInline(text.slice(last, match.index)) +
+      match[0] +
+      "[REDACTED]" +
+      (closed ? '\\"' : "");
+    last = end;
+    re.lastIndex = last;
+  }
+  return last === 0 ? applyInline(text) : out + applyInline(text.slice(last));
+}
+
 export function redactPreviewSecrets(text: string): string {
-  const inline = redactInlineSecrets(text);
+  // [INVARIANT]: Run escaped-quote KV/CLI-flag redaction before redactInlineSecrets and the ':' early return so colon-less \"...\" secrets are masked and not partially matched.
+  const inline = redactEscapedByPrefix(text, KV_ESC_PREFIX_RE, (chunk) =>
+    redactEscapedByPrefix(chunk, CLI_FLAG_ESC_PREFIX_RE, redactInlineSecrets),
+  );
   if (!inline.includes('"') || !inline.includes(":")) {
     return inline;
   }

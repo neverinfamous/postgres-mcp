@@ -85,13 +85,15 @@ ${SANDBOX_POLYFILLS_JS}
   );
   const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
+  // [INTENT]: (?!\\\\") skips already-redacted \\" escaped quotes; runs after KV_ESC_PREFIX_RE in redactPreviewStr.
   const KV_SECRET_RE = pinRegex(
-    /\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\[\\s\\S])*(?:"|$)|'(?:[^'\\\\]|\\\\[\\s\\S])*(?:'|$)|\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:\`|$)|[^\\s,;)"'\`]+)/gi,
+    /\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\[\\s\\S])*(?:"|$)|'(?:[^'\\\\]|\\\\[\\s\\S])*(?:'|$)|\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:\`|$)|(?!\\\\")[^\\s,;)"'\`]+)/gi,
   );
   const KV_ESC_PREFIX_RE = pinRegex(/\\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\\s*([=:])\\s*\\\\"/gi);
-  // [INTENT]: Negative lookaheads skip KV_SECRET_RE delimiters (=/:) and boolean --flag --next pairs; runs after KV_SECRET_RE in redactPreviewStr.
+  const CLI_FLAG_ESC_PREFIX_RE = pinRegex(/(^|[\\s(,;])(--?[a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|token))(\\s+)\\\\"/gi);
+  // [INTENT]: Negative lookaheads skip KV_SECRET_RE delimiters (=/:), already-redacted \\" escaped quotes, and boolean --flag --next pairs; runs after KV_SECRET_RE and CLI_FLAG_ESC_PREFIX_RE in redactPreviewStr.
   const CLI_FLAG_SECRET_RE = pinRegex(
-    /(^|[\\s(,;])(--?[a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|token))(\\s+)(?:"(?:[^"\\\\]|\\\\[\\s\\S])*(?:"|$)|'(?:[^'\\\\]|\\\\[\\s\\S])*(?:'|$)|\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:\`|$)|(?![=:](?:[\\s,;)"'\`]|$))(?!-{1,2}[a-z0-9])(?:[^\\s"'\`]*[^\\s,;)"'\`]|[^\\s,;)"'\`]))/gi,
+    /(^|[\\s(,;])(--?[a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|token))(\\s+)(?:"(?:[^"\\\\]|\\\\[\\s\\S])*(?:"|$)|'(?:[^'\\\\]|\\\\[\\s\\S])*(?:'|$)|\`(?:[^\`\\\\]|\\\\[\\s\\S])*(?:\`|$)|(?!\\\\")(?![=:](?:[\\s,;)"'\`]|$))(?!-{1,2}[a-z0-9])(?:[^\\s"'\`]*[^\\s,;)"'\`]|[^\\s,;)"'\`]))/gi,
   );
   const JSON_KEY_RE = pinRegex(/"([^"\\\\]{1,128})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
   const JSON_ESC_PREFIX_RE = pinRegex(/\\\\"([^"\\\\]{1,128})\\\\"\\s*:\\s*\\\\"/g);
@@ -117,7 +119,7 @@ ${SANDBOX_POLYFILLS_JS}
   const jsonKeyReplacer = (full, key) => regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"';
   const skipSafeEscKey = (m) => regexTest(SAFE_TOKEN_KEYS_RE, m[1]) || !regexTest(SENSITIVE_KEY_RE, m[1]);
 ${SANDBOX_ESC_REDACT_JS}
-  const redactPreviewStr = (s) => strReplace(strReplace(redactEscapedByPrefix(redactEscapedByPrefix(strReplace(strReplace(strReplace(s, CRED_URI_RE, credUriReplacer), AUTH_HDR_RE, "$1 [REDACTED]"), JSON_KEY_RE, jsonKeyReplacer), JSON_ESC_PREFIX_RE, skipSafeEscKey), KV_ESC_PREFIX_RE, null), KV_SECRET_RE, "$1$2[REDACTED]"), CLI_FLAG_SECRET_RE, "$1$2$3[REDACTED]");
+  const redactPreviewStr = (s) => strReplace(strReplace(redactEscapedByPrefix(redactEscapedByPrefix(redactEscapedByPrefix(strReplace(strReplace(strReplace(s, CRED_URI_RE, credUriReplacer), AUTH_HDR_RE, "$1 [REDACTED]"), JSON_KEY_RE, jsonKeyReplacer), JSON_ESC_PREFIX_RE, skipSafeEscKey), KV_ESC_PREFIX_RE, null), CLI_FLAG_ESC_PREFIX_RE, null), KV_SECRET_RE, "$1$2[REDACTED]"), CLI_FLAG_SECRET_RE, "$1$2$3[REDACTED]");
 
   const safeStringify = function(value) {
     const ancestors = [];

@@ -109,6 +109,7 @@ const RAW_STRING_ACC_KEYS: ReadonlySet<string> = new Set([
   "pgbackrestPath",
   "pgbackrestConfig",
   "pgbackrestRepoPath",
+  "pgbackrestDockerUser",
 ]);
 
 function applyMappedFlag(

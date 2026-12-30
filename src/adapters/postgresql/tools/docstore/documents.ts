@@ -97,13 +97,12 @@ async function handleFind(
         tool: "pg_doc_find",
       });
     }
-    if (schema && !isValidSqlIdentifier(schema)) {
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_find",
       });
     }
-
-    const schemaName = normalizeDocSchema(schema);
     const findCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!findCheck.exists) {
       return findCheck.reason === "schema"
@@ -182,13 +181,12 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
             { tool: "pg_doc_add" },
           );
         }
-        if (schema && !isValidSqlIdentifier(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_add",
           });
         }
-
-        const schemaName = normalizeDocSchema(schema);
         const addCheck = await checkCollectionExists(
           adapter,
           collection,
@@ -309,13 +307,12 @@ async function handleModify(
         tool: "pg_doc_modify",
       });
     }
-    if (schema && !isValidSqlIdentifier(schema)) {
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_modify",
       });
     }
-
-    const schemaName = normalizeDocSchema(schema);
     const modCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!modCheck.exists) {
       return modCheck.reason === "schema"
@@ -379,13 +376,12 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
             { tool: "pg_doc_remove" },
           );
         }
-        if (schema && !isValidSqlIdentifier(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_remove",
           });
         }
-
-        const schemaName = normalizeDocSchema(schema);
         const rmCheck = await checkCollectionExists(
           adapter,
           collection,

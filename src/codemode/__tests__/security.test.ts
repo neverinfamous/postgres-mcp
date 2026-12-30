@@ -7,6 +7,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CodeModeSecurityManager } from "../security.js";
+import { redactPreviewSecrets } from "../security-preview.js";
+import { CodeModeSandbox } from "../sandbox.js";
 import { validateAstOrError } from "../ast-validator.js";
 import {
   MAX_ISOLATE_JSON_DEPTH,
@@ -518,6 +520,43 @@ describe("CodeModeSecurityManager", () => {
       expect(
         validateAstOrError('var k = "constructor"; var k = "safe"; ({})[k];'),
       ).toBeNull();
+    });
+  });
+
+  describe("escaped-quote preview redaction parity", () => {
+    it("redacts JSON-escaped KV secrets and CLI flags on host previews including inputs without colons", () => {
+      const kvNoColon = redactPreviewSecrets('password=\\"supersecret\\"');
+      expect(kvNoColon).not.toContain("supersecret");
+      expect(kvNoColon).toContain('password=\\"[REDACTED]\\"');
+
+      const kvJson = redactPreviewSecrets(
+        '[{"msg":"password=\\"supersecret\\""}]',
+      );
+      expect(kvJson).not.toContain("supersecret");
+      expect(kvJson).toContain("[REDACTED]");
+
+      const cliJson = redactPreviewSecrets(
+        '[{"cmd":"psql --password \\"supersecret\\""}]',
+      );
+      expect(cliJson).not.toContain("supersecret");
+      expect(cliJson).toContain("[REDACTED]");
+    });
+
+    it("redacts JSON-escaped KV secrets and CLI flags inside isolate truncated previews", async () => {
+      const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
+      try {
+        const res = await sandbox.execute(
+          `const pad = "x".repeat(120000); return { cmd: 'psql --password "supersecret"', kv: 'password="othersecret"', pad };`,
+          {},
+        );
+        expect(res.success).toBe(true);
+        const serialized = JSON.stringify(res.result);
+        expect(serialized).not.toContain("supersecret");
+        expect(serialized).not.toContain("othersecret");
+        expect(serialized).toContain("[REDACTED]");
+      } finally {
+        sandbox.dispose();
+      }
     });
   });
 });
