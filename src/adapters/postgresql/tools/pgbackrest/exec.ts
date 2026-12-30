@@ -213,11 +213,8 @@ function spawnBoundedProcess(
     const fail = (err: Error, preserveKillTimer = false): void => {
       if (settled) return;
       settled = true;
-      if (preserveKillTimer) {
-        clearTimeout(timeoutTimer);
-      } else {
-        clearAllTimers();
-      }
+      if (preserveKillTimer) clearTimeout(timeoutTimer);
+      else clearAllTimers();
       stdoutChunks.length = 0;
       stderrChunks.length = 0;
       child.stdout.destroy();
