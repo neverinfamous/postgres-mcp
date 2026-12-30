@@ -7,6 +7,8 @@
  */
 
 import type { Counter, Histogram, Meter } from "@opentelemetry/api";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { logger } from "../utils/logger.js";
 import { getMeter } from "./tracing.js";
 
 const MAX_CACHED_TOOL_ATTRS = 512;
@@ -109,20 +111,28 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
       inputTokens: number,
       outputTokens: number,
     ): void {
-      const { duration, count, tokens } = ensureInstruments();
-      const attrs = resolveCachedToolAttrs(attrCache, toolName);
-      const callAttrs = success ? attrs.ok : attrs.err;
-      if (Number.isFinite(durationMs) && durationMs >= 0) {
-        duration.record(durationMs / 1000, callAttrs);
-      }
-      count.add(1, callAttrs);
-      const safeInput = Number.isFinite(inputTokens) ? Math.trunc(inputTokens) : 0;
-      if (safeInput > 0) {
-        tokens.add(safeInput, attrs.inputTokens);
-      }
-      const safeOutput = Number.isFinite(outputTokens) ? Math.trunc(outputTokens) : 0;
-      if (safeOutput > 0) {
-        tokens.add(safeOutput, attrs.outputTokens);
+      try {
+        const { duration, count, tokens } = ensureInstruments();
+        const attrs = resolveCachedToolAttrs(attrCache, toolName);
+        const callAttrs = success ? attrs.ok : attrs.err;
+        if (Number.isFinite(durationMs)) {
+          duration.record(Math.max(0, durationMs) / 1000, callAttrs);
+        }
+        count.add(1, callAttrs);
+        const safeInput = Number.isFinite(inputTokens) ? Math.trunc(inputTokens) : 0;
+        if (safeInput > 0) {
+          tokens.add(safeInput, attrs.inputTokens);
+        }
+        const safeOutput = Number.isFinite(outputTokens) ? Math.trunc(outputTokens) : 0;
+        if (safeOutput > 0) {
+          tokens.add(safeOutput, attrs.outputTokens);
+        }
+      } catch (err: unknown) {
+        logger.warn("Failed to record OpenTelemetry tool call metrics", {
+          module: "SERVER",
+          tool: toolName,
+          error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+        });
       }
     },
     reset(): void {

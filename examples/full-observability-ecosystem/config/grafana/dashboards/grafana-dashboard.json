@@ -856,7 +856,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "qps",
+          "unit": "ops",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 15,

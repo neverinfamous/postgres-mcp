@@ -1282,5 +1282,104 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     });
+
+    it("catches thrown OTel recording errors with sanitized warning and clamps negative durationMs to 0", () => {
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const recordDuration = vi.fn();
+      const addCount = vi.fn();
+      const addTokens = vi.fn();
+      const fakeMeter = {
+        createHistogram: vi.fn(() => ({ record: recordDuration })),
+        createCounter: vi.fn((name: string) => ({
+          add: name === "gen_ai.server.request.count" ? addCount : addTokens,
+        })),
+      } as unknown as Meter;
+      const fakeProvider: MeterProvider = {
+        getMeter: vi.fn(() => fakeMeter),
+      };
+      otelMetrics.disable();
+      try {
+        otelMetrics.setGlobalMeterProvider(fakeProvider);
+        const bundle = createOtelMetricsBundle();
+        bundle.recordToolCall("pg_read_query", -5, true, 1, 2);
+        expect(recordDuration).toHaveBeenCalledWith(0, {
+          tool: "pg_read_query",
+          success: true,
+        });
+        expect(addCount).toHaveBeenCalledTimes(1);
+
+        recordDuration.mockImplementationOnce(() => {
+          throw new Error("otel boom\nline2");
+        });
+        expect(() =>
+          bundle.recordToolCall("pg_read_query", 10, true, 1, 2),
+        ).not.toThrow();
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Failed to record OpenTelemetry tool call metrics",
+          expect.objectContaining({
+            module: "SERVER",
+            tool: "pg_read_query",
+            error: expect.stringMatching(/^otel boom.*line2$/),
+          }),
+        );
+        const loggedErr = (warnSpy.mock.calls.at(-1)?.[1] as { error?: string })?.error ?? "";
+        expect(loggedErr).not.toContain("\n");
+      } finally {
+        warnSpy.mockRestore();
+        otelMetrics.disable();
+      }
+    });
+
+    it("persists _unserializable marker instead of rolling back SystemDb audit batch on BigInt/circular args", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-sysdb-unser-"));
+      const dbPath = join(dir, "system.db");
+      const db = new SystemDb({ dbPath, allowedIoRoots: [dir] });
+      try {
+        await db.init();
+        const circular: Record<string, unknown> = { ok: true };
+        circular["self"] = circular;
+        db.insertAuditBatch([
+          {
+            timestamp: "2026-12-29T00:00:00.000Z",
+            requestId: "req-bigint",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 2,
+            success: true,
+            args: { n: 1n },
+          },
+          {
+            timestamp: "2026-12-29T00:00:01.000Z",
+            requestId: "req-circular",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 3,
+            success: true,
+            args: circular,
+          },
+          {
+            timestamp: "2026-12-29T00:00:02.000Z",
+            requestId: "req-valid",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 4,
+            success: true,
+            args: { ok: 1 },
+          },
+        ]);
+        const result = db.searchAuditLogs({ limit: 10 });
+        expect(result.entries).toHaveLength(3);
+        const byReq = new Map(result.entries.map((e) => [e.requestId, e.args]));
+        expect(byReq.get("req-bigint")).toEqual({ _unserializable: true });
+        expect(byReq.get("req-circular")).toEqual({ _unserializable: true });
+        expect(byReq.get("req-valid")).toEqual({ ok: 1 });
+      } finally {
+        db.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });

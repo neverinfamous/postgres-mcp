@@ -21,6 +21,10 @@ import {
   pruneExpiredSnapshots,
   queueCompressedSnapshotWrite,
 } from "./backup-io.js";
+import {
+  getSnapshotMetaPath,
+  readSnapshotMetadataSidecar,
+} from "./backup-sidecar.js";
 import type { BackupConfig } from "./types.js";
 
 /** Helper: create a unique temp directory using mkdtemp (atomic, no TOCTOU) */
@@ -721,6 +725,31 @@ describe("BackupManager", () => {
       expect(stats.count).toBe(1);
       expect(stats.totalSizeKB).toBeGreaterThanOrEqual(0);
       expect(stats.oldestAge).toBeDefined();
+    });
+
+    it("should return null for snapshot metadata sidecar exceeding 64 levels of JSON nesting without calling JSON.parse", async () => {
+      const snapshotDir = join(dir, "snapshots");
+      await mkdir(snapshotDir, { recursive: true });
+      const filename = "2026-12-29T00-00-00-000Z_pg_drop_table_users.snapshot.json.gz";
+      const deepJson = JSON.stringify({
+        timestamp: "2026-12-29T00:00:00.000Z",
+        tool: "pg_drop_table",
+        target: "users",
+        schema: "public",
+        type: "ddl",
+        requestId: "req-deep",
+        sizeBytes: 0,
+      }).slice(0, -1) + `,"nested":${"[".repeat(70)}${"]".repeat(70)}}`;
+      await writeFile(getSnapshotMetaPath(join(snapshotDir, filename)), deepJson, "utf-8");
+
+      const parseSpy = vi.spyOn(JSON, "parse");
+      try {
+        const result = await readSnapshotMetadataSidecar(snapshotDir, filename, [dir]);
+        expect(result).toBeNull();
+        expect(parseSpy).not.toHaveBeenCalled();
+      } finally {
+        parseSpy.mockRestore();
+      }
     });
   });
 });

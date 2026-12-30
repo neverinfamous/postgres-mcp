@@ -35,7 +35,12 @@ function serializeBoundedArgsJson(
   args: Record<string, unknown> | undefined,
 ): string | null {
   if (!args) return null;
-  const json = JSON.stringify(args);
+  let json: string;
+  try {
+    json = JSON.stringify(args);
+  } catch {
+    return '{"_unserializable":true}';
+  }
   if (json.length > MAX_SQLITE_ARGS_JSON_BYTES) {
     return '{"_truncated":true}';
   }
@@ -144,34 +149,54 @@ export function createInsertAuditBatchTx(
       durationMs, success, inputTokens, tokenEstimate, error, errorCategory, argsJson, backupPath
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const tx = db.transaction((batch: readonly AuditEntry[]) => {
-    for (const e of batch) {
-      stmt.run(
-        e.timestamp,
-        e.requestId,
-        e.tool,
-        e.caller ?? null,
-        e.category,
-        e.scope,
-        e.user ?? null,
-        e.scopes ? JSON.stringify(e.scopes) : null,
-        Number.isFinite(e.durationMs) ? Math.trunc(e.durationMs) : 0,
-        e.success ? 1 : 0,
-        e.inputTokens !== undefined && Number.isFinite(e.inputTokens)
-          ? Math.trunc(e.inputTokens)
-          : null,
-        e.tokenEstimate !== undefined && Number.isFinite(e.tokenEstimate)
-          ? Math.trunc(e.tokenEstimate)
-          : null,
-        e.error ?? null,
-        e.errorCategory ?? null,
-        serializeBoundedArgsJson(e.args),
-        e.backup ?? null,
-      );
+  type PreparedAuditRow = readonly [
+    string,
+    string,
+    string,
+    string | null,
+    string,
+    string,
+    string | null,
+    string | null,
+    number,
+    number,
+    number | null,
+    number | null,
+    string | null,
+    string | null,
+    string | null,
+    string | null,
+  ];
+  const tx = db.transaction((rows: readonly PreparedAuditRow[]) => {
+    for (const row of rows) {
+      stmt.run(...row);
     }
   });
   return (batch) => {
-    tx.immediate(batch);
+    // [INVARIANT]: Pre-serialize JSON columns outside `.immediate()` so the SQLite write lock is not held during CPU-bound serialization.
+    const rows: PreparedAuditRow[] = batch.map((e) => [
+      e.timestamp,
+      e.requestId,
+      e.tool,
+      e.caller ?? null,
+      e.category,
+      e.scope,
+      e.user ?? null,
+      e.scopes ? JSON.stringify(e.scopes) : null,
+      Number.isFinite(e.durationMs) ? Math.trunc(e.durationMs) : 0,
+      e.success ? 1 : 0,
+      e.inputTokens !== undefined && Number.isFinite(e.inputTokens)
+        ? Math.trunc(e.inputTokens)
+        : null,
+      e.tokenEstimate !== undefined && Number.isFinite(e.tokenEstimate)
+        ? Math.trunc(e.tokenEstimate)
+        : null,
+      e.error ?? null,
+      e.errorCategory ?? null,
+      serializeBoundedArgsJson(e.args),
+      e.backup ?? null,
+    ]);
+    tx.immediate(rows);
   };
 }
 

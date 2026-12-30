@@ -498,7 +498,7 @@
           {
             "matcher": { "id": "byName", "options": "Queries/s" },
             "properties": [
-              { "id": "unit", "value": "qps" },
+              { "id": "unit", "value": "ops" },
               { "id": "custom.axisPlacement", "value": "right" },
               { "id": "custom.axisLabel", "value": "Queries/s" }
             ]

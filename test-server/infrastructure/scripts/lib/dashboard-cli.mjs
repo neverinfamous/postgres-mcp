@@ -7,8 +7,65 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants as fsConstants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+
+const MAX_DASHBOARD_JSON_BYTES = 10 * 1024 * 1024;
+const MAX_JSON_NESTING_DEPTH = 64;
+
+function exceedsJsonDepth(text, maxDepth) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === 92) {
+        escaped = true;
+      } else if (ch === 34) {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === 34) {
+      inString = true;
+    } else if (ch === 123 || ch === 91) {
+      depth++;
+      if (depth > maxDepth) return true;
+    } else if (ch === 125 || ch === 93) {
+      depth--;
+    }
+  }
+  return false;
+}
+
+function sanitizePupError(detail, knownIds = []) {
+  let sanitized = String(detail).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+  for (const id of knownIds) {
+    if (typeof id === "string" && id.length > 0) {
+      sanitized = sanitized.split(id).join("<redacted>");
+    }
+  }
+  return sanitized
+    .replace(/https?:\/\/\S+/g, "<redacted-url>")
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 <redacted>")
+    .replace(
+      /\b(api_key|app_key|DD_API_KEY|DD_APP_KEY|token|secret|password)\s*([=:])\s*(?:"[^"]*"|'[^']*'|\S+)/gi,
+      "$1$2<redacted>",
+    );
+}
 
 function assertNotSymlink(filePath) {
   try {
@@ -37,11 +94,28 @@ export const JQ_STRIP_METADATA =
 const DASHBOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 function fetchLiveDashboardsList() {
-  const output = execFileSync(
-    "pup",
-    ["--read-only", "dashboards", "list", "-o", "json"],
-    { encoding: "utf8", timeout: 30_000, maxBuffer: 20 * 1024 * 1024 },
-  );
+  let output;
+  try {
+    output = execFileSync(
+      "pup",
+      ["--read-only", "dashboards", "list", "-o", "json"],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+        timeout: 30_000,
+        maxBuffer: 20 * 1024 * 1024,
+      },
+    );
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const rawStderr =
+      err && typeof err === "object" && "stderr" in err && err.stderr != null
+        ? String(err.stderr).trim().slice(0, 2000)
+        : "";
+    const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
+    const knownIds = MANAGED_DASHBOARDS.map((d) => process.env[d.envVar]?.trim()).filter(Boolean);
+    throw new Error(`pup dashboards list failed: ${sanitizePupError(detail, knownIds)}`);
+  }
   const parsed = JSON.parse(output);
   if (Array.isArray(parsed)) return parsed;
   if (parsed && typeof parsed === "object" && Array.isArray(parsed.dashboards)) {
@@ -81,6 +155,7 @@ export function resolveDashboardIds(env = process.env, options = {}) {
 
   for (const d of MANAGED_DASHBOARDS) {
     let id = env[d.envVar]?.trim() ?? "";
+    let fromLiveTitle = false;
     if (!id) {
       if (!resolveByTitle) {
         continue;
@@ -106,10 +181,14 @@ export function resolveDashboardIds(env = process.env, options = {}) {
         throw new Error(`Live dashboard not found for "${title}"; set ${d.envVar} explicitly`);
       }
       id = String(matches[0].id ?? "").trim();
+      fromLiveTitle = true;
     }
 
     if (!DASHBOARD_ID_RE.test(id)) {
-      throw new Error(`Invalid dashboard ID in ${d.envVar}: must match /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/`);
+      const sourceLabel = fromLiveTitle
+        ? `live dashboard matched by title for ${d.file}`
+        : d.envVar;
+      throw new Error(`Invalid dashboard ID from ${sourceLabel}: must match /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/`);
     }
     if (seen.has(id)) {
       throw new Error(`Duplicate dashboard ID detected across env vars (${d.envVar})`);
@@ -133,10 +212,39 @@ export function validateDashboardObject(parsed, source) {
 
 export function validateDashboardJson(filePath) {
   assertNotSymlink(filePath);
-  if (!existsSync(filePath)) {
-    throw new Error(`Dashboard file not found: ${filePath}`);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  let fd;
+  try {
+    fd = openSync(filePath, flags);
+  } catch (err) {
+    if (err && typeof err === "object" && err.code === "ENOENT") {
+      throw new Error(`Dashboard file not found: ${filePath}`);
+    }
+    throw err;
   }
-  const raw = readFileSync(filePath, "utf8");
+  let raw;
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) {
+      throw new Error(`Dashboard path is not a regular file: ${filePath}`);
+    }
+    if (st.size > MAX_DASHBOARD_JSON_BYTES) {
+      throw new Error(`Dashboard file exceeds ${MAX_DASHBOARD_JSON_BYTES} bytes: ${filePath}`);
+    }
+    const buf = Buffer.allocUnsafe(Math.max(0, st.size));
+    let offset = 0;
+    while (offset < buf.length) {
+      const n = readSync(fd, buf, offset, buf.length - offset, null);
+      if (n === 0) break;
+      offset += n;
+    }
+    raw = buf.subarray(0, offset).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+  if (exceedsJsonDepth(raw, MAX_JSON_NESTING_DEPTH)) {
+    throw new Error(`Dashboard JSON exceeds max nesting depth (${MAX_JSON_NESTING_DEPTH}): ${filePath}`);
+  }
   return validateDashboardObject(JSON.parse(raw), filePath);
 }
 
@@ -163,11 +271,7 @@ export function fetchDashboardPortableJson(dashboardId) {
         ? String(err.stderr).trim().slice(0, 2000)
         : "";
     const detail = rawStderr && !rawMsg.includes(rawStderr) ? `${rawMsg}: ${rawStderr}` : rawMsg;
-    const sanitized = detail
-      .split(dashboardId)
-      .join("<redacted>")
-      .replace(/https?:\/\/\S+/g, "<redacted-url>");
-    throw new Error(`pup dashboards get failed: ${sanitized}`);
+    throw new Error(`pup dashboards get failed: ${sanitizePupError(detail, [dashboardId])}`);
   }
   validateDashboardObject(JSON.parse(output), "pup dashboards get");
   return output;

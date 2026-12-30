@@ -10,6 +10,7 @@ import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import { exceedsJsonBracketDepth } from "../utils/type-guards.js";
 import { isWinReservedDeviceName } from "../utils/validate-path.js";
 import type { SnapshotContent } from "./types.js";
 
@@ -146,6 +147,7 @@ export async function readBoundedNoFollowFile(
       );
     }
     const buf = Buffer.allocUnsafe(expectedSize);
+    // Sequential single-fd chunk reads stay recursive to satisfy `no-await-in-loop`.
     const fillBuffer = async (total: number): Promise<number> => {
       if (total >= expectedSize) return total;
       const { bytesRead } = await fh.read(buf, total, expectedSize - total, null);
@@ -218,9 +220,13 @@ export async function readSnapshotMetadataSidecar(
 function parseSnapshotMetadataSidecar(
   raw: Buffer,
 ): SnapshotContent["metadata"] | null {
+  const text = raw.toString("utf-8");
+  if (exceedsJsonBracketDepth(text, 64)) {
+    return null;
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw.toString("utf-8"));
+    parsed = JSON.parse(text);
   } catch {
     return null;
   }
