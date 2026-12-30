@@ -4,7 +4,7 @@
  * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check + pgbackrest check),
  * postgres-mcp-exporter (/metrics availability + image freshness),
  * postgres-pgbouncer, postgres-etcd, postgres-patroni-{1,2} (2-node cluster check),
- * and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`, and `reported_hostname` vhost pinning).
+ * and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `openmetrics:patroni`, `postgres_mcp_logs`, and `reported_hostname` vhost pinning).
  */
 
 import { execFile } from "node:child_process";
@@ -245,16 +245,29 @@ if (ddRunning) {
   const hasPg = Boolean(ddOut && /Instance ID: postgres:[^\n]*\[OK\]/m.test(ddOut));
   const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp[^\n]*\[OK\]/m.test(ddOut));
   const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:[^\n]*\[OK\]/m.test(ddOut));
+  const patroniOkCount = ddOut
+    ? (ddOut.match(/Instance ID: openmetrics:patroni[^\n]*\[OK\]/gm) ?? []).length
+    : 0;
+  const hasPatroni = patroniOkCount >= 2;
   const hasLogs = Boolean(ddOut && /postgres_mcp_logs[\s\S]{0,400}?Status:\s*OK/m.test(ddOut));
   console.log(`${hasPg ? "✅" : "⚠️"} datadog-unified postgres : ${hasPg ? "discovered" : "not found"}`);
   console.log(`${hasOm ? "✅" : "⚠️"} datadog-unified openmet  : ${hasOm ? "discovered" : "not found"}`);
   console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
+  console.log(
+    `${hasPatroni ? "✅" : "⚠️"} datadog-unified patroni  : ${hasPatroni ? `discovered (${patroniOkCount}/2)` : `incomplete (${patroniOkCount}/2)`}`,
+  );
   console.log(`${hasLogs ? "✅" : "⚠️"} datadog-unified logs     : ${hasLogs ? "discovered" : "not found"}`);
-  if (!hasPg || !hasOm || !hasPgb || !hasLogs) allOk = false;
+  if (!hasPg || !hasOm || !hasPgb || !hasPatroni || !hasLogs) allOk = false;
 
   // [INVARIANT]: Pinned reported_hostname prevents Datadog Autodiscovery virtual-host drift on containerized checks.
   const HOST_TEMPLATE_MARKER = ["%", "%", "host", "%", "%"].join("");
-  const vhostTargets = ["postgres-server", "postgres-pgbouncer", "postgres-mcp-exporter"];
+  const vhostTargets = [
+    "postgres-server",
+    "postgres-pgbouncer",
+    "postgres-mcp-exporter",
+    "postgres-patroni-1",
+    "postgres-patroni-2",
+  ];
   const unpinned = [];
   let checkedCount = 0;
   for (const name of vhostTargets) {

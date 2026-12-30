@@ -336,6 +336,19 @@ services:
       tags.datadoghq.com/env: development
       tags.datadoghq.com/service: patroni
       tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "openmetrics_endpoint": "http://%%host%%:8008/metrics",
+            "namespace": "patroni",
+            "metrics": ["patroni_*"],
+            "timeout": 10,
+            "tags": ["service:patroni", "patroni_node:patroni-1", "env:development"]
+          }
+        ]
       com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-1"}]'
 
   patroni-2:
@@ -379,6 +392,19 @@ services:
       tags.datadoghq.com/env: development
       tags.datadoghq.com/service: patroni
       tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "openmetrics_endpoint": "http://%%host%%:8008/metrics",
+            "namespace": "patroni",
+            "metrics": ["patroni_*"],
+            "timeout": 10,
+            "tags": ["service:patroni", "patroni_node:patroni-2", "env:development"]
+          }
+        ]
       com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-2"}]'
 
 volumes:
