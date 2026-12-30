@@ -15,9 +15,10 @@ When tasked with running tests from this folder, adhere to the following optimiz
 ### 2. Validation Targets
 
 - **Happy Path Parity**: Validate that Code Mode handler execution matches expected database behavior.
-- **Structured Error Path**: Ensure domain errors (e.g., nonexistent table) return a structured object `{ success: false, error, code, category, suggestion, recoverable }` instead of crashing or leaking raw MCP errors.
+- **Structured Error Path**: Ensure domain errors (e.g., nonexistent table) return a structured object `{ success: false, error, code, category, suggestion?, recoverable }` (`suggestion` is optional) instead of crashing or leaking raw MCP errors.
 - **Zod Resilience**: Pass `{}` missing required parameters or invalid types, and verify that Zod errors are properly caught and formatted, rather than returning raw JSON arrays.
 - **Payload Limits**: If a response payload is excessively large, report it as a 📦 Payload issue to optimize token usage.
+- **Sandbox Limits (`isolated-vm` only)**: `pg_execute_code` runs in an isolated V8 isolate with `readonly: true` enforcement and caps of `MAX_RPC_CALLS = 200`, `MAX_RPC_ARGS_BYTES = 2 MiB`, `MAX_CONCURRENT_RPCS = 16`, `MAX_LOG_ENTRIES = 1000`, `MAX_LOG_LINE_LENGTH = 4096`, `MAX_REVIVE_DEPTH = 32`, and `MAX_ISOLATE_JSON_DEPTH = 64`.
 
 ### 3. Tracking Progress
 

@@ -243,7 +243,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 Test admin tools against empty, deleted, and anomalous states.
 
 1. `pg_analyze` → Test on an entirely empty table.
-2. `pg_vacuum` → Insert 50 rows into a temporary table, then delete them all. Run `pg_vacuum` and verify it executes without error.
+2. `pg.admin.vacuum()` → Insert 50 rows into a temporary table, then delete them all. Run `pg.admin.vacuum()` and verify it executes without error.
 3. `pg_vacuum` → Run on a table with 0 rows (never inserted into).
 4. `pg_set_config` → Use an empty string for the value `{name: "work_mem", value: ""}`. Expect structured error rather than crashed session.
 5. Process Kills → Test `pg_cancel_backend` and `pg_terminate_backend` with anomalous PIDs: `0`, `-1`, and `2147483647` (Max Int). Ensure `VALIDATION_ERROR` or clean `PROCESS_NOT_FOUND` prevents propagation.

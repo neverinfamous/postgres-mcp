@@ -10,9 +10,10 @@
  * slices from checklist markers for `test-tool-groups/` and `test-tool-groups-codemode/`,
  * while scanning full file text for `test-advanced/`.
  * Rejects `pg.<group>.<method>()` and 1-segment top-level `pg.<alias>()` Code Mode syntax in
- * `test-tool-groups/`, enforces Code Mode call syntax (`requireCodeModeCalls: true`, rejecting
- * direct `pg_<tool>()` invocations and prose backtick refs via `collectDirectToolInvocations`) in
- * `test-tool-groups-codemode/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
+ * `test-tool-groups/`, requires Code Mode call syntax (`requireCodeModeCalls: true`) in
+ * `test-tool-groups-codemode/` only, rejects direct `pg_<tool>()` invocations and prose backtick
+ * refs (`forbidDirectCalls: true` via `collectDirectToolInvocations`) in both
+ * `test-tool-groups-codemode/` and `test-advanced/`, flags strict unknown-key direct-MCP probe drift (`collectStrictDirectProbeDrift`
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, flags relaxed Code Mode
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
  * non-`README.md` `test-tool-groups-codemode/` and `test-advanced/` checklists (`allowCodeModeSyntax: true`),
@@ -51,6 +52,7 @@ import {
   collectToolTokens,
   collectUnknownDocTools,
   collectUnknownToolInvocations,
+  countBaselineTables,
   extractChecklistGroup,
   parseCliArgs,
   sliceChecklistBody,
@@ -74,10 +76,10 @@ const DEFAULT_ROOT = path.resolve(__dirname, "..");
 const PROMPT_NAME_RE = /name:\s*"(pg_[a-z0-9_]+)"/g;
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
-const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; requireCodeModeCalls: boolean; requireChecklistBody: boolean }[] = [
-  { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, requireCodeModeCalls: false, requireChecklistBody: true },
-  { relDir: "test-server/test-tool-groups-codemode", allowCodeModeSyntax: true, requireCodeModeCalls: true, requireChecklistBody: true },
-  { relDir: "test-server/test-advanced", allowCodeModeSyntax: true, requireCodeModeCalls: false, requireChecklistBody: false },
+const SUITE_DIRS: readonly { relDir: string; allowCodeModeSyntax: boolean; forbidDirectCalls: boolean; requireCodeModeCalls: boolean; requireChecklistBody: boolean }[] = [
+  { relDir: "test-server/test-tool-groups", allowCodeModeSyntax: false, forbidDirectCalls: false, requireCodeModeCalls: false, requireChecklistBody: true },
+  { relDir: "test-server/test-tool-groups-codemode", allowCodeModeSyntax: true, forbidDirectCalls: true, requireCodeModeCalls: true, requireChecklistBody: true },
+  { relDir: "test-server/test-advanced", allowCodeModeSyntax: true, forbidDirectCalls: true, requireCodeModeCalls: false, requireChecklistBody: false },
 ];
 
 const DOC_FILES: readonly { relPath: string; requireAllTools: boolean }[] = [
@@ -140,7 +142,7 @@ function hasCodeModeCall(
 function collectSuiteTokens(
   bodyByFile: readonly { name: string; body: string }[],
   allTools: ReadonlySet<string>,
-  requireCodeModeCalls: boolean,
+  forbidDirectCalls: boolean,
 ): {
   foundTools: Set<string>;
   foundCalls: Set<string>;
@@ -163,7 +165,7 @@ function collectSuiteTokens(
     for (const c of parsed.calls) foundCalls.add(c);
     for (const tl of parsed.topLevelCalls) foundTopLevelCalls.add(tl);
     for (const u of collectUnknownToolInvocations(f.body, allTools)) unknownToolCalls.add(u);
-    if (requireCodeModeCalls) {
+    if (forbidDirectCalls) {
       for (const d of collectDirectToolInvocations(f.body, allTools)) directCallsInCodeMode.add(d);
     }
     const fileGroup = extractChecklistGroup(f.name);
@@ -229,13 +231,13 @@ function checkSuitesParity(
   suiteFilesByDir: ReadonlyMap<string, readonly MarkdownDirFile[]>,
 ): Record<string, SuiteParityReport> {
   const suites: Record<string, SuiteParityReport> = {};
-  for (const { relDir, allowCodeModeSyntax, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
+  for (const { relDir, allowCodeModeSyntax, forbidDirectCalls, requireCodeModeCalls, requireChecklistBody } of SUITE_DIRS) {
     const files = suiteFilesByDir.get(relDir) ?? [];
     const bodyByFile = files
       .filter((f) => f.name.toLowerCase() !== "readme.md")
       .map((f) => ({ name: f.name, body: requireChecklistBody ? sliceChecklistBody(f.text) : f.text }));
     const { foundTools, foundCalls, foundTopLevelCalls, tokensByGroup, unknownToolCalls, directCallsInCodeMode } =
-      collectSuiteTokens(bodyByFile, allTools, requireCodeModeCalls);
+      collectSuiteTokens(bodyByFile, allTools, forbidDirectCalls);
     const missingTools: string[] = [];
     // [INVARIANT]: When a suite uses group-named checklists, fail closed on missing
     // group files instead of falling back to suite-wide tokens so cross-group mentions
@@ -307,7 +309,7 @@ function checkDocsParity(
  * duplicate tool (`duplicateTools`), broken alias, broken `GROUP_EXAMPLES` entry,
  * suite file-count mismatch, unresolved Code Mode call, unknown tool invocation
  * (`unknown tool <tool>()` from `collectUnknownToolInvocations`), direct MCP call
- * in `test-tool-groups-codemode/` (`direct call <tool>() in codemode suite`),
+ * in `test-tool-groups-codemode/` and `test-advanced/` (`forbidDirectCalls: true`; `direct call <tool>() in codemode suite`),
  * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
  * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), missing source path,
  * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`),
@@ -343,7 +345,16 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const resourceUris = scanResources(rootDir, missingSourcePaths);
   const suiteFilesByDir = new Map(SUITE_DIRS.map((s) => [s.relDir, readMarkdownDir(path.join(rootDir, s.relDir))]));
   const checklistCount = (suiteFilesByDir.get("test-server/test-tool-groups") ?? []).filter((f) => f.name.toLowerCase() !== "readme.md").length;
-  const expectedCounts: ExpectedSsotCounts = { totalTools: allTools.size, groups: groupEntries.length, metaGroups: Object.keys(META_GROUPS).length, prompts: promptNames.length, resources: resourceUris.length, ...(checklistCount > 0 ? { checklists: checklistCount } : {}) };
+  const baselineTables = countBaselineTables(rootDir);
+  const expectedCounts: ExpectedSsotCounts = {
+    totalTools: allTools.size,
+    groups: groupEntries.length,
+    metaGroups: Object.keys(META_GROUPS).length,
+    prompts: promptNames.length,
+    resources: resourceUris.length,
+    ...(baselineTables !== undefined ? { baselineTables } : {}),
+    ...(checklistCount > 0 ? { checklists: checklistCount } : {}),
+  };
   const suites = checkSuitesParity(allTools, groupEntries, canonicalByGroup, aliasesByGroupAndTarget, aliasNamesByGroup, wrappersByGroup, topLevelBindingNames, expectedCounts, suiteFilesByDir);
   const docs = checkDocsParity(rootDir, allTools, expectedCounts);
 

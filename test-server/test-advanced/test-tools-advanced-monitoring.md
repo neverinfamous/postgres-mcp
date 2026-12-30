@@ -250,7 +250,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Category 3: Alias & Parameter Combinations
 
 7. Target `pg_show_settings` with regex `like: '%buffer%'` vs `pattern: '%buffer%'` to test aliasing logic for filtering.
-8. Run `pg_connection_stats` and `pg_server_version` / `pg_uptime` with invalid or edge parameters to verify structured error responses and clean metadata bounds.
+8. Run `pg.monitoring.connectionStats()` and `pg.monitoring.serverVersion()` / `pg.monitoring.uptime()` with invalid or edge parameters to verify structured error responses and clean metadata bounds.
 
 ### Category 4: Error Message Quality
 

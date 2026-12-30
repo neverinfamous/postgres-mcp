@@ -56,7 +56,7 @@ SELECT
   (random() * 14 + 1)::int, 
   (random() * 10 + 1)::int, 
   (random() * 500 + 50)::numeric(10,2), 
-  (ARRAY['pending', 'completed', 'shipped', 'cancelled'])[(random() * 4)::int + 1]
+  (ARRAY['pending', 'completed', 'shipped', 'cancelled'])[floor(random() * 4)::int + 1]
 FROM generate_series(1, 20);
 
 CREATE INDEX idx_orders_status ON test_orders(status);

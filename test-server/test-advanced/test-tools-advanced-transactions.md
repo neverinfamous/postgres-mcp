@@ -266,7 +266,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 Verify multi-step transaction execution behaves deterministically.
 
-10. Multi-Step Execution Bounds → Run `pg_transaction_execute` with 3 statements where statement 2 fails intentionally:
+10. Multi-Step Execution Bounds → Run `pg.transactions.execute()` with 3 statements where statement 2 fails intentionally:
     a) Verify the batch rolls back atomically (statement 1 changes are not persisted).
     b) Verify the returned error identifies the failing statement cleanly.
 

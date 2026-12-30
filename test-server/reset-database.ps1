@@ -15,7 +15,7 @@
 .PARAMETER SkipVerify
     Skip the verification step after reset.
 
-.PARAMETER Verbose
+.PARAMETER DetailedOutput
     Show detailed output for each step.
 
 .EXAMPLE
@@ -27,7 +27,7 @@
 
 param(
     [switch]$SkipVerify,
-    [switch]$Verbose
+    [switch]$DetailedOutput
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,7 +38,7 @@ $SqlFile = Join-Path $ScriptDir "test-database.sql"
 function Write-Step { param($Step, $Message) Write-Host "`n[$Step/10] " -ForegroundColor Cyan -NoNewline; Write-Host $Message -ForegroundColor White }
 function Write-Success { param($Message) Write-Host "  OK " -ForegroundColor Green -NoNewline; Write-Host $Message }
 function Write-Info { param($Message) Write-Host "  -> " -ForegroundColor DarkGray -NoNewline; Write-Host $Message -ForegroundColor DarkGray }
-function Write-Error { param($Message) Write-Host "  ERR " -ForegroundColor Red -NoNewline; Write-Host $Message -ForegroundColor Red }
+function Write-Err { param($Message) Write-Host "  ERR " -ForegroundColor Red -NoNewline; Write-Host $Message -ForegroundColor Red }
 
 Write-Host "`n+============================================================+" -ForegroundColor Magenta
 Write-Host "|           PostgreSQL MCP Test Database Reset               |" -ForegroundColor Magenta
@@ -46,7 +46,7 @@ Write-Host "+============================================================+" -For
 
 # Verify prerequisites
 if (-not (Test-Path $SqlFile)) {
-    Write-Error "test-database.sql not found at: $SqlFile"
+    Write-Err "test-database.sql not found at: $SqlFile"
     exit 1
 }
 
@@ -56,7 +56,7 @@ if ([string]::IsNullOrWhiteSpace($DB_PASSWORD)) { $DB_PASSWORD = "postgres" }
 # Check Docker is running and container exists
 $containerCheck = (docker container inspect -f '{{.State.Running}}' postgres-server 2>&1) -join ""
 if ($containerCheck -notmatch "true") {
-    Write-Error "postgres-server container is not running. Start it first."
+    Write-Err "postgres-server container is not running. Start it first."
     exit 1
 }
 Write-Host "`nContainer: " -NoNewline; Write-Host "postgres-server" -ForegroundColor Green -NoNewline; Write-Host " is running"
@@ -86,7 +86,7 @@ $result = $sql1 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test_schema and test_vector_schema"
 } else {
-    Write-Error "Failed to drop schemas: $result"
+    Write-Err "Failed to drop schemas: $result"
     $failedSteps++
 }
 
@@ -112,7 +112,7 @@ $result = $sql2 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test views"
 } else {
-    Write-Error "Failed to drop test views: $result"
+    Write-Err "Failed to drop test views: $result"
     $failedSteps++
 }
 
@@ -125,23 +125,23 @@ $sql3a = @"
 DO `$`$
 DECLARE r RECORD;
 BEGIN
-    -- Drop test functions
+    -- Drop test and stress functions
     FOR r IN SELECT routine_schema, routine_name
              FROM information_schema.routines
-             WHERE routine_name LIKE 'test_func_%' OR routine_name = 'test_get_order_count'
+             WHERE routine_name LIKE 'test_func_%' OR routine_name LIKE 'stress_func_%' OR routine_name = 'test_get_order_count'
     LOOP
         EXECUTE 'DROP FUNCTION IF EXISTS ' || quote_ident(r.routine_schema) || '.' || quote_ident(r.routine_name) || ' CASCADE';
     END LOOP;
-    -- Drop test triggers
+    -- Drop test and stress triggers
     FOR r IN SELECT trigger_name, event_object_table
              FROM information_schema.triggers
-             WHERE trigger_name LIKE 'test_trig_%' AND trigger_schema = 'public'
+             WHERE (trigger_name LIKE 'test_trig_%' OR trigger_name LIKE 'stress_trig_%') AND trigger_schema = 'public'
     LOOP
         EXECUTE 'DROP TRIGGER IF EXISTS ' || quote_ident(r.trigger_name) || ' ON ' || quote_ident(r.event_object_table) || ' CASCADE';
     END LOOP;
-    -- Drop test and orphaned temp sequences (not in test_schema, which was already dropped)
+    -- Drop test, stress, and orphaned temp sequences (not in test_schema, which was already dropped)
     FOR r IN SELECT schemaname, sequencename FROM pg_sequences
-             WHERE (sequencename LIKE 'test_seq_%' OR sequencename LIKE 'temp_%') AND schemaname = 'public'
+             WHERE (sequencename LIKE 'test_seq_%' OR sequencename LIKE 'stress_seq_%' OR sequencename LIKE 'temp_%') AND schemaname = 'public'
     LOOP
         EXECUTE 'DROP SEQUENCE IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.sequencename) || ' CASCADE';
     END LOOP;
@@ -155,7 +155,7 @@ $result = $sql3a | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psq
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped test functions, triggers, and sequences"
 } else {
-    Write-Error "Failed to drop test functions/triggers/sequences: $result"
+    Write-Err "Failed to drop test functions/triggers/sequences: $result"
     $failedSteps++
 }
 
@@ -179,7 +179,7 @@ $result = $sql4 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all temp_* tables"
 } else {
-    Write-Error "Failed to drop temp_* tables: $result"
+    Write-Err "Failed to drop temp_* tables: $result"
     $failedSteps++
 }
 
@@ -192,7 +192,7 @@ $sql5 = @"
 DO `$`$
 DECLARE r RECORD;
 BEGIN
-    -- Delete partman configs for test_* tables (prevents orphaned configs)
+    -- Delete partman configs for test_*, temp_*, stress_*, and partman_* tables (prevents orphaned configs)
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_partman') THEN
         DECLARE
             v_schema TEXT;
@@ -200,19 +200,22 @@ BEGIN
             SELECT extnamespace::regnamespace::text INTO v_schema FROM pg_extension WHERE extname = 'pg_partman';
             -- Clean sub-partition configs first (FK to part_config)
             IF EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'part_config_sub' AND schemaname = v_schema) THEN
-                EXECUTE format('DELETE FROM %I.part_config_sub WHERE sub_parent LIKE ''public.test_%%''', v_schema);
-                EXECUTE format('DELETE FROM %I.part_config_sub WHERE sub_parent LIKE ''public.temp_%%''', v_schema);
+                EXECUTE format('DELETE FROM %I.part_config_sub WHERE sub_parent LIKE ''public.test_%%'' OR sub_parent LIKE ''public.temp_%%'' OR sub_parent LIKE ''public.stress_%%'' OR sub_parent LIKE ''public.partman_%%''', v_schema);
             END IF;
             IF EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'part_config' AND schemaname = v_schema) THEN
-                EXECUTE format('DELETE FROM %I.part_config WHERE parent_table LIKE ''public.test_%%''', v_schema);
-                EXECUTE format('DELETE FROM %I.part_config WHERE parent_table LIKE ''public.temp_%%''', v_schema);
+                EXECUTE format('DELETE FROM %I.part_config WHERE parent_table LIKE ''public.test_%%'' OR parent_table LIKE ''public.temp_%%'' OR parent_table LIKE ''public.stress_%%'' OR parent_table LIKE ''public.partman_%%''', v_schema);
             END IF;
         END;
     END IF;
 
-    -- Drop template tables created by partman for test tables
+    -- Drop template tables created by partman for test, temp, stress, and partman tables
     FOR r IN SELECT schemaname, tablename FROM pg_tables
-             WHERE tablename LIKE 'template_public_test_%' AND schemaname = 'public'
+             WHERE (
+                 tablename LIKE 'template_public_test_%'
+                 OR tablename LIKE 'template_public_temp_%'
+                 OR tablename LIKE 'template_public_stress_%'
+                 OR tablename LIKE 'template_public_partman_%'
+             ) AND schemaname = 'public'
     LOOP
         EXECUTE 'DROP TABLE IF EXISTS ' || quote_ident(r.schemaname) || '.' || quote_ident(r.tablename) || ' CASCADE';
     END LOOP;
@@ -260,7 +263,7 @@ $result = $sql6 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all test_* tables"
 } else {
-    Write-Error "Failed to drop test_* tables: $result"
+    Write-Err "Failed to drop test_* tables: $result"
     $failedSteps++
 }
 
@@ -284,7 +287,7 @@ $result = $sql7 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all ai_test_* tables"
 } else {
-    Write-Error "Failed to drop ai_test_* tables: $result"
+    Write-Err "Failed to drop ai_test_* tables: $result"
     $failedSteps++
 }
 
@@ -330,7 +333,7 @@ $result = $sql8 | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Dropped all accumulated artifact tables"
 } else {
-    Write-Error "Failed to drop artifact tables: $result"
+    Write-Err "Failed to drop artifact tables: $result"
     $failedSteps++
 }
 
@@ -343,12 +346,12 @@ Write-Step "9" "Re-seeding the database..."
 $seedResult = Get-Content -Raw -Path $SqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Database re-seeded from test-database.sql"
-    if ($Verbose) {
+    if ($DetailedOutput) {
         Write-Info "Last 5 lines of output:"
         $seedResult | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
     }
 } else {
-    Write-Error "Failed to seed database: $seedResult"
+    Write-Err "Failed to seed database: $seedResult"
     exit 1
 }
 
@@ -362,7 +365,7 @@ if (Test-Path $ResourceSqlFile) {
     $resourceResult = Get-Content -Raw -Path $ResourceSqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
     if ($LASTEXITCODE -eq 0) {
         Write-Success "Resource test data seeded from test-resources.sql"
-        if ($Verbose) {
+        if ($DetailedOutput) {
             Write-Info "Last 5 lines of output:"
             $resourceResult | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
         }
@@ -458,7 +461,7 @@ if (-not $SkipVerify) {
     Write-Host "`n  Artifact check:" -ForegroundColor Yellow
     $allTablesResult = docker exec -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres -t -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;" 2>&1
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "Failed to list public tables for artifact check: $allTablesResult"
+        Write-Err "Failed to list public tables for artifact check: $allTablesResult"
         $failedSteps++
     }
     $tableLines = if ($LASTEXITCODE -eq 0) { if ($allTablesResult -is [array]) { $allTablesResult } else { $allTablesResult -split "`n" } } else { @() }

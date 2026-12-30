@@ -11,10 +11,12 @@
  * Usage: pnpm run generate:instructions [--check]
  */
 
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
   readdirSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -276,8 +278,29 @@ if (checkOnly) {
     `server-instructions are up to date (${String(generatedFiles.length)} file(s) checked).\n`,
   );
 } else {
-  for (const file of generatedFiles) {
-    writeFileSync(file.path, file.content, "utf-8");
+  const pid = String(process.pid);
+  const nonce = randomBytes(8).toString("hex");
+  const temps: { tmpPath: string; targetPath: string }[] = [];
+  try {
+    for (const file of generatedFiles) {
+      const tmpPath = `${file.path}.${pid}.${nonce}.tmp`;
+      temps.push({ tmpPath, targetPath: file.path });
+      writeFileSync(tmpPath, file.content, { encoding: "utf-8", flag: "wx" });
+    }
+    for (const { tmpPath, targetPath } of temps) {
+      renameSync(tmpPath, targetPath);
+    }
+  } catch (err) {
+    for (const { tmpPath } of temps) {
+      if (existsSync(tmpPath)) {
+        try {
+          unlinkSync(tmpPath);
+        } catch {
+          // Best-effort cleanup of temp file after write/rename failure.
+        }
+      }
+    }
+    throw err;
   }
   for (const stale of staleChunks) {
     unlinkSync(resolve(constantsDir, stale));

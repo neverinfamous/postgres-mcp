@@ -243,7 +243,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 2: State Pollution & Idempotency
 
-**2.1 Detach & Re-Attach Workflows** 7. Manually detach `pg_detach_partition` on `stress_part_p1`. Verify payload indicates success. 8. Attempt detachment again. Expect `VALIDATION_ERROR` or safe execution flags indicating already detached. 9. Manually re-attach via `pg_attach_partition`. Verify boundaries restate correctly.
+**2.1 Detach & Re-Attach Workflows** 7. Manually detach `pg.partitioning.detachPartition()` on `stress_part_p1`. Verify payload indicates success. 8. Attempt detachment again. Expect `VALIDATION_ERROR` or safe execution flags indicating already detached. 9. Manually re-attach via `pg.partitioning.attachPartition()`. Verify boundaries restate correctly.
 
 ### Category 3: Alias & Parameter Combinations
 
@@ -257,7 +257,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 5: Large Payload & Truncation Verification
 
-**5.1 High Volume Sub-Partitions** 14. Use Code Mode script to generate 50 micro-range partitions (e.g., bounds of 1 unit each) dynamically. 15. Call `pg_list_partitions` on the parent. Monitor `metrics.tokenEstimate` to ensure token bounds don't explode. Ensure `truncated` flag kicks in successfully if `limit` is explicitly mapped.
+**5.1 High Volume Sub-Partitions** 14. Use Code Mode script to generate 50 micro-range partitions (e.g., bounds of 1 unit each) dynamically. 15. Call `pg.partitioning.listPartitions()` on the parent. Monitor `metrics.tokenEstimate` to ensure token bounds don't explode. Ensure `truncated` flag kicks in successfully if `limit` is explicitly mapped.
 
 ### Category 6: Code Mode Parity
 

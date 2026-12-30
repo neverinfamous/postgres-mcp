@@ -265,7 +265,7 @@ Test parametric fallback modes and configuration matrices.
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 13. Environment Mock -> Manually DROP the `pg_cron` extension via code mode wrapper. Then, attempt to execute `pg_cron_list_jobs`. Verify you receive a specialized `EXTENSION_MISSING` (or clearly structured) error rather than a horrific runtime cascade.
-14. Restore the extension via `pg_cron_create_extension` directly afterwards.
+14. Restore the extension via `pg.cron.createExtension()` directly afterwards.
 15. `pg_cron_job_run_details` → Supply a massive integer `jobId: 2147483647`. Verify clean miss formatting instead of numeric overflow crashes.
 
 ### Category 5: Complex Cross-Database Routing

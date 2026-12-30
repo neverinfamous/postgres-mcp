@@ -144,7 +144,7 @@ END $$;
 -- Insert log data
 INSERT INTO test_logs (log_level, message, created_at)
 SELECT 
-  (ARRAY['INFO', 'WARN', 'ERROR', 'DEBUG'])[(random() * 4)::int + 1],
+  (ARRAY['INFO', 'WARN', 'ERROR', 'DEBUG'])[floor(random() * 4)::int + 1],
   'Log message ' || i,
   NOW() - (random() * 14) * interval '1 day'
 FROM generate_series(1, 50) i

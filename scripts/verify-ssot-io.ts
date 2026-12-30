@@ -58,7 +58,8 @@ export function collectWrapperMethodsByGroup(): Map<string, Set<string>> {
  * Validate `METHOD_ALIASES` (no canonical shadowing, no collision with
  * `collectWrapperMethodsByGroup()` / `HAND_WIRED_GROUP_METHODS` / `CROSS_GROUP_WRAPPERS`,
  * valid same-group target) and `TOP_LEVEL_ALIASES` (no duplicate `bindingName`,
- * no group-name collision, target resolves to a canonical method or same-group alias).
+ * no group-name collision, target resolves to a canonical method, same-group alias,
+ * or hand-wired/cross-group wrapper via `wrappersByGroup`).
  * Also returns `topLevelBindingNames` (the deduplicated `TOP_LEVEL_ALIASES` binding-name set
  * used for `PG_TOP_LEVEL_CALL_RE` validation).
  */
@@ -124,7 +125,8 @@ export function validateAliases(
     }
     const validTarget =
       canonicalByGroup.get(entry.group)?.has(entry.methodName) === true ||
-      aliasNamesByGroup.get(entry.group)?.has(entry.methodName) === true;
+      aliasNamesByGroup.get(entry.group)?.has(entry.methodName) === true ||
+      wrappersByGroup.get(entry.group)?.has(entry.methodName) === true;
     if (!validTarget) {
       brokenAliases.push(`top-level ${entry.bindingName} -> ${entry.group}.${entry.methodName} (missing target)`);
     }

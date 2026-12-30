@@ -43,13 +43,15 @@ const GROUP_COUNT_RE =
   /^(?:#+\s+([a-z][a-z0-9_-]*)\s+(?:(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)?|([a-z][a-z0-9_-]*)\s+(?:Tool\s+Group|Group\s+Tools|Group-Specific\s+Testing|Group)\s+)\((\d+)\s*(?:tools?\b|\+\s*1\b)/i;
 const TABLE_GROUP_COUNT_RE = /(?<![a-z0-9_-])([a-z][a-z0-9_-]*)\s*\((\d+)\s+tools?\)/gi;
 const PIPE_TABLE_GROUP_COUNT_RE =
-  /^\|\s*([a-z][a-z0-9_-]*)\s*\|\s*(\d+)(?:\s*\+\s*1)?\s*\|/i;
+  /^\|\s*`?([a-z][a-z0-9_-]*)`?\s*\|\s*(\d+)(?:\s*\+\s*1)?\s*\|/i;
 const TOOL_GROUP_COUNTS: ReadonlyMap<string, number> = new Map(
   Object.entries(TOOL_GROUPS).map(([g, tools]) => [g.toLowerCase(), tools.length]),
 );
 const DOC_TOOL_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/gm;
-const OBJECT_CALL_TOOL_RE = /\b(pg_[a-z0-9_]+)\s*\(\s*(?:\{|\))/g;
 const DIRECT_CHECKLIST_CALL_RE = /\b(pg_[a-z0-9_]+)\s*\(/g;
+const CREATE_TEST_TABLE_RE = /^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(test_[a-z0-9_]+)\b/gim;
+const QUARTER_PARTITION_SUFFIX_RE = /_\d{4}_q\d$/i;
+const METHOD_ASSIGNMENT_RE = /\b((?:this\.)?[a-zA-Z0-9_]+)\s*\[\s*["']([a-zA-Z0-9_]+)["']\s*\]\s*=/g;
 const DIRECT_PROSE_TOOL_REF_RE = /(?:^|[\s(])(?:via|run|call|use|cleanup:)\s+`(pg_[a-z0-9_]+)`/gi;
 const PG_SQL_BUILTIN_CALLS: ReadonlySet<string> = new Set([
   "pg_backend_pid",
@@ -128,17 +130,17 @@ export function collectUnknownDocTools(
 }
 
 /**
- * Collect unknown/renamed `pg_<name>({ ... })` or zero-arg `pg_<name>()` calls in
- * checklist bodies, skipping PostgreSQL SQL built-ins via `PG_SQL_BUILTIN_CALLS`.
+ * Collect unknown/renamed `pg_<name>(...)` calls in checklist bodies (object, zero-arg,
+ * or scalar/variable arguments), skipping PostgreSQL SQL built-ins via `PG_SQL_BUILTIN_CALLS`.
  */
 export function collectUnknownToolInvocations(
   text: string,
   allTools: ReadonlySet<string>,
 ): string[] {
   const unknown = new Set<string>();
-  OBJECT_CALL_TOOL_RE.lastIndex = 0;
+  DIRECT_CHECKLIST_CALL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = OBJECT_CALL_TOOL_RE.exec(text)) !== null) {
+  while ((match = DIRECT_CHECKLIST_CALL_RE.exec(text)) !== null) {
     const tool = match[1];
     if (
       tool !== undefined &&
@@ -307,6 +309,43 @@ export function collectStaleCounts(
   return hits;
 }
 
+export function countBaselineTables(rootDir: string): number | undefined {
+  const testServerDir = path.join(rootDir, "test-server");
+  try {
+    const dirStat = fs.lstatSync(testServerDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return undefined;
+  } catch (err: unknown) {
+    if (isMissingPathErr(err)) return undefined;
+    throw err;
+  }
+  const seedSql = readRegularFileNoFollow(path.join(testServerDir, "test-database.sql"));
+  if (seedSql === undefined) return undefined;
+  const names = new Set<string>();
+  CREATE_TEST_TABLE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CREATE_TEST_TABLE_RE.exec(seedSql)) !== null) {
+    const tbl = m[1];
+    if (tbl !== undefined && !QUARTER_PARTITION_SUFFIX_RE.test(tbl)) {
+      names.add(tbl.toLowerCase());
+    }
+  }
+  return names.size > 0 ? names.size : undefined;
+}
+
+function collectMethodAssignments(source: string): Set<string> {
+  const found = new Set<string>();
+  METHOD_ASSIGNMENT_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = METHOD_ASSIGNMENT_RE.exec(source)) !== null) {
+    const target = match[1];
+    const method = match[2];
+    if (target !== undefined && method !== undefined) {
+      found.add(`${target}:${method}`);
+    }
+  }
+  return found;
+}
+
 /**
  * Verify hardcoded `CROSS_GROUP_WRAPPERS` and `HAND_WIRED_GROUP_METHODS`
  * remain assigned in `src/codemode/api/{index,group-api,performance-wrappers}.ts`.
@@ -338,9 +377,10 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
   };
   const apiIndex = readReq("src/codemode/api/index.ts");
   if (apiIndex !== null) {
+    const assignments = collectMethodAssignments(apiIndex);
     for (const wrappers of Object.values(CROSS_GROUP_WRAPPERS)) {
       for (const w of wrappers) {
-        if (!apiIndex.includes(`this.${w.group}["${w.method}"] =`)) {
+        if (!assignments.has(`this.${w.group}:${w.method}`)) {
           issues.push(`cross-group wrapper missing in api/index.ts: ${w.group}.${w.method}`);
         }
       }
@@ -348,11 +388,13 @@ export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
   }
   const groupApi = readReq("src/codemode/api/group-api.ts");
   const perfWrappers = readReq("src/codemode/api/performance-wrappers.ts");
+  const groupApiAssignments = groupApi !== null ? collectMethodAssignments(groupApi) : null;
+  const perfAssignments = perfWrappers !== null ? collectMethodAssignments(perfWrappers) : null;
   for (const [group, methods] of Object.entries(HAND_WIRED_GROUP_METHODS)) {
-    const src = group === "performance" ? perfWrappers : groupApi;
-    if (src === null) continue;
+    const assignments = group === "performance" ? perfAssignments : groupApiAssignments;
+    if (assignments === null) continue;
     for (const method of methods) {
-      if (!src.includes(`api["${method}"] =`)) {
+      if (!assignments.has(`api:${method}`)) {
         issues.push(`hand-wired method missing in api/${group === "performance" ? "performance-wrappers" : "group-api"}.ts: ${group}.${method}`);
       }
     }

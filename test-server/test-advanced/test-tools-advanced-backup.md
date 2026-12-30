@@ -241,7 +241,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 1: Snapshot Lifecycle (Audit Backup)
 
-1. Create `stress_backup_lifecycle (id SERIAL PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active')`, insert 3 rows via `pg_batch_insert`
+1. Create `stress_backup_lifecycle (id SERIAL PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active')`, insert 3 rows via `pg.core.batchInsert()`
 2. `pg.core.truncate({table: "stress_backup_lifecycle"})` → triggers pre-mutation snapshot capture
 3. `pg.backup.auditListBackups({target: "stress_backup_lifecycle"})` → verify snapshot exists with `filename`, `timestamp`, `tool: "pg_execute_code"`, `target: "stress_backup_lifecycle"`
 4. `pg.core.writeQuery({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN drift_col INT DEFAULT 0"})` → introduce schema drift post-snapshot

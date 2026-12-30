@@ -251,7 +251,7 @@ cron Tool Group (8 tools +1 for code mode)
 - [ ] 8. 🔴 `pg.cron.cleanupHistory({days: "abc"})` → verify structured `VALIDATION_ERROR` (wrong-type numeric param)
 
 - [ ] 9. `pg.cron.alterJob({jobName: "checklist_test_job", active: false})` (schedule first, unschedule after) → verify `{success: true}` with updated active state (or structured `{success: false, code: "JOB_NOT_FOUND"}` / query error if job does not exist)
-- [ ] 10. 🔴 `pg.cron.alterJob({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`)
+- [ ] 10. 🔴 `pg.cron.alterJob({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`, `jobName`, or `name` alias)
 - [ ] 11. `pg.cron.jobRunDetails({limit: 5})` → verify structured run history array
 - [ ] 12. 🔴 `pg.cron.jobRunDetails({limit: -1})` → verify structured `VALIDATION_ERROR`
 - [ ] 13. `pg.cron.createExtension({})` → verify `{success: true}` (or `alreadyExists: true`)

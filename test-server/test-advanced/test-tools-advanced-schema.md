@@ -245,7 +245,7 @@ Create `stress_schema_cascade_test`. Create `table_1` inside it. Create `stress_
 1. `pg_drop_schema` without `cascade: true` → Expect proper `VALIDATION_ERROR` (dependent objects exist), not a crash.
 2. `pg_drop_schema` with `cascade: true` → Assert dropping is successful and wipes cleanly.
 
-**1.2 Sequence Boundary Testing** 3. `pg_create_sequence` with extreme bounds: `maxvalue: 3`, `increment: 2`. 4. Attempt to cycle the sequence (e.g., via `pg_read_query` using `nextval`) 3 times to intentionally cause an exception limit breach. 5. Capture whether the adapter wraps the native sequence limit syntax error into a clean `VALIDATION_ERROR` or leaks the native PostgreSQL error.
+**1.2 Sequence Boundary Testing** 3. `pg.schema.createSequence()` with extreme bounds: `maxvalue: 3`, `increment: 2`. 4. Attempt to cycle the sequence (e.g., via `pg.core.readQuery()` using `nextval`) 3 times to intentionally cause an exception limit breach. 5. Capture whether the adapter wraps the native sequence limit syntax error into a clean `VALIDATION_ERROR` or leaks the native PostgreSQL error.
 
 ### Category 2: State Pollution & Idempotency
 

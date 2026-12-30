@@ -241,7 +241,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 2. `pg.migration.record({version: "stress-record-1.0", migrationSql: "CREATE TABLE stress_record_only (id INT);", rollbackSql: "DROP TABLE IF EXISTS stress_record_only;", sourceSystem: "stress-test"})` → verify `success: true` with SHA-256 hash and `record.status = "recorded"` (NOT `"applied"`)
 3. Verify `stress_record_only` does NOT exist: `pg.core.readQuery({sql: "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'stress_record_only') AS e"})` → `false`
 4. `pg.migration.apply({version: "stress-apply-1.0", migrationSql: "CREATE TABLE stress_apply_test (id SERIAL PRIMARY KEY, name TEXT);", rollbackSql: "DROP TABLE IF EXISTS stress_apply_test;", sourceSystem: "stress-test"})` → verify `success: true` and `record.status = "applied"`
-5. Verify `stress_apply_test` DOES exist via `pg_read_query`
+5. Verify `stress_apply_test` DOES exist via `pg.core.readQuery()`
 
 ### Category 2: Failed Migration Persistence
 
