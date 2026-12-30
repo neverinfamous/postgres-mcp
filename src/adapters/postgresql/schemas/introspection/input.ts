@@ -152,7 +152,7 @@ export const SchemaSnapshotSchemaBase = z.object({
       "Exclude known extension schemas (cron, topology, tiger, tiger_data) from snapshot (default: true)",
     ),
   sections: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Specific sections to include (default: all)"),
   compact: z
@@ -205,7 +205,7 @@ export const ConstraintAnalysisSchemaBase = z.object({
     .optional()
     .describe("Analyze constraints for a specific table only"),
   checks: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Specific checks to run (default: all)"),
   excludeExtensionSchemas: z
@@ -261,7 +261,7 @@ export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationRisksSchemaBase = z.object({
   statements: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Array of DDL statements to analyze for risks"),
   statement: z
@@ -273,6 +273,13 @@ export const MigrationRisksSchemaBase = z.object({
     .string()
     .optional()
     .describe("Target schema context (default: public)"),
+});
+
+const MigrationRisksInnerSchema = z.object({
+  statements: z.array(z.string()),
+  statement: z.string().optional(),
+  sql: z.string().optional(),
+  schema: z.string().optional(),
 });
 
 export const MigrationRisksSchema = z.preprocess(
@@ -290,5 +297,5 @@ export const MigrationRisksSchema = z.preprocess(
     }
     return input;
   },
-  MigrationRisksSchemaBase.required({ statements: true }),
+  MigrationRisksInnerSchema,
 );
