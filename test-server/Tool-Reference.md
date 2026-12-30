@@ -270,9 +270,9 @@ Backup and restore — pg_dump, COPY, backup planning, restore validation, and a
 
 | Tool                          | Description                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_dump_table`               | Generate DDL for a table or sequence. Returns CREATE TABLE for tables, CREATE SEQUENCE for sequences.                                                       |
+| `pg_dump_table`               | Generate DDL (and optional `includeData` `insertStatements`) for a table or sequence (`100 KB` cap with `truncated` flag, per-response nonce-fenced). |
 | `pg_dump_schema`              | Get the `pg_dump` command for a schema or database.                                                                                                         |
-| `pg_copy_export`              | Export query results using COPY TO. Use `query`/`sql` for custom query or `table` for SELECT \*.                                                            |
+| `pg_copy_export`              | Export query results using COPY TO (`50,000`-character output truncation ceiling). Use `query`/`sql` for custom query or `table` for SELECT \*. |
 | `pg_copy_import`              | Generate COPY FROM command for importing data.                                                                                                              |
 | `pg_create_backup_plan`       | Generate a backup strategy recommendation with cron schedule.                                                                                               |
 | `pg_restore_command`          | Generate `pg_restore` command for restoring backups.                                                                                                        |

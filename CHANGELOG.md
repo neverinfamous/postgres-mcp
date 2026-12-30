@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **HTTP & Filesystem Sandboxing**: Enforced mandatory `--allowed-io-roots` (`ALLOWED_IO_ROOTS`) on `--transport http`, `O_NOFOLLOW`/ancestor-symlink bounded file loading for `--config` and `--patroni-tls-*`, non-loopback authentication guard, and `StreamableSessionManager` session/rate quotas.
-- **OAuth 2.1, Scope Floor & Nonce Fencing**: Enforced DNS-pinned HTTPS outbound OAuth/JWKS fetches (`redirect: "error"`), HTTP JSON-RPC scope/batch guards (`MAX_RPC_BATCH_SIZE = 16`), monotonic scope floors (`76` `TOOL_SCOPE_OVERRIDES`), `db:{name}` fail-closed guards on cluster-wide diagnostics, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing, and pull-only per-principal `postgres://insights`.
+- **OAuth 2.1, Scope Floor & Nonce Fencing**: Enforced DNS-pinned HTTPS outbound OAuth/JWKS fetches (`redirect: "error"`), HTTP JSON-RPC scope/batch guards (`MAX_RPC_BATCH_SIZE = 16`), monotonic scope floors (`77` `TOOL_SCOPE_OVERRIDES`), `db:{name}` fail-closed guards on cluster-wide diagnostics, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing, and pull-only per-principal `postgres://insights`.
 
 ## [3.1.0](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.1.0) - 2026-05-14
 
