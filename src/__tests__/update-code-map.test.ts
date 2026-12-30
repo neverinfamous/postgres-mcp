@@ -13,6 +13,12 @@ import {
   parseCliArgs,
   updateCodeMap,
 } from "../../scripts/update-code-map.ts";
+import {
+  MAX_CODE_MAP_BYTES,
+  ensureSrcTsResolutionHook,
+  readRegularFileBounded,
+  writeCodeMapAtomically,
+} from "../../scripts/code-map-ts-hook.ts";
 
 const SAMPLE_CODE_MAP = [
   "# postgres-mcp Code Map",
@@ -51,7 +57,7 @@ describe("scripts/update-code-map", () => {
   });
 
   afterEach(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     vi.restoreAllMocks();
   });
 
@@ -110,4 +116,35 @@ describe("scripts/update-code-map", () => {
     );
     expect(duplicate.ok).toBe(false);
   }, 15_000);
+
+  it("lazy-loads esbuild idempotently and hardens bounded file reads and atomic writes", async () => {
+    const hookSource = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../scripts/code-map-ts-hook.ts"),
+      "utf-8",
+    );
+    expect(hookSource).not.toMatch(/^\s*import\s+.*from\s+["']esbuild["']/m);
+    expect(hookSource).toContain('await import("esbuild")');
+    expect(hookSource).toContain("fs.fchmodSync(fd, existingMode & 0o777)");
+
+    await Promise.all([ensureSrcTsResolutionHook(), ensureSrcTsResolutionHook()]);
+
+    const missingPath = path.join(tmpDir, "missing.md");
+    expect(() => readRegularFileBounded(missingPath)).toThrow(/File not found/);
+    expect(() => readRegularFileBounded(tmpDir)).toThrow(/non-regular file/);
+
+    const oversizedPath = path.join(tmpDir, "oversized.md");
+    fs.writeFileSync(oversizedPath, Buffer.alloc(MAX_CODE_MAP_BYTES + 1, 0x61));
+    expect(() => readRegularFileBounded(oversizedPath)).toThrow(/safety cap/);
+
+    const targetPath = path.join(tmpDir, "code-map.md");
+    writeCodeMapAtomically(targetPath, "hello\n", 0o640);
+    expect(fs.readFileSync(targetPath, "utf-8")).toBe("hello\n");
+    if (process.platform !== "win32") {
+      expect(fs.statSync(targetPath).mode & 0o777).toBe(0o640);
+    }
+    expect(fs.readdirSync(tmpDir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    expect(() =>
+      writeCodeMapAtomically(path.join(tmpDir, "no-such-dir", "code-map.md"), "x", 0o644),
+    ).toThrow(/non-directory parent/);
+  });
 });

@@ -71,7 +71,7 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 ## 2. Dashboard Management
 
 ### Backup & Immutable Snapshot Pattern
-Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`), and strip org-specific widget `widgets[].id` (and nested group `definition.widgets[].id`) fields when backing up full `pup dashboards get` JSON. Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
+Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`, `experience_type`), and strip org-specific widget `widgets[].id` (and nested group `definition.widgets[].id`) fields when backing up full `pup dashboards get` JSON. Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
 
 ```powershell
 $jq = '{title, description, widgets: (.widgets | map(del(.id) | if .definition.widgets then .definition.widgets |= map(del(.id)) else . end)), template_variables, layout_type, notify_list, reflow_type} + (if .pause_auto_refresh != null then {pause_auto_refresh} else {} end)'
@@ -112,8 +112,8 @@ pup dashboards update <id> --file dashboard.json -y
 | `mem_limit` | `1536m` | Full-stack agent (APM + Process + eBPF + Logs + 5+ checks) approaches 1 GB under spikes |
 | `pid: host` | Required | Accurate WSL2 host/container process collection |
 | `cgroupns_mode: host` | Daemon config only | Docker Compose v5+ rejects `cgroupns_mode` in Compose YAML; set `"default-cgroupns-mode": "host"` in `/etc/docker/daemon.json` |
-| `DD_EXTRA_PERFORMANCE_METRICS` | `false` | Avoids unneeded profiling metric ingestion cost/noise |
 
+- **Deprecated/Invalid Env Vars**: Do not set `DD_EXTRA_PERFORMANCE_METRICS` (Datadog Agent 7.x logs it as an unknown environment variable).
 - **Distroless & Slim Container Healthchecks**: `grafana/loki:3.6+` is distroless (`healthcheck: { disable: true }` + external check); slim `grafana/alloy` lacks `wget`/`curl` (`grep -q ':PORT_HEX' /proc/net/tcp /proc/net/tcp6 || exit 1` — Go services often bind IPv6 dual-stack).
 - **WSL2/Windows Inotify Log Tailing Bug**: Linux `inotify` does not fire when native Windows processes write over a 9P bind mount, stalling the Datadog Agent tailer. Restart the agent container (`docker restart datadog-unified`) to force a rescan, or run the writer natively in WSL2.
 - **ProxySQL & MySQL Router Expected Logs**: ProxySQL intentionally logs test-suite SQL errors (`1064`, `1539`) to `stdout` (`source:proxysql status:(error OR warn)`). MySQL Router `classic::loop() processor failed: Bad message (generic:74)` errors are normal TCP liveness-probe disconnects.
