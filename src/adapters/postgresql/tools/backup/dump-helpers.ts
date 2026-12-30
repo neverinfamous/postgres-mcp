@@ -232,6 +232,12 @@ function parsePartitionColumns(columns: unknown): string {
   return "";
 }
 
+const PARTITION_STRATEGY_MAP = new Map<string, string>([
+  ["r", "RANGE"],
+  ["l", "LIST"],
+  ["h", "HASH"],
+]);
+
 export async function fetchPartitionClause(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -253,15 +259,10 @@ export async function fetchPartitionClause(
     const partRow = partInfo.rows?.[0];
     if (!partRow) return { clause: "", failed: false };
 
-    const strategyMap: Record<string, string> = {
-      r: "RANGE",
-      l: "LIST",
-      h: "HASH",
-    };
     const strategy = partRow["partstrat"];
     const strategyKeyword =
       typeof strategy === "string"
-        ? (strategyMap[strategy] ?? "RANGE")
+        ? (PARTITION_STRATEGY_MAP.get(strategy) ?? "RANGE")
         : "RANGE";
     const columnList = parsePartitionColumns(partRow["partition_columns"]);
     return {

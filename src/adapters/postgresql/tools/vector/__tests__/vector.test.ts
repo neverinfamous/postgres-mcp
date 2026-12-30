@@ -1524,8 +1524,9 @@ describe("Coverage: Missing Param Validation", () => {
     it("should handle race condition with ifNotExists=true", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [] }) // pg_indexes check - not found
-        .mockRejectedValueOnce(new Error("relation already exists")); // race
+        .mockResolvedValueOnce({ rows: [] }) // pg_class pre-check - not found
+        .mockRejectedValueOnce(new Error("relation already exists")) // race
+        .mockResolvedValueOnce({ rows: [{ relkind: "i" }] }); // post-error relkind re-check
       const tool = tools.find((t) => t.name === "pg_vector_create_index")!;
       const result = (await tool.handler(
         { table: "t", column: "vec", type: "hnsw", ifNotExists: true },
@@ -1533,6 +1534,7 @@ describe("Coverage: Missing Param Validation", () => {
       )) as Record<string, unknown>;
       expect(result.success).toBe(true);
       expect(result.alreadyExists).toBe(true);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(4);
     });
 
     it("should use cosine metric operator class", async () => {

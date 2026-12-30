@@ -47,9 +47,9 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
           parsed;
 
         if (schema !== undefined && schema.trim() !== "" && table === undefined) {
-          return new ValidationError(
+          throw new ValidationError(
             "table is required when schema is specified",
-          ).toResponse();
+          );
         }
 
         const progress = buildProgressContext(context);
@@ -119,9 +119,9 @@ export function createVacuumAnalyzeTool(
         const { table, schema, verbose, full, skipLocked, truncate } = parsed;
 
         if (schema !== undefined && schema.trim() !== "" && table === undefined) {
-          return new ValidationError(
+          throw new ValidationError(
             "table is required when schema is specified",
-          ).toResponse();
+          );
         }
 
         const progress = buildProgressContext(context);
@@ -193,15 +193,15 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
           columns.length > 0 &&
           table === undefined
         ) {
-          return new ValidationError(
+          throw new ValidationError(
             "table is required when columns is specified",
-          ).toResponse();
+          );
         }
 
         if (schema !== undefined && schema.trim() !== "" && table === undefined) {
-          return new ValidationError(
+          throw new ValidationError(
             "table is required when schema is specified",
-          ).toResponse();
+          );
         }
 
         const progress = buildProgressContext(context);

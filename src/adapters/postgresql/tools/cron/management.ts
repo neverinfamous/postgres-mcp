@@ -94,12 +94,15 @@ async function handleCronAlterJob(
       jobId: parsedJobId,
       changes: {
         schedule: schedule ?? undefined,
-        command: command !== undefined ? redactPgSqlLiterals(command) : undefined,
+        command:
+          command !== undefined
+            ? sanitizeLogText(redactPgSqlLiterals(command))
+            : undefined,
         database: database ?? undefined,
         username: username ?? undefined,
         active: active ?? undefined,
       },
-      message: `Job ${String(parsedJobId)} ${parsedJobName ? `("${parsedJobName}") ` : ""}updated successfully`,
+      message: `Job ${String(parsedJobId)} ${parsedJobName ? `("${sanitizeLogText(parsedJobName)}") ` : ""}updated successfully`,
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

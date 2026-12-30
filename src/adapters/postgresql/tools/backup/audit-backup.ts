@@ -154,6 +154,79 @@ export function createAuditListBackupsTool(
   };
 }
 
+function skipLeadingWsAndComments(sql: string, start: number): number {
+  let i = start;
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    const next = sql[i + 1] ?? "";
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") {
+      i++;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      const nl = sql.indexOf("\n", i + 2);
+      i = nl === -1 ? sql.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+const ASCII_WORD_CHAR_RE = /[A-Za-z0-9_$]/;
+
+function readAsciiWord(
+  sql: string,
+  start: number,
+): { word: string; end: number } | null {
+  const i = skipLeadingWsAndComments(sql, start);
+  let end = i;
+  while (end < sql.length && ASCII_WORD_CHAR_RE.test(sql[end] ?? "")) {
+    end++;
+  }
+  if (end === i) return null;
+  return { word: sql.slice(i, end).toUpperCase(), end };
+}
+
+function rewriteStatementCreateSequence(stmt: string): string {
+  const t1 = readAsciiWord(stmt, 0);
+  if (t1?.word !== "CREATE") return stmt;
+  const t2 = readAsciiWord(stmt, t1.end);
+  if (t2?.word !== "SEQUENCE") return stmt;
+  const t3 = readAsciiWord(stmt, t2.end);
+  if (t3?.word === "IF") {
+    const t4 = readAsciiWord(stmt, t3.end);
+    const t5 = t4 !== null ? readAsciiWord(stmt, t4.end) : null;
+    if (t4?.word === "NOT" && t5?.word === "EXISTS") return stmt;
+  }
+  return `${stmt.slice(0, t2.end)} IF NOT EXISTS${stmt.slice(t2.end)}`;
+}
+
+function rewriteCreateSequenceIfNotExists(sql: string): string {
+  return splitSqlStatements(sql)
+    .map((stmt) => {
+      const rewritten = rewriteStatementCreateSequence(stmt);
+      return rewritten.endsWith(";") ? rewritten : `${rewritten};`;
+    })
+    .join("\n");
+}
+
 function prepareRestoreSql(
   snapshotDdl: string,
   snapshotData: string | undefined,
@@ -191,18 +264,15 @@ function prepareRestoreSql(
     return { ddl, dataStatements };
   }
 
-  let ddl =
+  const rewrittenSnapshotDdl = rewriteCreateSequenceIfNotExists(snapshotDdl);
+  const ddl =
     `DROP TABLE IF EXISTS ${originalQualified} CASCADE;\n` +
     `DROP VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
     `DROP MATERIALIZED VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
     `DROP SEQUENCE IF EXISTS ${originalQualified} CASCADE;\n` +
     `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_id_seq" CASCADE;\n` +
     `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_seq" CASCADE;\n` +
-    snapshotDdl;
-  ddl = ddl.replace(
-    /CREATE SEQUENCE (?!IF NOT EXISTS)/gi,
-    "CREATE SEQUENCE IF NOT EXISTS ",
-  );
+    rewrittenSnapshotDdl;
   return { ddl, dataStatements: snapshotData };
 }
 

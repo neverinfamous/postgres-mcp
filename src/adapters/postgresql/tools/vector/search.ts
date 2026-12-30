@@ -283,29 +283,72 @@ export function createVectorSearchTool(
   };
 }
 
-function mapCreateIndexError(
+async function checkExistingIndexRelation(
+  adapter: PostgresAdapter,
+  indexNameRaw: string,
+  schemaName: string,
+  indexType: string,
+  metric: string | undefined,
+  table: string,
+  column: string,
+): Promise<Record<string, unknown> | null> {
+  const checkResult = await adapter.executeQuery(
+    `SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $2 AND c.relname = $1 LIMIT 1`,
+    [indexNameRaw, schemaName],
+  );
+  const existingRow = checkResult.rows?.[0];
+  if (existingRow === undefined) return null;
+  const relkindVal: unknown = existingRow["relkind"];
+  const relkind = typeof relkindVal === "string" ? relkindVal : "";
+  if (relkind !== "i" && relkind !== "I") {
+    return {
+      success: false,
+      error: `Relation '${indexNameRaw}' already exists in schema '${schemaName}' and is not an index (relkind='${relkind}')`,
+      code: "RELATION_CONFLICT",
+      category: "validation",
+      recoverable: false,
+      suggestion:
+        "Choose a different indexName or drop the conflicting relation",
+    };
+  }
+  return {
+    success: true,
+    index: indexNameRaw,
+    type: indexType,
+    metric,
+    table,
+    column,
+    ifNotExists: true,
+    alreadyExists: true,
+    message: `Index ${indexNameRaw} already exists`,
+  };
+}
+
+async function mapCreateIndexError(
+  adapter: PostgresAdapter,
   error: unknown,
   ifNotExists: boolean | undefined,
   indexNameRaw: string,
+  schemaName: string,
   type: string,
+  metric: string | undefined,
   table: string,
   column: string,
-): Record<string, unknown> | null {
+): Promise<Record<string, unknown> | null> {
   if (!(error instanceof Error)) return null;
   if (ifNotExists === true) {
     const sqlState = getPgSqlState(error);
     const msg = error.message.toLowerCase();
     if (sqlState === "42P07" || (sqlState === undefined && msg.includes("already exists"))) {
-      return {
-        success: true,
-        index: indexNameRaw,
+      return checkExistingIndexRelation(
+        adapter,
+        indexNameRaw,
+        schemaName,
         type,
+        metric,
         table,
         column,
-        ifNotExists: true,
-        alreadyExists: true,
-        message: `Index ${indexNameRaw} already exists`,
-      };
+      );
     }
   }
   const opClassMatch = /does not accept data type (\w+)/.exec(error.message);
@@ -388,30 +431,16 @@ async function handleVectorCreateIndex(
     if (existenceError !== null) return { success: false, ...existenceError };
     const cfg = buildVectorIndexConfig(resolvedTable, column, indexType, metric, customIndexName, lists, m, efConstruction);
     if (ifNotExists === true) {
-      const checkResult = await adapter.executeQuery(
-        `SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $2 AND c.relname = $1 LIMIT 1`,
-        [cfg.indexNameRaw, schemaName],
+      const existing = await checkExistingIndexRelation(
+        adapter,
+        cfg.indexNameRaw,
+        schemaName,
+        indexType,
+        metric,
+        table,
+        column,
       );
-      const existingRow = checkResult.rows?.[0];
-      if (existingRow !== undefined) {
-        const relkindVal: unknown = existingRow["relkind"];
-        const relkind = typeof relkindVal === "string" ? relkindVal : "";
-        if (relkind !== "i" && relkind !== "I") {
-          return {
-            success: false,
-            error: `Relation '${cfg.indexNameRaw}' already exists in schema '${schemaName}' and is not an index (relkind='${relkind}')`,
-            code: "RELATION_CONFLICT",
-            category: "validation",
-            recoverable: false,
-            suggestion:
-              "Choose a different indexName or drop the conflicting relation",
-          };
-        }
-        return {
-          success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,
-          ifNotExists: true, alreadyExists: true, message: `Index ${cfg.indexNameRaw} already exists`,
-        };
-      }
+      if (existing !== null) return existing;
     }
     const progress = buildProgressContext(context);
     await sendProgress(
@@ -430,7 +459,17 @@ async function handleVectorCreateIndex(
         appliedParams: cfg.appliedParams, ifNotExists: ifNotExists ?? false,
       };
     } catch (error: unknown) {
-      const mapped = mapCreateIndexError(error, ifNotExists, cfg.indexNameRaw, indexType, table, column);
+      const mapped = await mapCreateIndexError(
+        adapter,
+        error,
+        ifNotExists,
+        cfg.indexNameRaw,
+        schemaName,
+        indexType,
+        metric,
+        table,
+        column,
+      );
       if (mapped !== null) return mapped;
       throw error;
     }

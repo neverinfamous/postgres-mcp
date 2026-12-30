@@ -152,7 +152,7 @@ export const ShowSettingsOutputSchema = z
  */
 export const UptimeOutputSchema = z
   .object({
-    start_time: z.unknown().optional().describe("Server start timestamp"),
+    start_time: z.string().nullable().optional().describe("Server start timestamp"),
     uptime: z
       .object({
         days: z.number().describe("Days since start"),

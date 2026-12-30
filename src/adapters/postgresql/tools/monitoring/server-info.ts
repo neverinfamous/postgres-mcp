@@ -12,7 +12,7 @@ import type {
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
-import { asNumber, asOptionalString, asString } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, asNumber, asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
@@ -206,7 +206,7 @@ export function createUptimeTool(adapter: PostgresAdapter): ToolDefinition {
 
         return {
           success: true,
-          start_time: row["start_time"],
+          start_time: asNullableIsoString(row["start_time"]),
           uptime: {
             days,
             hours,
