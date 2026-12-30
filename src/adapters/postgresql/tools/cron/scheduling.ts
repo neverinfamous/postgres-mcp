@@ -199,6 +199,85 @@ maintenance tasks. Returns the job ID.`,
   };
 }
 
+async function handleCronUnschedule(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const parsed = CronUnscheduleSchema.parse(params);
+
+  const useJobName = parsed.jobName !== undefined;
+  const warning =
+    parsed.jobId !== undefined && parsed.jobName !== undefined
+      ? "Both jobId and jobName provided; using jobName"
+      : undefined;
+
+  // Look up job info before deletion to return complete response
+  let jobInfo: { jobid: number; jobname: string | null } | null = null;
+  try {
+    const lookupSql = useJobName
+      ? "SELECT jobid, jobname FROM cron.job WHERE jobname = $1"
+      : "SELECT jobid, jobname FROM cron.job WHERE jobid = $1::bigint";
+    const lookupResult = await adapter.executeQuery(lookupSql, [
+      useJobName ? parsed.jobName : parsed.jobId,
+    ]);
+    if (lookupResult.rows && lookupResult.rows.length > 0) {
+      const row = lookupResult.rows[0];
+      jobInfo = {
+        jobid: Number(row?.["jobid"]),
+        jobname: asNullableString(row?.["jobname"]),
+      };
+    }
+  } catch (lookupErr: unknown) {
+    logger.debug("pg_cron job lookup failed before unschedule; continuing", {
+      error: sanitizeLogText(
+        lookupErr instanceof Error ? lookupErr.message : String(lookupErr),
+      ),
+    });
+  }
+
+  // [INVARIANT]: Use explicit type casting to ensure correct pg_cron function overload:
+  // - cron.unschedule(bigint) works for both active and inactive jobs
+  // - cron.unschedule(text) only finds active jobs by name
+  let sql: string;
+  let queryParams: unknown[];
+  if (jobInfo !== null) {
+    sql = "SELECT cron.unschedule($1::bigint) as removed";
+    queryParams = [jobInfo.jobid];
+  } else if (!useJobName && parsed.jobId !== undefined) {
+    sql = "SELECT cron.unschedule($1::bigint) as removed";
+    queryParams = [parsed.jobId];
+  } else {
+    // Name takes precedence (or name-only) and lookup failed. Try text-based unschedule (active jobs only).
+    sql = "SELECT cron.unschedule($1::text) as removed";
+    queryParams = [parsed.jobName];
+  }
+
+  const result = await adapter.executeQuery(sql, queryParams);
+  const removed = asBoolean(result.rows?.[0]?.["removed"]);
+
+  const rawJobName = jobInfo?.jobname ?? parsed.jobName ?? null;
+  const resolvedJobId =
+    jobInfo?.jobid ?? (!useJobName ? (parsed.jobId ?? null) : null);
+  const nonce = createResponseFenceNonce();
+  const resolvedJobName =
+    !useJobName && jobInfo?.jobname !== null && jobInfo?.jobname !== undefined
+      ? fenceMetadataIdentifier(jobInfo.jobname, nonce)
+      : rawJobName;
+  const msgTarget =
+    resolvedJobId !== null
+      ? `ID ${String(resolvedJobId)}`
+      : `"${fenceMetadataIdentifier(sanitizeLogText(String(rawJobName)), nonce)}"`;
+
+  return {
+    success: removed,
+    jobId: resolvedJobId,
+    jobName: resolvedJobName,
+    usedIdentifier: useJobName ? "jobName" : "jobId",
+    warning,
+    message: removed ? `Job ${msgTarget} removed successfully` : "Job not found",
+  };
+}
+
 /**
  * Remove a scheduled job
  */
@@ -216,75 +295,7 @@ export function createCronUnscheduleTool(
     icons: getToolIcons("cron", destructive("Unschedule Cron Job")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = CronUnscheduleSchema.parse(params);
-
-        const useJobName = parsed.jobName !== undefined;
-        const warning =
-          parsed.jobId !== undefined && parsed.jobName !== undefined
-            ? "Both jobId and jobName provided; using jobName"
-            : undefined;
-
-        // Look up job info before deletion to return complete response
-        let jobInfo: { jobid: number; jobname: string | null } | null = null;
-        try {
-          const lookupSql = useJobName
-            ? "SELECT jobid, jobname FROM cron.job WHERE jobname = $1"
-            : "SELECT jobid, jobname FROM cron.job WHERE jobid = $1::bigint";
-          const lookupResult = await adapter.executeQuery(lookupSql, [
-            useJobName ? parsed.jobName : parsed.jobId,
-          ]);
-          if (lookupResult.rows && lookupResult.rows.length > 0) {
-            const row = lookupResult.rows[0];
-            jobInfo = {
-              jobid: Number(row?.["jobid"]),
-              jobname: asNullableString(row?.["jobname"]),
-            };
-          }
-        } catch (lookupErr: unknown) {
-          logger.debug("pg_cron job lookup failed before unschedule; continuing", {
-            error: sanitizeLogText(
-              lookupErr instanceof Error ? lookupErr.message : String(lookupErr),
-            ),
-          });
-        }
-
-        // [INVARIANT]: Use explicit type casting to ensure correct pg_cron function overload:
-        // - cron.unschedule(bigint) works for both active and inactive jobs
-        // - cron.unschedule(text) only finds active jobs by name
-        let sql: string;
-        let queryParams: unknown[];
-        if (jobInfo !== null) {
-          sql = "SELECT cron.unschedule($1::bigint) as removed";
-          queryParams = [jobInfo.jobid];
-        } else if (!useJobName && parsed.jobId !== undefined) {
-          sql = "SELECT cron.unschedule($1::bigint) as removed";
-          queryParams = [parsed.jobId];
-        } else {
-          // Name takes precedence (or name-only) and lookup failed. Try text-based unschedule (active jobs only).
-          sql = "SELECT cron.unschedule($1::text) as removed";
-          queryParams = [parsed.jobName];
-        }
-
-        const result = await adapter.executeQuery(sql, queryParams);
-        const removed = asBoolean(result.rows?.[0]?.["removed"]);
-
-        const resolvedJobId =
-          jobInfo?.jobid ?? (!useJobName ? (parsed.jobId ?? null) : null);
-        const resolvedJobName =
-          !useJobName && jobInfo?.jobname !== null && jobInfo?.jobname !== undefined
-            ? fenceMetadataIdentifier(jobInfo.jobname, createResponseFenceNonce())
-            : (jobInfo?.jobname ?? parsed.jobName ?? null);
-
-        return {
-          success: removed,
-          jobId: resolvedJobId,
-          jobName: resolvedJobName,
-          usedIdentifier: useJobName ? "jobName" : "jobId",
-          warning,
-          message: removed
-            ? `Job ${resolvedJobId !== null ? `ID ${String(resolvedJobId)}` : `"${String(resolvedJobName)}"`} removed successfully`
-            : "Job not found",
-        };
+        return await handleCronUnschedule(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_cron_unschedule",
