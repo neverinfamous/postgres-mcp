@@ -405,7 +405,7 @@ if ($LASTEXITCODE -eq 0) {
 Write-Step "9" "Re-seeding the database..."
 
 # Stream SQL file via stdin (avoids Windows drive path issues with WSL2 docker cp)
-$seedResult = Get-Content -Raw -Path $SqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
+$seedResult = Get-Content -Raw -Path $SqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -v ON_ERROR_STOP=1 -U postgres -d postgres 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Database re-seeded from test-database.sql"
     if ($DetailedOutput) {
@@ -424,7 +424,7 @@ Write-Step "10" "Seeding resource test data..."
 
 $ResourceSqlFile = Join-Path $ScriptDir "test-resources.sql"
 if (Test-Path $ResourceSqlFile) {
-    $resourceResult = Get-Content -Raw -Path $ResourceSqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
+    $resourceResult = Get-Content -Raw -Path $ResourceSqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -v ON_ERROR_STOP=1 -U postgres -d postgres 2>&1
     if ($LASTEXITCODE -eq 0) {
         Write-Success "Resource test data seeded from test-resources.sql"
         if ($DetailedOutput) {
@@ -432,7 +432,8 @@ if (Test-Path $ResourceSqlFile) {
             $resourceResult | Select-Object -Last 5 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
         }
     } else {
-        Write-Info "Resource test data seeding had warnings (non-fatal): $resourceResult"
+        Write-Err "Failed to seed resource test data: $resourceResult"
+        $failedSteps++
     }
 } else {
     Write-Info "test-resources.sql not found at: $ResourceSqlFile (skipped)"

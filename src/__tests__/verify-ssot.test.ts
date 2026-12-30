@@ -627,6 +627,16 @@ describe("scripts/verify-ssot.ts", () => {
           `${allTools.join("\n")}\n| \`pg_removed_tool\` | Removed |\n`,
           "utf8",
         );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/README.md"),
+          "| `pg_removed_readme_tool` | Removed |\n",
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/test-preflight.md"),
+          "| `pg_removed_preflight_tool` | Removed |\n",
+          "utf8",
+        );
 
         const report = verifySsot(tmpRoot);
         expect(report.ok).toBe(false);
@@ -638,6 +648,12 @@ describe("scripts/verify-ssot.ts", () => {
         );
         expect(report.docs["test-server/Tool-Reference.md"]?.unknownTools).toEqual([
           "pg_removed_tool",
+        ]);
+        expect(report.docs["test-server/README.md"]?.unknownTools).toEqual([
+          "pg_removed_readme_tool",
+        ]);
+        expect(report.docs["test-server/test-preflight.md"]?.unknownTools).toEqual([
+          "pg_removed_preflight_tool",
         ]);
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -757,7 +773,9 @@ describe("scripts/verify-ssot.ts", () => {
             ...allTools.filter((t) => t !== "pg_execute_code"),
             "Valid local: `test-tools-advanced-all.md`",
             "Valid sibling: `../test-tool-groups/test-tool-group-all.md`",
+            "Valid markdown sibling with anchor: [All](../test-tool-groups/test-tool-group-all.md#section)",
             "Broken unprefixed sibling: `test-tool-group-all.md`",
+            "Broken markdown sibling: [Missing](../test-tool-groups/test-tool-group-missing.md#section)",
           ].join("\n"),
           "utf8",
         );
@@ -772,8 +790,13 @@ describe("scripts/verify-ssot.ts", () => {
         expect(report.suites["test-server/test-advanced"]?.unresolvedRefs).toEqual([
           {
             file: "test-tools-advanced-all.md",
-            line: allTools.length + 2,
+            line: allTools.length + 3,
             match: "test-tool-group-all.md",
+          },
+          {
+            file: "test-tools-advanced-all.md",
+            line: allTools.length + 4,
+            match: "../test-tool-groups/test-tool-group-missing.md",
           },
         ]);
       } finally {

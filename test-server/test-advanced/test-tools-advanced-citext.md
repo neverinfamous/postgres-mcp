@@ -254,7 +254,7 @@ Test parametric fallback modes and configuration matrices.
 
 8. `pg_citext_analyze_candidates` → Execute with tight strictness bounds (e.g., very high false-negative limits if the API supports it, or `limit: 1`) to ensure array bounding operates effectively.
 9. `pg_citext_list_columns` → Omit the schema parameter (fallback to all visible/public) vs Explicitly supplying `{schema: "public"}`. Assert exact count parity.
-10. `pg_citext_schema_advisor` → Iterate against all `temp` tables generated in Code Mode and verify parameters accept aliases seamlessly if available.
+10. `pg_citext_schema_advisor` → Iterate against all `stress_*` tables generated in Code Mode and verify parameters accept aliases seamlessly if available.
 
 ### Category 4: Error Message Quality
 

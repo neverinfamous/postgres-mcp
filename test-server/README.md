@@ -98,7 +98,7 @@
 | **Temp schemas**              | `test_schema_*` prefix                                                                                                                                                                                                                       |
 | **Temp functions**            | `test_func_*` prefix                                                                                                                                                                                                                         |
 | **Reporting**                 | ❌ Fail, ⚠️ Issue, 📦 Payload. ✅ inline only, omit from final summary.                                                                                                                                                                      |
-| **Error testing**             | Every tool: (a) domain error + (b) Zod `{}` error. Must return enriched `ErrorResponse` (`{success, error, code, category, suggestion, recoverable}`), NOT raw MCP error. Zod errors must say `"Validation error: ..."`, NOT raw JSON array. |
+| **Error testing**             | Every tool: (a) domain error + (b) Zod `{}` error. Must return enriched `ErrorResponse` (`{success, error, code, category, suggestion?, recoverable}`), NOT raw MCP error. Zod errors must say `"Validation error: ..."`, NOT raw JSON array. |
 | **Error items in checklists** | Marked with 🔴 prefix                                                                                                                                                                                                                        |
 | **P154 pattern**              | All tools must return structured errors for nonexistent tables/schemas via `formatHandlerErrorResponse`                                                                                                                                              |
 | **Split Schema**              | Verify `inputSchema` exposes parameters; verify aliases work via direct MCP calls                                                                                                                                                            |
@@ -113,7 +113,7 @@
 3. Open target group from `test-tool-groups/test-tool-group-[name].md` (or `test-tool-groups-codemode/`).
 4. Run checklist + explicit 🔴 error path and alias tests.
 5. Clean up temp tables (`DROP TABLE IF EXISTS`).
-6. Report findings returning proper handler errors (`{success: false, error, code, category, suggestion, recoverable}`).
+6. Report findings returning proper handler errors (`{success: false, error, code, category, suggestion?, recoverable}`).
 7. (Optional) Run stress tests sequentially from `test-advanced/test-tools-advanced-[name].md`.
 
 ## Automated Live E2E Coverage

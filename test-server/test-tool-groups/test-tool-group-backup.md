@@ -301,4 +301,4 @@ backup Tool Group (12 tools +1 for code mode)
 29. `pg_restore_validate({backupFile: "backup.dump"})` → verify structured validation command/result
 30. 🔴 `pg_restore_validate({})` → `{success: false, error, code, category, suggestion, recoverable}` (missing required `backupFile`)
 31. `pg_backup_schedule_optimize()` → verify `{success: true}` schedule recommendations (`BackupScheduleOptimizeSchema` takes `{}`)
-32. 🔴 `pg_backup_schedule_optimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)
+32. `pg_backup_schedule_optimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)

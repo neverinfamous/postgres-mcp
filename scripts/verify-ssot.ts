@@ -18,7 +18,7 @@
  * / `strictDirectProbes`) in non-`README.md` `test-tool-groups/` checklists, flags relaxed Code Mode
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
  * non-`README.md` `test-tool-groups-codemode/` and `test-advanced/` checklists (`allowCodeModeSyntax: true`),
- * flags unresolved backtick checklist file refs (`collectUnresolvedChecklistRefs` / `unresolvedRefs`),
+ * flags unresolved backtick checklist file refs and relative Markdown sibling checklist links (`collectUnresolvedChecklistRefs` / `unresolvedRefs`),
  * enforces equal non-zero
  * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
@@ -304,7 +304,9 @@ function checkDocsParity(
         })()
       : [];
     const unknownTools =
-      relPath === "test-server/Tool-Reference.md"
+      relPath === "test-server/Tool-Reference.md" ||
+      relPath === "test-server/README.md" ||
+      relPath === "test-server/test-preflight.md"
         ? collectUnknownDocTools(text, allTools)
         : [];
     docs[relPath] = {
@@ -325,7 +327,7 @@ function checkDocsParity(
  * in `test-tool-groups-codemode/` and `test-advanced/` (`forbidDirectCalls: true`; `direct call <tool>() in codemode suite`),
  * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
  * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), unresolved checklist refs (`unresolvedRefs`), missing source path,
- * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`),
+ * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`, `README.md`, and `test-preflight.md`),
  * or stale count across suites/docs.
  */
 export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {

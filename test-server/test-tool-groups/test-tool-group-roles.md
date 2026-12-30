@@ -293,5 +293,6 @@ roles Tool Group (12 tools +1 for code mode)
 
 **Cleanup:**
 
-28. Drop remaining temp roles: `pg_role_drop({name: "temp_test_role_analyst"})` (revoke grants first if needed)
-29. Drop temp table: `pg_write_query({sql: "DROP TABLE IF EXISTS temp_rls_demo"})`
+28. Revoke grants from temp role before dropping: `pg_role_revoke({role: "temp_test_role_analyst", privileges: ["SELECT"], table: "test_products"})`
+29. Drop remaining temp roles: `pg_role_drop({name: "temp_test_role_analyst"})`
+30. Drop temp table: `pg_write_query({sql: "DROP TABLE IF EXISTS temp_rls_demo"})`
