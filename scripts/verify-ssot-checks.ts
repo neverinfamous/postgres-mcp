@@ -15,6 +15,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { META_GROUPS, TOOL_GROUPS } from "../src/filtering/tool-constants.ts";
+import { readRegularFileNoFollow } from "./verify-ssot-io.ts";
 import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot.ts";
 
 export interface ExpectedSsotCounts {
@@ -195,7 +196,7 @@ function isStaleCountMatch(
 ): boolean {
   const n = Number.parseInt(match[1] ?? "", 10);
   if (!Number.isSafeInteger(n)) return false;
-  if (match[2] !== undefined) return n >= 270 && n <= 399 && n !== exp.totalTools && n !== exp.totalTools - 1;
+  if (match[2] !== undefined) return n >= 100 && n <= 499 && n !== exp.totalTools && n !== exp.totalTools - 1;
   if (match[3] !== undefined) return n >= 20 && n <= 40 && n !== exp.groups;
   if (match[4] !== undefined) return n >= 10 && n <= 25 && n !== exp.metaGroups;
   if (match[5] !== undefined) return n >= 20 && n <= 35 && n !== exp.prompts;
@@ -304,14 +305,24 @@ export function collectStaleCounts(
 export function verifyWrapperDefinitionsInSource(rootDir: string): string[] {
   const issues: string[] = [];
   const apiDir = path.join(rootDir, "src/codemode/api");
-  if (!fs.existsSync(apiDir)) return issues;
+  try {
+    const dirStat = fs.lstatSync(apiDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      issues.push("wrapper source directory is a symlink or non-directory: src/codemode/api");
+      return issues;
+    }
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return issues;
+    throw err;
+  }
   const readReq = (rel: string): string | null => {
-    const p = path.join(rootDir, rel);
-    if (!fs.existsSync(p)) {
+    const content = readRegularFileNoFollow(path.join(rootDir, rel));
+    if (content === undefined) {
       issues.push(`wrapper source file missing: ${rel}`);
       return null;
     }
-    return fs.readFileSync(p, "utf8");
+    return content;
   };
   const apiIndex = readReq("src/codemode/api/index.ts");
   if (apiIndex !== null) {

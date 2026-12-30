@@ -249,7 +249,7 @@ Create `stress_schema_cascade_test`. Create `table_1` inside it. Create `stress_
 
 ### Category 2: State Pollution & Idempotency
 
-**2.1 Idempotent View Replacements** 6. `pg_create_view` -> Create `stress_view_replace` using `SELECT 1 AS num`. 7. `pg_create_view` -> Attempt recreation on `stress_view_replace` using `SELECT 2 AS num` with `orReplace: false`. Expect `VALIDATION_ERROR` (already exists). 8. `pg_create_view` -> Recreate using `orReplace: true`. Expect success.
+**2.1 Idempotent View Replacements** 6. `pg_create_view` -> Create `stress_view_replace` using `SELECT 1 AS num`. 7. `pg_create_view` -> Attempt recreation on `stress_view_replace` using `SELECT 2 AS num` with `orReplace: false`. Expect `OBJECT_ALREADY_EXISTS` (already exists). 8. `pg_create_view` -> Recreate using `orReplace: true`. Expect success.
 
 **2.2 Create-Drop-Recreate schema Cycles** 9. `pg_create_schema` -> `stress_schema_cycle` 10. `pg_drop_schema` -> `stress_schema_cycle` -> expect `{existed: true}` 11. `pg_drop_schema` -> `stress_schema_cycle` again with `ifExists: true` -> expect `{existed: false}` (should not throw).
 
@@ -260,7 +260,7 @@ Create `stress_schema_cascade_test`. Create `table_1` inside it. Create `stress_
 
 ### Category 4: Error Message Quality
 
-14. `pg_drop_view` on `stress_nonexistent_view` without `ifExists` -> Assert `VALIDATION_ERROR` or `VIEW_NOT_FOUND`.
+14. `pg_drop_view` on `stress_nonexistent_view` without `ifExists` -> Assert structured `{ success: false, code: "QUERY_ERROR" }` with a "does not exist" message.
 15. `pg_drop_schema` on `stress_nonexistent_schema` without `ifExists` -> Assert `SCHEMA_NOT_FOUND`.
 
 ### Category 5: Large Payload & Truncation Verification

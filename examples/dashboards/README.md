@@ -23,8 +23,8 @@ To update or back up existing Datadog dashboards in place via the `pup` CLI:
 
 ```bash
 # Push local template changes to an existing dashboard
-pup dashboards update --id <dashboard-id> --file datadog-tool-performance.json -y
+pup dashboards update --file datadog-tool-performance.json -y <dashboard-id>
 
 # Export a live dashboard back to local JSON
-pup dashboards get --id <dashboard-id> > datadog-tool-performance.json
+pup dashboards get <dashboard-id> > datadog-tool-performance.json
 ```

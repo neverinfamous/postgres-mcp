@@ -919,6 +919,7 @@ describe("scripts/verify-ssot.ts", () => {
             "320 tools, 319 tools, 29 tool groups, 13 meta-groups, 25 prompts, 27 resources, 18 baseline test_* tables, 34 checklists",
             "318 tools, 28 tool groups, 12 meta-groups, 24 prompts, 26 resources, 17 baseline test_* tables, 33 checklists",
             "321 tools, 30 tool groups, 14 meta-groups, 26 prompts, 28 resources, 35 checklists, 19 baseline test_* tables",
+            "150 tools, 248 tools, 450 tools",
           ].join("\n"),
         },
       ]);
@@ -937,6 +938,9 @@ describe("scripts/verify-ssot.ts", () => {
         "3:28 resources",
         "3:35 checklists",
         "3:19 baseline test_* tables",
+        "4:150 tools",
+        "4:248 tools",
+        "4:450 tools",
       ]);
     });
   });

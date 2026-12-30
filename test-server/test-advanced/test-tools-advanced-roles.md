@@ -255,7 +255,7 @@ Test tools against extreme parameters, zero-state inputs, and boundary sizing.
 
 Ensure tools execute safely when repeated identically multiple times.
 
-5. `pg_role_create` → Create `stress_test_role_dup`, then attempt to create same role again. Verify second call returns structured duplicate error `{success: false}` — not a raw PostgreSQL `42710` (duplicate object) MCP error.
+5. `pg_role_create` → Create `stress_test_role_dup`, repeat without `ifNotExists` (defaults to `true`) to verify idempotent `{ success: true, skipped: true }`, then repeat with `ifNotExists: false` to verify structured duplicate error `{ success: false, code: "OBJECT_ALREADY_EXISTS" }` — not a raw PostgreSQL `42710` (duplicate object) MCP error.
 6. `pg_role_drop` → Drop `stress_test_role_dup`, then attempt to drop again. Verify IF EXISTS safety — second call returns `{success: true}` or structured "does not exist" message, not a raw error.
 7. `pg_role_list` → Execute consecutively 3 times inside a single Code Mode script. Verify all 3 responses return identical role counts — no state pollution or drift.
 
