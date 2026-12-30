@@ -44,6 +44,8 @@ function createMockRequest(
     url: "/test",
     headers: {},
     socket: { remoteAddress: "127.0.0.1" },
+    pause: vi.fn(),
+    destroy: vi.fn(),
     ...overrides,
   } as IncomingMessage;
 }
@@ -69,8 +71,18 @@ function createMockResponse(): ServerResponse & {
     writeHead: vi.fn(function (this: { _statusCode: number }, code: number) {
       this._statusCode = code;
     }),
-    end: vi.fn(function (this: { _body: string }, body?: string) {
-      if (body) this._body = body;
+    end: vi.fn(function (
+      this: { _body: string },
+      body?: string | (() => void),
+      cb?: () => void,
+    ) {
+      if (typeof body === "string") {
+        this._body = body;
+      } else if (typeof body === "function") {
+        body();
+        return;
+      }
+      if (typeof cb === "function") cb();
     }),
     headersSent: false,
   } as unknown as ServerResponse & {
@@ -1110,6 +1122,8 @@ describe("HttpTransport", () => {
 
       expect(res._statusCode).toBe(413);
       expect(res._body).toContain("payload_too_large");
+      expect(req.pause).toHaveBeenCalledTimes(1);
+      expect(req.destroy).toHaveBeenCalledTimes(1);
     });
 
     it("should allow requests within maxBodySize", async () => {
