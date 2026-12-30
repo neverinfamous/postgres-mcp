@@ -254,14 +254,14 @@ schema Tool Group (12 tools +1 for code mode)
 7. 🔴 `pg.schema.listConstraints({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 8. 🔴 `pg.schema.createSequence({name: "temp_seq_test", start: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error (wrong-type numeric param)
 
-9. `pg.schema.createSchema({name: "temp_schema_cm_test"})` → verify `{success: true}`
+9. `pg.schema.createSchema({name: "test_schema_cm_test"})` → verify `{success: true}`
 10. 🔴 `pg.schema.createSchema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
-11. `pg.schema.dropSchema({name: "temp_schema_cm_test", cascade: true})` → verify `{success: true}`
+11. `pg.schema.dropSchema({name: "test_schema_cm_test", cascade: true})` → verify `{success: true}`
 12. 🔴 `pg.schema.dropSchema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
 13. `pg.schema.createSequence({name: "temp_seq_cm_test", start: 100})` → verify `{success: true}`
 14. `pg.schema.dropSequence({name: "temp_seq_cm_test", ifExists: true})` → verify `{success: true}`
 15. 🔴 `pg.schema.dropSequence({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
-16. `pg.schema.createView({name: "temp_view_cm_test", query: "SELECT id, name FROM test_products"})` → verify `{success: true}`
+16. `pg.schema.createView({name: "test_view_cm_test", query: "SELECT id, name FROM test_products"})` → verify `{success: true}`
 17. 🔴 `pg.schema.createView({})` → verify structured `VALIDATION_ERROR` (missing required `name`/`query`)
-18. `pg.schema.dropView({name: "temp_view_cm_test", ifExists: true})` → verify `{success: true}`
+18. `pg.schema.dropView({name: "test_view_cm_test", ifExists: true})` → verify `{success: true}`
 19. 🔴 `pg.schema.dropView({})` → verify structured `VALIDATION_ERROR` (missing required `name`)

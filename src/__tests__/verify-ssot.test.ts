@@ -18,6 +18,7 @@ import {
   validateParamMaps,
 } from "../../scripts/verify-ssot-io.ts";
 import {
+  collectTempObjectPrefixDrift,
   collectToolReferenceSectionDrift,
   collectUnresolvedChecklistRefs,
   stripTsComments,
@@ -1448,6 +1449,35 @@ describe("scripts/verify-ssot.ts", () => {
           "core.enableVersioning",
         ),
       ).toBe(true);
+    });
+
+    it("flags temp_schema_* and temp_view_* creation calls in collectTempObjectPrefixDrift while skipping README.md", () => {
+      const hits = collectTempObjectPrefixDrift([
+        {
+          name: "README.md",
+          text: 'pg_create_schema({name: "temp_schema_ignored"})',
+        },
+        {
+          name: "test-tool-group-schema.md",
+          text: [
+            '1. `pg_create_schema({name: "temp_schema_test"})` → `{success: true}`',
+            '2. `pg_create_view({name: "temp_view_products", sql: "SELECT 1"})` → `{success: true}`',
+            '3. `pg.schema.createSchema({name: "temp_schema_cm_test"})` → `{success: true}`',
+            '4. `pg.schema.createView({name: "temp_view_cm_test", query: "SELECT 1"})` → `{success: true}`',
+            '5. `pg_create_schema({name: "test_schema_ok"})` → `{success: true}`',
+            '6. `pg_create_view({name: "test_view_ok", sql: "SELECT 1"})` → `{success: true}`',
+            '7. `pg_create_schema({name: "temp_schema_a"})` and `pg_create_schema({name: "temp_schema_b"})`',
+          ].join("\n"),
+        },
+      ]);
+      expect(hits).toEqual([
+        { file: "test-tool-group-schema.md", line: 1, match: "temp_schema_test" },
+        { file: "test-tool-group-schema.md", line: 2, match: "temp_view_products" },
+        { file: "test-tool-group-schema.md", line: 3, match: "temp_schema_cm_test" },
+        { file: "test-tool-group-schema.md", line: 4, match: "temp_view_cm_test" },
+        { file: "test-tool-group-schema.md", line: 7, match: "temp_schema_a" },
+        { file: "test-tool-group-schema.md", line: 7, match: "temp_schema_b" },
+      ]);
     });
   });
 });

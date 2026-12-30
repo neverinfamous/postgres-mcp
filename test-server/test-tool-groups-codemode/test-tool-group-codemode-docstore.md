@@ -248,7 +248,7 @@ docstore Tool Group (9 tools +1 for code mode)
 
 1. `pg.docstore.listCollections()` → verify `test_documents` present in results
 2. `pg.docstore.listCollections({schema: "public"})` → verify schema filter works
-3. `pg.docstore.collectionInfo({collection: "test_documents"})` → verify `{success: true}` with rowCount (5)
+3. `pg.docstore.collectionInfo({collection: "test_documents"})` → verify `{success: true, stats: {rowCount: 5}}`
 4. `pg.docstore.find({collection: "test_documents"})` → verify returns 5 docs
 5. `pg.docstore.find({collection: "test_documents", filter: {name: "Alice"}})` → verify returns 1 doc
 6. `pg.docstore.find({collection: "test_documents", filter: {age: {$gt: 30}}})` → verify returns 2 docs (Charlie, Eve)

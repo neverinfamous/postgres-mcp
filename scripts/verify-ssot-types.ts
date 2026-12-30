@@ -34,6 +34,7 @@ export interface SuiteParityReport {
   strictDirectProbes: StaleCountHit[];
   relaxedCodeModeProbes: StaleCountHit[];
   unresolvedRefs: StaleCountHit[];
+  tempObjectPrefixDrift: StaleCountHit[];
 }
 
 export interface DocParityReport {

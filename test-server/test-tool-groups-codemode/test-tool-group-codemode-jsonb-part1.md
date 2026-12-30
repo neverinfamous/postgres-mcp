@@ -257,7 +257,7 @@ jsonb Tool Group (20 tools +1 for code mode):
 2. Create `temp_jsonb_cm(id INT, metadata JSONB)` with 1 row (`{"type": "article", "author": "Alice"}`) via `pg.core.writeQuery(...)`, then call `pg.jsonb.set({table: "temp_jsonb_cm", column: "metadata", path: "author", value: "Alicia", where: "id = 1"})` → verify successful update.
 3. `pg.jsonb.insert({table: "temp_jsonb_cm", column: "metadata", path: "new_key", value: "new_val", where: "id = 1"})` → verify successful insert.
 4. `pg.jsonb.delete({table: "temp_jsonb_cm", column: "metadata", path: "new_key", where: "id = 1"})` → verify successful delete, then `DROP TABLE IF EXISTS temp_jsonb_cm` via `pg.core.writeQuery(...)`.
-5. `pg.jsonb.contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → true
+5. `pg.jsonb.contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → `{success: true, count: 1, rows: [...]}`
 6. `pg.jsonb.pathQuery({table: "test_jsonb_docs", column: "metadata", path: "$.author"})` → verify expected behavior
 7. `pg.jsonb.agg({table: "test_jsonb_docs", select: ["metadata"]})` → verify aggregated array
 8. `pg.jsonb.object({keys: ["a", "b"], values: ["1", "2"]})` → verify expected behavior

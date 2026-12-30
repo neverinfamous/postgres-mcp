@@ -270,7 +270,7 @@ Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
 Verify that complex native functions calculate topological tracking precisely.
 
-12. `pg_partman_check_default` → After generating partitions legitimately, evaluate output accuracy natively. If a default table doesn't have overflow data, it usually returns `{hasData: false}` safely.
+12. `pg_partman_check_default` → After generating partitions legitimately, evaluate output accuracy natively. If a default table doesn't have overflow data, it usually returns `{hasDataInDefault: false}` safely.
 
 ### Category 6: Extended Cross-Schema Formatting
 

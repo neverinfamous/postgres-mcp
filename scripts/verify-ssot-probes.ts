@@ -7,8 +7,9 @@
  * CLI argument parsing (`parseCliArgs`) extracted from `verify-ssot-checks.ts`, plus
  * unresolved checklist file-reference detection (`collectUnresolvedChecklistRefs`),
  * TypeScript comment stripping (`stripTsComments`), `Tool-Reference.md` table-row
- * tool extraction (`collectToolReferenceRowTools`), and `Tool-Reference.md`
- * section-scoped drift detection (`collectToolReferenceSectionDrift`).
+ * tool extraction (`collectToolReferenceRowTools`), `Tool-Reference.md`
+ * section-scoped drift detection (`collectToolReferenceSectionDrift`), and
+ * temp-object prefix drift detection (`collectTempObjectPrefixDrift`).
  * [BOUNDARY]: No enums or parameter properties (runs directly under `node`).
  */
 
@@ -40,6 +41,11 @@ const CODEMODE_UNKNOWN_KEY_PROBE_RE =
   /\bpg\.(?:[a-z0-9_-]+\.)?[a-zA-Z0-9_]+\(\s*\{[^}]{0,256}\b(?:unexpected|unknown|invalidParam|extraKey|bogusKey)[a-zA-Z0-9_]*\s*:/;
 const RELAXED_CODEMODE_EXPECTATION_RE =
   /\{\s*success:\s*true\s*\}|ignores (?:extra|unknown) keys|relaxed\b[^.\n]{0,40}schema/i;
+const TEMP_SCHEMA_PREFIX_RE =
+  /\b(?:pg_create_schema|pg\.schema\.createSchema)\(\s*\{[^}]{0,256}\bname\s*:\s*["'](temp_schema_[a-zA-Z0-9_-]*)["']/g;
+const TEMP_VIEW_PREFIX_RE =
+  /\b(?:pg_create_view|pg\.schema\.createView)\(\s*\{[^}]{0,256}\bname\s*:\s*["'](temp_view_[a-zA-Z0-9_-]*)["']/g;
+const TEMP_OBJECT_PREFIX_RES = [TEMP_SCHEMA_PREFIX_RE, TEMP_VIEW_PREFIX_RE] as const;
 
 /**
  * Flag direct-MCP checklist lines that probe `{unexpected*: ...}`, `{unknown*: ...}`,
@@ -339,9 +345,12 @@ const TOOL_REF_ROW_RE = /^\|\s*`(pg_[a-z0-9_]+)`\s*\|/;
  * in `test-server/Tool-Reference.md` so prose cross-references cannot mask
  * deleted tool rows.
  */
-export function collectToolReferenceRowTools(text: string): ReadonlySet<string> {
+export function collectToolReferenceRowTools(
+  text: string,
+  preSplitLines?: readonly string[],
+): ReadonlySet<string> {
   const found = new Set<string>();
-  for (const line of text.split(LINE_SPLIT_RE)) {
+  for (const line of preSplitLines ?? text.split(LINE_SPLIT_RE)) {
     const tool = TOOL_REF_ROW_RE.exec(line)?.[1];
     if (tool !== undefined) {
       found.add(tool);
@@ -357,11 +366,12 @@ export function collectToolReferenceRowTools(text: string): ReadonlySet<string> 
 export function collectToolReferenceSectionDrift(
   text: string,
   toolOwner: ReadonlyMap<string, string>,
+  preSplitLines?: readonly string[],
 ): string[] {
   const drift: string[] = [];
   const seen = new Set<string>();
   let currentSection: string | undefined;
-  for (const line of text.split(LINE_SPLIT_RE)) {
+  for (const line of preSplitLines ?? text.split(LINE_SPLIT_RE)) {
     const headingMatch = TOOL_REF_HEADING_RE.exec(line);
     if (headingMatch !== null) {
       currentSection = headingMatch[1]?.toLowerCase();
@@ -382,4 +392,32 @@ export function collectToolReferenceSectionDrift(
     }
   }
   return drift.sort();
+}
+
+/**
+ * Flag non-`README.md` checklist lines calling `pg_create_schema`/`pg.schema.createSchema`
+ * with a `temp_schema_*` name or `pg_create_view`/`pg.schema.createView` with a
+ * `temp_view_*` name instead of the documented `test_schema_*` / `test_view_*` prefixes.
+ */
+export function collectTempObjectPrefixDrift(
+  files: readonly { name: string; text: string; lines?: readonly string[] }[],
+): StaleCountHit[] {
+  const hits: StaleCountHit[] = [];
+  for (const file of files) {
+    if (file.name.toLowerCase() === "readme.md") continue;
+    const lines = file.lines ?? file.text.split(LINE_SPLIT_RE);
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx] ?? "";
+      for (const re of TEMP_OBJECT_PREFIX_RES) {
+        re.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = re.exec(line)) !== null) {
+          if (match[1] !== undefined) {
+            hits.push({ file: file.name, line: idx + 1, match: match[1] });
+          }
+        }
+      }
+    }
+  }
+  return hits;
 }

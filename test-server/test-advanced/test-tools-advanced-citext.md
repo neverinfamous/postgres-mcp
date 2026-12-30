@@ -244,7 +244,7 @@ Test tools against extreme characters, non-applicable tables, and zero-state top
 
 Ensure tools execute safely when repeated identically multiple times.
 
-5. `pg_citext_create_extension` → Attempt to create the extension when it is already installed. Verify idempotency natively succeeds or politely returns `{alreadyInstalled: true}`.
+5. `pg_citext_create_extension` → Attempt to create the extension when it is already installed. Verify idempotency natively succeeds and returns `{success: true}`.
 6. `pg_citext_convert_column` → Create a temporary table and convert a `TEXT` column to `CITEXT`. Then, aggressively try to convert the same column to `CITEXT` two more times consecutively. Verify clean NOOP without blowing up transaction logs.
 7. `pg_citext_convert_column` → Manually alter the column back to `TEXT` (using pure SQL via code mode wrapper), then use the tool to revert it to `CITEXT`. Verify the round-trip type preservation works seamlessly.
 

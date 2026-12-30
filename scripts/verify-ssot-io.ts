@@ -346,6 +346,7 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
     lines.push(`- Strict direct-probe drift: ${String(info.strictDirectProbes.length)}${info.strictDirectProbes.length > 0 ? ` -> ${info.strictDirectProbes.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
     lines.push(`- Relaxed Code Mode probe drift: ${String(info.relaxedCodeModeProbes.length)}${info.relaxedCodeModeProbes.length > 0 ? ` -> ${info.relaxedCodeModeProbes.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
     lines.push(`- Unresolved checklist refs: ${String(info.unresolvedRefs.length)}${info.unresolvedRefs.length > 0 ? ` -> ${info.unresolvedRefs.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
+    lines.push(`- Temp object prefix drift: ${String(info.tempObjectPrefixDrift.length)}${info.tempObjectPrefixDrift.length > 0 ? ` -> ${info.tempObjectPrefixDrift.map((s) => `${s.file}:${String(s.line)} (${s.match})`).join(", ")}` : ""}`);
   }
 
   lines.push("", "## Doc Parity");
@@ -367,7 +368,7 @@ export const isMissingPathErr = (err: unknown): boolean =>
   "code" in err &&
   (err.code === "ENOENT" || err.code === "ENOTDIR");
 
-function assertNoSymlinkAncestors(dir: string, action = "write --output"): void {
+export function assertNoSymlinkAncestors(dir: string, action = "write --output"): void {
   const parsed = path.parse(dir);
   let cur = parsed.root;
   const rel = dir.slice(parsed.root.length);

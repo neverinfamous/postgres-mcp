@@ -19,6 +19,7 @@
  * unknown-key probe drift (`collectRelaxedCodeModeProbeDrift` / `relaxedCodeModeProbes`) in
  * non-`README.md` `test-tool-groups-codemode/` and `test-advanced/` checklists (`allowCodeModeSyntax: true`),
  * flags unresolved backtick checklist file refs and relative Markdown sibling checklist links (`collectUnresolvedChecklistRefs` / `unresolvedRefs`),
+ * flags `temp_schema_*` / `temp_view_*` non-`README.md` checklist creation prefixes (`collectTempObjectPrefixDrift` / `tempObjectPrefixDrift`),
  * enforces equal non-zero
  * file counts across all suite directories, validates
  * 1-segment `pg.<alias>()` calls against `TOP_LEVEL_ALIASES` (plus `pg.help()`), and resolves
@@ -33,6 +34,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOL_GROUPS, META_GROUPS } from "../src/filtering/tool-constants.ts";
 import {
+  assertNoSymlinkAncestors,
   collectWrapperMethodsByGroup,
   formatSsotMarkdown,
   readRegularFileNoFollow,
@@ -62,6 +64,7 @@ import {
   verifyWrapperDefinitionsInSource,
 } from "./verify-ssot-checks.ts";
 import {
+  collectTempObjectPrefixDrift,
   collectToolReferenceRowTools,
   collectToolReferenceSectionDrift,
   collectUnresolvedChecklistRefs,
@@ -109,6 +112,7 @@ type MarkdownDirFile = { name: string; text: string; lines: string[] };
 function readMarkdownDir(dirPath: string): MarkdownDirFile[] {
   let entries: string[];
   try {
+    assertNoSymlinkAncestors(path.dirname(path.resolve(dirPath)), "read suite directory");
     const st = fs.lstatSync(dirPath);
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`Refusing non-directory or symlinked suite path: ${dirPath}`);
     entries = fs.readdirSync(dirPath).sort();
@@ -283,6 +287,7 @@ function checkSuitesParity(
       strictDirectProbes: allowCodeModeSyntax ? [] : collectStrictDirectProbeDrift(files),
       relaxedCodeModeProbes: allowCodeModeSyntax ? collectRelaxedCodeModeProbeDrift(files) : [],
       unresolvedRefs: collectUnresolvedChecklistRefs(relDir, validSuiteFilePaths, files),
+      tempObjectPrefixDrift: collectTempObjectPrefixDrift(files),
     };
   }
   return suites;
@@ -302,22 +307,16 @@ function checkDocsParity(
       docs[relPath] = { missingFile: true, missingTools: [], unknownTools: [], staleCounts: [] };
       continue;
     }
+    const isToolRef = relPath === "test-server/Tool-Reference.md";
+    const docLines = isToolRef ? text.split(/\r?\n/) : undefined;
     const missingTools = requireAllTools
-      ? (() => {
-          const foundTools =
-            relPath === "test-server/Tool-Reference.md"
-              ? collectToolReferenceRowTools(text)
-              : collectToolTokens(text);
-          return [...allTools].filter((tool) => !foundTools.has(tool));
-        })()
+      ? [...allTools].filter((tool) => !(isToolRef ? collectToolReferenceRowTools(text, docLines) : collectToolTokens(text)).has(tool))
       : [];
-    const unknownTools =
-      relPath === "test-server/Tool-Reference.md"
-        ? [...collectUnknownDocTools(text, allTools), ...collectToolReferenceSectionDrift(text, toolOwner)]
-        : relPath === "test-server/README.md" ||
-            relPath === "test-server/test-preflight.md"
-          ? collectUnknownDocTools(text, allTools)
-          : [];
+    const unknownTools = isToolRef
+      ? [...collectUnknownDocTools(text, allTools), ...collectToolReferenceSectionDrift(text, toolOwner, docLines)]
+      : relPath === "test-server/README.md" || relPath === "test-server/test-preflight.md"
+        ? collectUnknownDocTools(text, allTools)
+        : [];
     docs[relPath] = {
       missingFile: false,
       missingTools,
@@ -335,7 +334,7 @@ function checkDocsParity(
  * (`unknown tool <tool>()` collected inline in `collectSuiteTokens` from `parsed.directCalls` excluding `allTools` and `PG_SQL_BUILTIN_CALLS`), direct MCP call
  * in `test-tool-groups-codemode/` and `test-advanced/` (`forbidDirectCalls: true`; `direct call <tool>() in codemode suite`),
  * Code Mode syntax leaked into `test-tool-groups/`, strict direct-probe drift
- * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), unresolved checklist refs (`unresolvedRefs`), missing source path,
+ * (`strictDirectProbes`), relaxed Code Mode probe drift (`relaxedCodeModeProbes`), unresolved checklist refs (`unresolvedRefs`), temp-object prefix drift (`tempObjectPrefixDrift`), missing source path,
  * missing doc file, missing tool reference, unknown doc tool row (`unknownTools` in `Tool-Reference.md`, `README.md`, and `test-preflight.md`; `Tool-Reference.md` also includes duplicate/misgrouped tool-row drift from `collectToolReferenceSectionDrift`),
  * or stale count across suites/docs.
  */
@@ -386,12 +385,9 @@ export function verifySsot(rootDir = DEFAULT_ROOT): VerifySsotReport {
   const suiteFileCountMismatch = suiteCounts.some((c) => c === 0) || new Set(suiteCounts).size > 1;
   const hasSuiteDrift = Object.values(suites).some(
     (s) =>
-      s.missingTools.length > 0 ||
-      s.unresolvedCalls.length > 0 ||
-      s.staleCounts.length > 0 ||
-      s.strictDirectProbes.length > 0 ||
-      s.relaxedCodeModeProbes.length > 0 ||
-      s.unresolvedRefs.length > 0,
+      s.missingTools.length > 0 || s.unresolvedCalls.length > 0 || s.staleCounts.length > 0 ||
+      s.strictDirectProbes.length > 0 || s.relaxedCodeModeProbes.length > 0 ||
+      s.unresolvedRefs.length > 0 || s.tempObjectPrefixDrift.length > 0,
   );
   const hasDocDrift = Object.values(docs).some(
     (d) => d.missingFile || d.missingTools.length > 0 || d.unknownTools.length > 0 || d.staleCounts.length > 0,
@@ -462,15 +458,12 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     }
     for (const [suite, info] of Object.entries(report.suites)) {
       if (
-        info.missingTools.length > 0 ||
-        info.unresolvedCalls.length > 0 ||
-        info.staleCounts.length > 0 ||
-        info.strictDirectProbes.length > 0 ||
-        info.relaxedCodeModeProbes.length > 0 ||
-        info.unresolvedRefs.length > 0
+        info.missingTools.length > 0 || info.unresolvedCalls.length > 0 || info.staleCounts.length > 0 ||
+        info.strictDirectProbes.length > 0 || info.relaxedCodeModeProbes.length > 0 ||
+        info.unresolvedRefs.length > 0 || info.tempObjectPrefixDrift.length > 0
       ) {
         console.error(
-          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)} strictDirectProbes=${String(info.strictDirectProbes.length)} relaxedCodeModeProbes=${String(info.relaxedCodeModeProbes.length)} unresolvedRefs=${String(info.unresolvedRefs.length)}`,
+          `  Suite ${suite}: missing=${String(info.missingTools.length)} unresolvedCalls=${String(info.unresolvedCalls.length)} staleCounts=${String(info.staleCounts.length)} strictDirectProbes=${String(info.strictDirectProbes.length)} relaxedCodeModeProbes=${String(info.relaxedCodeModeProbes.length)} unresolvedRefs=${String(info.unresolvedRefs.length)} tempObjectPrefixDrift=${String(info.tempObjectPrefixDrift.length)}`,
         );
       }
     }

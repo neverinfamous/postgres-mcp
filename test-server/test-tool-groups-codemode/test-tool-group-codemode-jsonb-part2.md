@@ -254,8 +254,8 @@ jsonb Tool Group (20 tools +1 for code mode):
 **Checklist:**
 
 1. `pg.jsonb.stripNulls({json: {"a": 1, "b": null}})` → verify `{"a": 1}`
-2. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "tags", where: "id = 1"})` → `"array"`
-3. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → `"object"`
+2. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "tags", where: "id = 1"})` → `{success: true, types: ["array"], count: 1, columnNull: false}`
+3. `pg.jsonb.typeof({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → `{success: true, types: ["object"], count: 1, columnNull: false}`
 4. `pg.jsonb.validatePath({path: "$.a.b.c"})` → valid (note: validates JSONPath syntax, not dot-notation — `"a.b.c"` is invalid JSONPath)
 5. `pg.jsonb.stats({table: "test_jsonb_docs", column: "metadata"})` → verify `topKeys` present, `typeDistribution` present
 6. `pg.jsonb.merge({json1: {"a": 1}, json2: {"b": 2}})` → verify `{"a": 1, "b": 2}`
