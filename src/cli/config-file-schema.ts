@@ -108,7 +108,10 @@ export const ConfigFileSchema = z
     pgbackrestStanza: z.string().trim().min(1).optional(),
     pgbackrestRepoPath: rawNonEmptyPathSchema.optional(),
     pgbackrestDockerContainer: z.string().trim().min(1).optional(),
-    pgbackrestDockerUser: z.string().trim().min(1).optional(),
+    pgbackrestDockerUser: z
+      .string()
+      .refine((v) => v.trim().length > 0, "Expected non-empty string")
+      .optional(),
     pgbackrestTimeout: z.number().int().min(1000).max(600000).optional(),
     allowPgbackrestRestore: z.boolean().optional(),
   })

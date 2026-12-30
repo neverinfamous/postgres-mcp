@@ -11,6 +11,7 @@ import {
   lstatSync,
   openSync,
   readSync,
+  type BigIntStats,
 } from "node:fs";
 import { dirname, parse, resolve } from "node:path";
 import { ConfigurationError } from "../types/index.js";
@@ -92,6 +93,69 @@ function mapReadError(err: unknown, label: string, displayPath: string): never {
   );
 }
 
+function assertLeafRegularFile(
+  resolvedPath: string,
+  label: string,
+  displayPath: string,
+): BigIntStats {
+  const preStat = lstatSync(resolvedPath, {
+    bigint: true,
+    throwIfNoEntry: false,
+  });
+  if (!preStat) {
+    throw new ConfigurationError(`${label} file not found: ${displayPath}`);
+  }
+  if (preStat.isSymbolicLink() || !preStat.isFile()) {
+    throw new ConfigurationError(
+      `${label} must be a regular non-symlink file: ${displayPath}`,
+    );
+  }
+  return preStat;
+}
+
+function verifyOpenedFileIdentity(
+  fd: number,
+  preStat: BigIntStats,
+  resolvedPath: string,
+  maxBytes: number,
+  label: string,
+  displayPath: string,
+): void {
+  const st = fstatSync(fd, { bigint: true });
+  if (!st.isFile()) {
+    throw new ConfigurationError(
+      `${label} must be a regular non-symlink file: ${displayPath}`,
+    );
+  }
+  if (
+    preStat.ino !== 0n &&
+    (st.dev !== preStat.dev || st.ino !== preStat.ino)
+  ) {
+    throw new ConfigurationError(
+      `${label} changed during read (TOCTOU mismatch): ${displayPath}`,
+    );
+  }
+  const postStat = lstatSync(resolvedPath, { bigint: true, throwIfNoEntry: false });
+  if (!postStat || postStat.isSymbolicLink() || !postStat.isFile()) {
+    throw new ConfigurationError(
+      `${label} must be a regular non-symlink file: ${displayPath}`,
+    );
+  }
+  if (
+    postStat.ino !== 0n &&
+    (st.dev !== postStat.dev || st.ino !== postStat.ino)
+  ) {
+    throw new ConfigurationError(
+      `${label} changed during read (TOCTOU mismatch): ${displayPath}`,
+    );
+  }
+  if (st.size > BigInt(maxBytes)) {
+    throw new ConfigurationError(
+      `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${displayPath}`,
+    );
+  }
+}
+
 /**
  * [BOUNDARY]: Reads a regular non-symlink file with unconditional `lstatSync`,
  * ancestor symlink checks, `O_NOFOLLOW` | `O_NONBLOCK`, `fstatSync` identity
@@ -128,36 +192,13 @@ export function readBoundedRegularFile(
   let fd: number | undefined;
   try {
     assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
+    const preStat = assertLeafRegularFile(resolved, label, safeDisplayPath);
 
     fd = openSync(
       resolved,
       constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
     );
-    const st = fstatSync(fd, { bigint: true });
-    if (!st.isFile()) {
-      throw new ConfigurationError(
-        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
-      );
-    }
-    const postStat = lstatSync(resolved, { bigint: true, throwIfNoEntry: false });
-    if (!postStat || postStat.isSymbolicLink() || !postStat.isFile()) {
-      throw new ConfigurationError(
-        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
-      );
-    }
-    if (
-      postStat.ino !== 0n &&
-      (st.dev !== postStat.dev || st.ino !== postStat.ino)
-    ) {
-      throw new ConfigurationError(
-        `${label} changed during read (TOCTOU mismatch): ${safeDisplayPath}`,
-      );
-    }
-    if (st.size > BigInt(maxBytes)) {
-      throw new ConfigurationError(
-        `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${safeDisplayPath}`,
-      );
-    }
+    verifyOpenedFileIdentity(fd, preStat, resolved, maxBytes, label, safeDisplayPath);
     return readFdBounded(fd, maxBytes, label, safeDisplayPath);
   } catch (err: unknown) {
     return mapReadError(err, label, safeDisplayPath);

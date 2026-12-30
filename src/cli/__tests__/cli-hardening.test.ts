@@ -7,7 +7,13 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -597,6 +603,36 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       expect(() => readBoundedRegularFile("a".repeat(4097), 64, "Sample")).toThrow(
         /character limit/,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects directories and dangling leaf symlinks before openSync", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-leaf-lstat-${randomUUID()}-`));
+    try {
+      expect(() => readBoundedRegularFile(dir, 64, "Sample")).toThrow(
+        /must be a regular non-symlink file/,
+      );
+      const linkPath = join(dir, "dangling.conf");
+      let created = false;
+      try {
+        symlinkSync(join(dir, "nonexistent-target"), linkPath);
+        created = true;
+      } catch (err: unknown) {
+        const code =
+          err instanceof Error && "code" in err && typeof err.code === "string"
+            ? err.code
+            : "";
+        if (code !== "EPERM" && code !== "EACCES") {
+          throw err;
+        }
+      }
+      if (created) {
+        expect(() => readBoundedRegularFile(linkPath, 64, "Sample")).toThrow(
+          /must be a regular non-symlink file/,
+        );
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
