@@ -210,10 +210,14 @@ function spawnBoundedProcess(
     };
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    const fail = (err: Error): void => {
+    const fail = (err: Error, preserveKillTimer = false): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeoutTimer);
+      if (preserveKillTimer) {
+        clearTimeout(timeoutTimer);
+      } else {
+        clearAllTimers();
+      }
       stdoutChunks.length = 0;
       stderrChunks.length = 0;
       child.stdout.destroy();
@@ -227,7 +231,7 @@ function spawnBoundedProcess(
         try { child.kill("SIGKILL"); } catch { /* exited */ }
       }, SIGKILL_GRACE_MS);
       forceKillTimer.unref();
-      fail(new TimeoutError(`pgBackRest command timed out after ${String(cfg.timeoutMs)}ms`));
+      fail(new TimeoutError(`pgBackRest command timed out after ${String(cfg.timeoutMs)}ms`), true);
     }, cfg.timeoutMs);
     timeoutTimer.unref();
 
@@ -246,7 +250,6 @@ function spawnBoundedProcess(
     child.stdout.on("data", (d: Buffer) => { onChunk(d, "stdout"); });
     child.stderr.on("data", (d: Buffer) => { onChunk(d, "stderr"); });
     child.on("error", (err: NodeJS.ErrnoException) => {
-      clearAllTimers();
       if (err.code === "ENOENT") {
         const message =
           cfg.dockerContainer !== undefined
