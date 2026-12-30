@@ -249,7 +249,7 @@ migration Tool Group (6 tools +1 for code mode)
 
 **2. Record-only (no execution):**
 
-- **pg_migration_record**: Record a test migration with version `"test-record-1.0"`, description, migrationSql: `"CREATE TABLE temp_record_only (id INT);"`, rollbackSql: `"DROP TABLE temp_record_only;"`, sourceSystem: `"test"`, appliedBy: `"agent"` — verify SHA-256 hash and returned record with `record.status = "recorded"` (NOT `"applied"`). Confirm `temp_record_only` does NOT exist (record-only doesn't execute SQL). Call again with same SQL and different version — verify it succeeds (duplicate hash check only blocks `status: 'applied'` entries, so recording the same SQL twice is allowed by design)
+- **pg_migration_record**: Record a test migration with version `"test-record-1.0"`, description, migrationSql: `"CREATE TABLE temp_record_only (id INT);"`, rollbackSql: `"DROP TABLE temp_record_only;"`, sourceSystem: `"test"`, appliedBy: `"agent"` — verify SHA-256 hash and returned record with `record.status = "recorded"` (NOT `"applied"`). Confirm `temp_record_only` does NOT exist (record-only doesn't execute SQL). Call again with same SQL and different version — verify it returns `success: false` with `code: "DUPLICATE_MIGRATION"` (duplicate hash check blocks both `status: 'applied'` and `status: 'recorded'` entries by design)
 
 **3. Apply migration — success path:**
 
