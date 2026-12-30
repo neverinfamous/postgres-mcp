@@ -251,7 +251,7 @@ Test tools against extreme parameters, zero-state inputs, and boundary sizing.
 1. `pg_role_list` → Supply `pattern: ""` empty-string filter. Verify whether handler returns all roles or clamps to safe default.
 2. `pg_role_create` → Create role with maximum-length name (63 chars, PostgreSQL identifier limit): `name: "stress_test_role_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`. Verify success and that `pg_role_attributes` returns the full name. Then drop it.
 3. `pg_role_rls_policies` → Call on `stress_rls_demo` table with zero policies. Verify clean empty array returned (not null, not error).
-4. `pg_role_grants` → Call on freshly-created `stress_test_role_empty` with zero grants. Verify response structure has empty arrays/objects — no null leakage.
+4. `pg_role_grants` → Call on freshly-created `stress_test_role_empty` with zero grants. Verify response structure has empty arrays/objects — no null leakage. Then drop `stress_test_role_empty` via `pg.roles.drop({name: "stress_test_role_empty"})`.
 
 ### Category 2: State Pollution & Idempotency
 

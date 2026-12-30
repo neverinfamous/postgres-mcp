@@ -258,7 +258,7 @@ Paths: `electronics`, `electronics.phones`, `electronics.phones.smartphones`, `e
 7. 🔴 `pg_ltree_query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error, code, category, recoverable}` handler error
 8. 🔴 `pg_ltree_subpath({})` → `{success: false, error, code, category, recoverable}` (Zod validation)
 9. `pg_ltree_create_extension()` → verify idempotent success
-10. `pg_ltree_convert_column({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first, `DROP` after) → verify column converted to `ltree`
+10. `pg_ltree_convert_column({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first) → verify column converted to `ltree`
 11. 🔴 `pg_ltree_convert_column({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 12. `pg_ltree_create_index({table: "temp_ltree_test", column: "path"})` (drop `temp_ltree_test` after) → verify GiST index created
 13. 🔴 `pg_ltree_create_index({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

@@ -276,7 +276,7 @@ stats Group (19 tools +1 for code mode)
 32. 🔴 `pg_stats_sampling({table: "test_measurements", sampleSize: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 33. 🔴 `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
-*(Code Mode `pg.stats.*` checklists live in `../test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md` and `stats-part2.md`.)*
+*(Code Mode `pg.stats.*` checklists live in `../test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md` and `../test-tool-groups-codemode/test-tool-group-codemode-stats-part2.md`.)*
 
 38. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify `{slope, intercept, rSquared}` regression statistics returned
 39. 🔴 `pg_stats_regression({})` → verify structured `VALIDATION_ERROR` (missing required `table`/`xColumn`/`yColumn`)

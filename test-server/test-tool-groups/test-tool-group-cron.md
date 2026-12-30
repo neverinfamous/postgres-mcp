@@ -259,4 +259,4 @@ cron Tool Group (8 tools +1 for code mode)
 13. `pg_cron_create_extension()` → verify `{success: true}` (idempotent when `pg_cron` is already installed, or structured error if `shared_preload_libraries` lacks `pg_cron`)
 14. 🔴 `pg_cron_create_extension({unexpectedKey: true})` → verify handler returns `{success: true}` (`CronCreateExtensionSchemaBase` is `z.object({})`, so MCP SDK strips unknown keys before the handler runs; no raw MCP error — `.strict()` rejection is verified in Code Mode)
 15. `pg_cron_schedule_in_database({jobName: "checklist_db_job", schedule: "0 0 * * *", command: "SELECT 1", database: "postgres"})` (unschedule after) → verify `{success: true}` and `jobId` returned
-16. 🔴 `pg_cron_schedule_in_database({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `schedule`, `command`/`sql`/`query`, and `database`/`db`; `jobName` is optional)
+16. 🔴 `pg_cron_schedule_in_database({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `schedule`, `command`/`sql`/`query`, `database`/`db`, and `jobName`/`name`)

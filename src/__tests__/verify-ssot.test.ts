@@ -17,7 +17,10 @@ import {
   validateGroupExamples,
   validateParamMaps,
 } from "../../scripts/verify-ssot-io.ts";
-import { collectToolReferenceSectionDrift } from "../../scripts/verify-ssot-probes.ts";
+import {
+  collectToolReferenceSectionDrift,
+  collectUnresolvedChecklistRefs,
+} from "../../scripts/verify-ssot-probes.ts";
 import {
   collectDirectToolInvocations,
   collectRelaxedCodeModeProbeDrift,
@@ -1351,6 +1354,36 @@ describe("scripts/verify-ssot.ts", () => {
       expect(collectToolReferenceSectionDrift(drifted, owner)).toEqual([
         "duplicate pg_read_query in ## core",
         "misgrouped pg_read_query in ## jsonb (expected core)",
+      ]);
+    });
+
+    it("detects truncated and unresolved backtick/markdown checklist refs while ignoring known docs and globs", () => {
+      const valid = new Set([
+        "test-server/test-tool-groups/test-tool-group-stats-part1.md",
+        "test-server/test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md",
+        "test-server/test-tool-groups-codemode/test-tool-group-codemode-stats-part2.md",
+      ]);
+      const sample = [
+        "See `../test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md` and `stats-part2.md`.",
+        "Broken sibling `../test-tool-groups-codemode/missing.md` and [link](../test-tool-groups-codemode/missing-link.md#sec).",
+        "Valid local `test-tool-group-stats-part1.md` and globs `../test-tool-groups/*.md` `src/constants/server-instructions/*.md`.",
+        "Known docs `AGENTS.md`, `code-map.md`, `Tool-Reference.md`, `README.md`.",
+      ].join("\n");
+      const hits = collectUnresolvedChecklistRefs("test-server/test-tool-groups", valid, [
+        { name: "test-tool-group-stats-part1.md", text: sample },
+      ]);
+      expect(hits).toEqual([
+        { file: "test-tool-group-stats-part1.md", line: 1, match: "stats-part2.md" },
+        {
+          file: "test-tool-group-stats-part1.md",
+          line: 2,
+          match: "../test-tool-groups-codemode/missing.md",
+        },
+        {
+          file: "test-tool-group-stats-part1.md",
+          line: 2,
+          match: "../test-tool-groups-codemode/missing-link.md",
+        },
       ]);
     });
   });

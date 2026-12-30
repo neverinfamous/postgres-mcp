@@ -16,7 +16,17 @@ import type { ParsedVerifyArgs, StaleCountHit } from "./verify-ssot-types.ts";
 
 const LINE_SPLIT_RE = /\r?\n/;
 const CHECKLIST_FILE_REF_RE =
-  /`((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?(?:test-tool-group(?:-codemode)?|test-tools-advanced)-[a-z0-9-]+\.md)`/g;
+  /`((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?[a-z0-9_-]+\.md)`/gi;
+const KNOWN_NON_CHECKLIST_DOCS = new Set([
+  "agents.md",
+  "changelog.md",
+  "code-map.md",
+  "readme.md",
+  "security.md",
+  "skill.md",
+  "test-preflight.md",
+  "tool-reference.md",
+]);
 const MARKDOWN_CHECKLIST_LINK_RE =
   /\]\(((?:\.\.\/(?:test-tool-groups|test-tool-groups-codemode|test-advanced)\/)?[a-z0-9_-]+\.md(?:#[a-z0-9_-]+)?)\)/gi;
 const DIRECT_UNKNOWN_KEY_PROBE_RE =
@@ -82,12 +92,13 @@ export function collectRelaxedCodeModeProbeDrift(
 }
 
 /**
- * Flag backtick checklist file references (`test-tool-group-*.md`,
- * `test-tool-group-codemode-*.md`, `test-tools-advanced-*.md`, with optional
- * sibling `../<suite>/` prefix) and relative Markdown sibling links
- * (`](../<suite>/<file>.md[#<anchor>])`, stripping any `#<anchor>` fragment
+ * Flag non-glob backticked `.md` refs (`<file>.md` or `../<suite>/<file>.md`,
+ * skipping `KNOWN_NON_CHECKLIST_DOCS` only for slashless backticked refs) and
+ * relative Markdown links (`](<file>.md[#<anchor>])` or
+ * `](../<suite>/<file>.md[#<anchor>])`, stripping any `#<anchor>` fragment
  * before resolution) that do not resolve to an existing file in
- * `validSuiteFilePaths` relative to `suiteDir`.
+ * `validSuiteFilePaths` relative to `suiteDir`. `<suite>` is restricted to the
+ * three test suite directories.
  */
 export function collectUnresolvedChecklistRefs(
   suiteDir: string,
@@ -105,6 +116,9 @@ export function collectUnresolvedChecklistRefs(
       while ((match = CHECKLIST_FILE_REF_RE.exec(line)) !== null) {
         const ref = match[1];
         if (ref === undefined) continue;
+        if (!ref.includes("/") && KNOWN_NON_CHECKLIST_DOCS.has(ref.toLowerCase())) {
+          continue;
+        }
         const resolved = path.posix.normalize(`${normalizedSuiteDir}/${ref}`);
         if (!validSuiteFilePaths.has(resolved)) {
           hits.push({ file: file.name, line: idx + 1, match: ref });

@@ -258,7 +258,7 @@ Paths: `electronics`, `electronics.phones`, `electronics.phones.smartphones`, `e
 
 9. `pg.ltree.createExtension()` → verify idempotent `{success: true}`
 10. 🔴 `pg.ltree.createExtension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
-11. `pg.ltree.convertColumn({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first, `DROP` after) → verify column converted to `ltree`
+11. `pg.ltree.convertColumn({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first) → verify column converted to `ltree`
 12. 🔴 `pg.ltree.convertColumn({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 13. `pg.ltree.createIndex({table: "temp_ltree_test", column: "path"})` (drop `temp_ltree_test` after) → verify GiST index created
 14. 🔴 `pg.ltree.createIndex({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

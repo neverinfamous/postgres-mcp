@@ -262,7 +262,7 @@ Test distance calculations between cities (e.g., New York ↔ London).
 9. `pg_intersection({table: "test_locations", column: "location", geometry: "POLYGON((-75 40, -73 40, -73 42, -75 42, -75 40))"})` → verify intersecting rows returned
 10. 🔴 `pg_intersection({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 11. `pg_postgis_create_extension()` → verify idempotent success
-12. `pg_geometry_column({table: "temp_geo_test", column: "geom", srid: 4326})` (create `temp_geo_test(id serial primary key)` first, `DROP` after) → verify column added
+12. `pg_geometry_column({table: "temp_geo_test", column: "geom", srid: 4326})` (create `temp_geo_test(id serial primary key)` first) → verify column added
 13. 🔴 `pg_geometry_column({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 14. `pg_spatial_index({table: "temp_geo_test", column: "geom"})` (drop `temp_geo_test` after) → verify GiST index created
 15. 🔴 `pg_spatial_index({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`

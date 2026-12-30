@@ -258,7 +258,7 @@ vector Tool Group (16 tools +1 for code mode)
 7. 🔴 `pg_vector_insert({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (missing required `table`, `column`, and `vector`)
 8. `pg_vector_create_extension()` → verify `{success: true}` (idempotent when `pgvector` is already installed)
 9. 🔴 `pg_vector_create_extension({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error
-10. `pg_vector_add_column({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first, `DROP` after) → verify vector column added
+10. `pg_vector_add_column({table: "temp_vec_test", column: "emb2", dimensions: 3})` (create `temp_vec_test(id serial primary key)` first) → verify vector column added
 11. 🔴 `pg_vector_add_column({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 12. `pg_vector_create_index({table: "temp_vec_test", column: "emb2", type: "hnsw", metric: "cosine"})` (drop `temp_vec_test` after) → verify HNSW index created
 13. 🔴 `pg_vector_create_index({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
