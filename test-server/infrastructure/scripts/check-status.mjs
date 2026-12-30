@@ -63,7 +63,7 @@ const inspectRaw = await runDocker(
   [
     "inspect",
     "--format",
-    '{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}\t{{.Created}}\t{{index .Config.Labels "org.opencontainers.image.revision"}}\t{{index .Config.Labels "com.datadoghq.ad.instances"}}',
+    '{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}\t{{.Created}}\t{{index .Config.Labels "org.opencontainers.image.revision"}}\t{{json (index .Config.Labels "com.datadoghq.ad.instances")}}',
     ...inspectTargets,
   ],
   { allowPartialStdout: true }
@@ -259,10 +259,11 @@ if (ddRunning) {
   let checkedCount = 0;
   for (const name of vhostTargets) {
     const rawInstances = containerInfo.get(name)?.adInstances ?? "";
-    if (!rawInstances || rawInstances === "<no value>") continue;
+    if (!rawInstances || rawInstances === "null" || rawInstances === "<no value>") continue;
     checkedCount++;
     try {
-      const instances = JSON.parse(rawInstances);
+      const decoded = JSON.parse(rawInstances);
+      const instances = typeof decoded === "string" ? JSON.parse(decoded) : decoded;
       if (!Array.isArray(instances) || instances.length === 0) {
         unpinned.push(name);
         continue;
