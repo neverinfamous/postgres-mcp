@@ -15,7 +15,7 @@ export const coerceNumber = coerceStrictNumber;
 export const FiniteNumberArray = z
   .array(z.number())
   .max(16_000)
-  .superRefine((arr: number[], ctx) => {
+  .superRefine((arr, ctx) => {
     let invalidIndexes: number[] | undefined;
     for (let i = 0; i < arr.length; i++) {
       if (!Number.isFinite(arr[i])) {
@@ -26,7 +26,7 @@ export const FiniteNumberArray = z
 
     if (invalidIndexes !== undefined) {
       const invalidValues = invalidIndexes
-        .map((i: number) => String(arr[i]))
+        .map((i) => String(arr[i]))
         .join(", ");
       ctx.addIssue({
         code: "custom",

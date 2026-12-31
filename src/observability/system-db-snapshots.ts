@@ -179,7 +179,7 @@ export function queryAuditDeltaRowsFromDb(
   const safeAfterId = Number.isFinite(afterId)
     ? Math.max(0, Math.trunc(afterId))
     : 0;
-  const rows: unknown[] = prepareCached(`
+  const rows = prepareCached(`
     SELECT id, requestId, tool, durationMs, success, inputTokens, tokenEstimate, errorCategory
     FROM audit_logs
     WHERE id > ?

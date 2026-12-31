@@ -362,72 +362,50 @@ function preprocessCreateTableParams(input: unknown): unknown {
 // Transformed schema with alias resolution and preprocessing
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
-  .transform((data, ctx) => {
-    const columns: {
-      name: string;
-      type: string;
-      nullable: boolean | undefined;
-      primaryKey: boolean | undefined;
-      unique: boolean | undefined;
-      default: string | undefined;
-      check: string | undefined;
-      references:
-        | {
-            table: string;
-            column: string;
-            onDelete?: string;
-            onUpdate?: string;
-          }
-        | undefined;
-    }[] = [];
-
+  .superRefine((data, ctx) => {
     for (const col of data.columns ?? []) {
       const refResult = parseColumnReference(col.references);
       if (!refResult.ok) {
+        ctx.addIssue({ code: "custom", message: refResult.message, path: ["columns"] });
+        return;
+      }
+    }
+    for (const c of data.constraints ?? []) {
+      if (c.type !== "check" && c.type !== "unique") {
         ctx.addIssue({
           code: "custom",
-          message: refResult.message,
-          path: ["columns"],
+          message: `Invalid constraint type '${c.type}'. Expected 'check' or 'unique'.`,
+          path: ["constraints"],
         });
-        return z.NEVER;
+        return;
       }
-
-      const defaultValue = resolveColumnDefault(
-        col.default ?? col.defaultValue,
-      );
-
-      columns.push({
+    }
+  })
+  .transform((data) => {
+    const columns = (data.columns ?? []).map((col) => {
+      const refResult = parseColumnReference(col.references);
+      return {
         name: col.name,
         type: col.type,
         nullable: col.nullable ?? (col.notNull === true ? false : undefined),
         primaryKey: col.primaryKey,
         unique: col.unique,
-        default: defaultValue,
+        default: resolveColumnDefault(col.default ?? col.defaultValue),
         check: col.check,
-        references: refResult.value,
-      });
-    }
-
+        references: refResult.ok ? refResult.value : undefined,
+      };
+    });
     const validConstraints: {
       name?: string | undefined;
       type: "check" | "unique";
       expression?: string | undefined;
       columns?: string[] | undefined;
     }[] = [];
-    if (data.constraints !== undefined) {
-      for (const c of data.constraints) {
-        if (c.type !== "check" && c.type !== "unique") {
-          ctx.addIssue({
-            code: "custom",
-            message: `Invalid constraint type '${c.type}'. Expected 'check' or 'unique'.`,
-            path: ["constraints"],
-          });
-          return z.NEVER;
-        }
+    for (const c of data.constraints ?? []) {
+      if (c.type === "check" || c.type === "unique") {
         validConstraints.push({ ...c, type: c.type });
       }
     }
-
     return {
       name: data.table ?? data.tableName ?? data.name ?? "",
       schema: data.schema,

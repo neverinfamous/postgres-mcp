@@ -145,7 +145,7 @@ export function mapPersistedCacheRow(
 }
 
 function ensureAuditLogsV2Columns(db: Database): void {
-  const colsRaw: unknown = db.pragma("table_info(audit_logs)");
+  const colsRaw = db.pragma("table_info(audit_logs)");
   const colNames = new Set<string>();
   if (Array.isArray(colsRaw)) {
     for (const c of colsRaw) {
@@ -230,7 +230,7 @@ const SYSTEM_DB_SCHEMA_DDL = `
     `;
 
 export function initializeSystemDbSchema(db: Database): void {
-  const versionRaw: unknown = db.pragma("user_version", { simple: true });
+  const versionRaw = db.pragma("user_version", { simple: true });
   if (
     typeof versionRaw === "number" &&
     versionRaw >= CURRENT_SYSTEM_DB_SCHEMA_VERSION

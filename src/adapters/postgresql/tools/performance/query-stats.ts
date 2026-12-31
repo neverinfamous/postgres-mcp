@@ -72,7 +72,7 @@ async function handleStatStatements(
     );
     const nonce = createResponseFenceNonce();
     const statements = (result.rows ?? []).map(
-      (row: Record<string, unknown>) => {
+      (row) => {
         const { query, queryTruncated } = formatSafeTruncatedQuery(
           row["query"],
           truncateLen,
@@ -226,7 +226,7 @@ export function createStatActivityTool(
         const slicedRows = truncated ? allRows.slice(0, limit) : allRows;
 
         const nonce = createResponseFenceNonce();
-        const connections = slicedRows.map((row: Record<string, unknown>) =>
+        const connections = slicedRows.map((row) =>
           formatActivityConnectionRow(row, truncateLen, nonce),
         );
         const bgCount =
@@ -285,7 +285,7 @@ async function handleQueryPlanStats(
     );
     const nonce = createResponseFenceNonce();
     const queryPlanStats = (result.rows ?? []).map(
-      (row: Record<string, unknown>) => {
+      (row) => {
         const { query, queryTruncated } = formatSafeTruncatedQuery(
           row["query"],
           truncateLen,

@@ -153,7 +153,7 @@ export function registerSingleResource(
       ...(resource.annotations && { annotations: resource.annotations }),
       cacheHint,
     },
-    async (uri: URL) => {
+    async (uri) => {
       const uriStr = uri.toString();
       const text = await invokeResourceSafely(adapter, resource, uriStr);
       metrics.recordResourceRead(

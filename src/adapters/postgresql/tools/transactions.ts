@@ -360,12 +360,11 @@ async function executeTransactionStatements(
       stmt.sql,
       stmt.params,
     );
+    const rawRowsAffected: unknown = result.rowsAffected;
+    const rowsAffected = typeof rawRowsAffected === "number" ? rawRowsAffected : typeof rawRowsAffected === "string" && /^\d+$/.test(rawRowsAffected.trim()) && Number.isSafeInteger(Number(rawRowsAffected.trim())) ? Number(rawRowsAffected.trim()) : 0;
     results.push({
       sql: redactPgSqlLiterals(stmt.sql),
-      rowsAffected:
-        typeof result.rowsAffected === "string"
-          ? Number.parseInt(result.rowsAffected, 10)
-          : (result.rowsAffected ?? 0),
+      rowsAffected,
       rowCount: result.rows?.length ?? 0,
       ...(result.rows &&
         result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),

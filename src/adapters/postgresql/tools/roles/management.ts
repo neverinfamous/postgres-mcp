@@ -132,7 +132,7 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(query, queryParams);
         const nonce = createResponseFenceNonce();
         const roles = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
+          (row) => ({
             name: fenceMetadataIdentifier(asString(row["name"]), nonce),
             login: asBoolean(row["login"]),
             superuser: asBoolean(row["superuser"]),

@@ -194,7 +194,7 @@ async function handleConnectionPoolOptimize(
           }
         : null,
       config,
-      waitEvents: (waitEvents.rows ?? []).map((row: Record<string, unknown>) => ({
+      waitEvents: (waitEvents.rows ?? []).map((row) => ({
         ...row,
         count: toNum(row["count"]),
       })),

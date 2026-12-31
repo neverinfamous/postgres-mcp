@@ -346,7 +346,7 @@ export function registerDynamicTableResource(
       annotations: { audience: ["user", "assistant"], priority: 0.8 },
       cacheHint: { ttlMs: TABLE_SCHEMA_TTL_MS, cacheScope: "private" },
     },
-    async (uri: URL, variables: Variables) => {
+    async (uri, variables: Variables) => {
       const payload = await readDynamicTablePayload(adapter, uri, variables);
       const text = payload.contents[0]?.text ?? "";
       metrics.recordResourceRead(

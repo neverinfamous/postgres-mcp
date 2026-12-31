@@ -226,7 +226,7 @@ export function registerHelpResources(
       annotations: { audience: ["assistant"], priority: 0.8 },
       cacheHint: { ttlMs: HELP_TTL_MS, cacheScope: "public" },
     },
-    (uri: URL, variables: Variables) => {
+    (uri, variables: Variables) => {
       enforceReadAuth(uri.href, adapter.getConnectedDatabaseName());
       const { payload, byteLength } = buildHelpGroupPayload(
         adapter,

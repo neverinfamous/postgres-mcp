@@ -65,7 +65,7 @@ export function appendViewExcludeConditions(
   queryParams: unknown[],
   conditions: string[],
 ): void {
-  const normalizedExclude = exclude.flatMap((s: string) => {
+  const normalizedExclude = exclude.flatMap((s) => {
     const alias = EXTENSION_ALIASES.get(s);
     return alias !== undefined && alias !== s ? [s, alias] : [s];
   });

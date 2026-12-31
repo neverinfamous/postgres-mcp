@@ -109,7 +109,7 @@ async function handleIndexStats(
       queryParams,
     );
     const nonce = createResponseFenceNonce();
-    const indexes = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+    const indexes = (result.rows ?? []).map((row) => ({
       ...row,
       ...(typeof row["schemaname"] === "string"
         ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }
@@ -184,7 +184,7 @@ async function handleTableStats(
       queryParams,
     );
     const nonce = createResponseFenceNonce();
-    const tables = (result.rows ?? []).map((row: Record<string, unknown>) => {
+    const tables = (result.rows ?? []).map((row) => {
       const mapped: Record<string, unknown> = {
         ...row,
         ...(typeof row["schemaname"] === "string"
@@ -283,7 +283,7 @@ async function handleVacuumStats(
       queryParams,
     );
     const nonce = createResponseFenceNonce();
-    const tables = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+    const tables = (result.rows ?? []).map((row) => ({
       ...row,
       ...(typeof row["schemaname"] === "string"
         ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }

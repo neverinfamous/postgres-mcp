@@ -49,7 +49,7 @@ function formatFencedPlan(
   const raw =
     rows
       ?.map((r) => {
-        const val: unknown = Object.values(r)[0];
+        const val = Object.values(r)[0];
         return typeof val === "string"
           ? val
           : typeof val === "number" || typeof val === "boolean"

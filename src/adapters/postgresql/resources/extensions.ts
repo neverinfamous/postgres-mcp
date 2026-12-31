@@ -137,7 +137,7 @@ export function createExtensionsResource(
         ),
       );
       const installedNames = (installedResult.rows ?? []).map(
-        (e: Record<string, unknown>) => asString(e["extname"]),
+        (e) => asString(e["extname"]),
       );
       const available = (availableResult.rows ?? []).map((row) =>
         fenceExtensionRow(row, ["name"], ["default_version", "comment"], nonce),

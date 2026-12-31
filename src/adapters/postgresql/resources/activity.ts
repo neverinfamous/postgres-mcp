@@ -242,7 +242,7 @@ export function createActivityResource(
       const rowUntrusted: string[] = [];
       const rows = rawRows
         .slice(0, 100)
-        .map((r: Record<string, unknown>) =>
+        .map((r) =>
           sanitizeActivityRow(r, rowUntrusted, nonce),
         );
       const untrustedQueries = [...rowUntrusted, ...rawUntrusted];

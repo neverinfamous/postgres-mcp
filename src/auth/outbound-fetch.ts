@@ -173,7 +173,7 @@ export async function readBoundedText(
     return text;
   }
 
-  const rawJson: unknown = await response.json();
+  const rawJson = await response.json();
   const serialized = JSON.stringify(rawJson);
   if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
     throw new Error(

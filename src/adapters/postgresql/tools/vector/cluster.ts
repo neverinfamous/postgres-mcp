@@ -65,7 +65,7 @@ async function runKMeansIterations(
       const result = await adapter.executeQuery(clusterSql, [centroids]);
       iterationsRun = iterIndex + 1;
       const nextCentroids = (result.rows ?? [])
-        .map((r: Record<string, unknown>) => asString(r["new_centroid"]))
+        .map((r) => asString(r["new_centroid"]))
         .sort();
       const iterConverged =
         nextCentroids.length === centroids.length &&

@@ -83,7 +83,7 @@ export async function diagnoseSlowQueries(
   `);
 
   const nonce = createResponseFenceNonce();
-  const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+  const queries = (result.rows ?? []).map((row) => ({
     ...sanitizeRowStrings(row, ["usename", "datname"], nonce),
     ...("query_preview" in row
       ? { query_preview: fenceSqlField(row["query_preview"], nonce, 200) }
@@ -135,7 +135,7 @@ export async function diagnoseBlockingLocks(
   `);
 
   const nonce = createResponseFenceNonce();
-  const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+  const blocked = (result.rows ?? []).map((row) => ({
     ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"], nonce),
     ...("blocked_query" in row
       ? { blocked_query: fenceSqlField(row["blocked_query"], nonce, 200) }

@@ -231,7 +231,7 @@ export class SystemDb {
     const stmt = this.prepareCached(
       "SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?",
     );
-    const rows: unknown[] = stmt.all(safeLimit);
+    const rows = stmt.all(safeLimit);
     return rows.map((r) => mapSqliteRowToAuditEntry(r));
   }
 

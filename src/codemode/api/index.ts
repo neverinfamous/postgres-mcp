@@ -7,7 +7,6 @@
 
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import type { ToolDefinition } from "../../types/index.js";
-import type { AuditInterceptor } from "../../audit/index.js";
 import { METHOD_ALIASES, GROUP_EXAMPLES } from "./maps.js";
 import { TOP_LEVEL_ALIASES } from "./aliases.js";
 import { createGroupApi, toolNameToMethodName } from "./group-api.js";
@@ -89,7 +88,7 @@ export class PgApi {
           (effectiveAllowed === null || effectiveAllowed.has(t.name)),
       );
     this.toolsByGroup = this.groupTools(allTools);
-    const audit: AuditInterceptor | null = adapter.getAuditInterceptor();
+    const audit = adapter.getAuditInterceptor();
     const mk = (
       group: string,
     ): Record<string, (...args: unknown[]) => Promise<unknown>> =>

@@ -108,7 +108,7 @@ async function queryUnusedIndexesSummary(
   );
   const nonce = createResponseFenceNonce();
   const bySchema = (summaryResult.rows ?? []).map(
-    (row: Record<string, unknown>) => ({
+    (row) => ({
       schema:
         typeof row["schemaname"] === "string"
           ? fenceMetadataIdentifier(row["schemaname"], nonce)

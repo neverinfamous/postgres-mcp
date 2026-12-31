@@ -63,66 +63,65 @@ const CopyExportSchemaParser = CopyExportSchemaBase.extend({
 /**
  * Transformed schema with alias resolution, table shortcut, and schema.table parsing.
  */
-export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) => {
+function resolveCopyExportInputs(input: z.output<typeof CopyExportSchemaParser>): {
+  query: string | undefined;
+  hasQuery: boolean;
+  effectiveLimit: number;
+} {
   const rawQuery =
     input.query !== undefined && input.query.trim() !== ""
       ? input.query
       : input.sql;
   const normalizedQuery = rawQuery?.trim();
   const hasQuery = normalizedQuery !== undefined && normalizedQuery !== "";
-  let query = hasQuery ? normalizedQuery : undefined;
-  let conflictWarning: string | undefined;
-
-  if (hasQuery && input.table !== undefined) {
-    conflictWarning =
-      "Both query and table parameters provided. Using query parameter (table ignored).";
-  }
-
-  // Resolve effective limit:
-  // - undefined = use DEFAULT_EXPORT_LIMIT (500)
-  // - 0 = MAX_EXPORT_LIMIT (10000)
-  // - positive number = user-specified limit (<= MAX_EXPORT_LIMIT)
+  // - undefined = DEFAULT_EXPORT_LIMIT (500); 0 = MAX_EXPORT_LIMIT (10000); >0 = user limit
   const effectiveLimit =
     input.limit === undefined
       ? DEFAULT_EXPORT_LIMIT
       : input.limit === 0
         ? MAX_EXPORT_LIMIT
         : input.limit;
+  return { query: hasQuery ? normalizedQuery : undefined, hasQuery, effectiveLimit };
+}
 
-  // Record whether limit defaulted to DEFAULT_EXPORT_LIMIT
-  let usedDefaultLimit = false;
+export const CopyExportSchema = CopyExportSchemaParser.superRefine(
+  (input, ctx) => {
+    const { hasQuery, effectiveLimit } = resolveCopyExportInputs(input);
+    if (!hasQuery && input.table !== undefined) {
+      const resolved = resolveCopyExportTableQuery(
+        input.table,
+        input.schema,
+        effectiveLimit,
+      );
+      if (!resolved.ok) {
+        ctx.addIssue({ code: "custom", message: resolved.message, path: resolved.path });
+      }
+      return;
+    }
+    if (!hasQuery) {
+      ctx.addIssue({ code: "custom", message: "Either query/sql or table parameter is required" });
+    }
+  },
+).transform((input) => {
+  const { query: rawQuery, hasQuery, effectiveLimit } = resolveCopyExportInputs(input);
+  let query = rawQuery ?? "";
+  const conflictWarning =
+    hasQuery && input.table !== undefined
+      ? "Both query and table parameters provided. Using query parameter (table ignored)."
+      : undefined;
 
   if (!hasQuery && input.table !== undefined) {
-    const resolved = resolveCopyExportTableQuery(
-      input.table,
-      input.schema,
-      effectiveLimit,
-      ctx,
-    );
-    if (resolved === z.NEVER) return z.NEVER;
-    query = resolved;
-    if (input.limit === undefined) {
-      usedDefaultLimit = true;
-    }
-  } else if (query !== undefined) {
+    const resolved = resolveCopyExportTableQuery(input.table, input.schema, effectiveLimit);
+    if (resolved.ok) query = resolved.query;
+  } else if (hasQuery) {
     query = enforceQueryExportLimit(query, effectiveLimit);
-    if (input.limit === undefined) {
-      usedDefaultLimit = true;
-    }
   }
 
-  if (query === undefined || query === "") {
-    ctx.addIssue({
-      code: "custom",
-      message: "Either query/sql or table parameter is required",
-    });
-    return z.NEVER;
-  }
   return {
     ...input,
     query,
     conflictWarning,
-    usedDefaultLimit,
+    usedDefaultLimit: input.limit === undefined,
     effectiveLimit,
   };
 });

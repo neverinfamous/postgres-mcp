@@ -324,7 +324,7 @@ async function handleSensitiveTables(
       };
     }
 
-    const likePatterns = patterns.map((p: string) => `%${escapeLikePattern(p)}%`);
+    const likePatterns = patterns.map((p) => `%${escapeLikePattern(p)}%`);
     const result = await adapter.executeQuery(SENSITIVE_COLUMNS_SQL, [
       schema ?? "public",
       likePatterns,

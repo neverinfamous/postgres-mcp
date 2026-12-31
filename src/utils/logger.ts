@@ -230,7 +230,7 @@ export class Logger {
    * @param sanitizedInput - A fully sanitized string safe for logging
    */
   private writeToStderr(sanitizedInput: string): void {
-    const untaintedOutput: string = sanitizedInput.slice(0);
+    const untaintedOutput = sanitizedInput.slice(0);
     console.error(untaintedOutput);
   }
 

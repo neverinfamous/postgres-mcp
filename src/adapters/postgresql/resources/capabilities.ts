@@ -303,7 +303,7 @@ export function createCapabilitiesResource(
       ]);
       const pgVersion = versionResult.rows?.[0]?.["version"] ?? "Unknown";
       const extensions = extResult.rows ?? [];
-      const installedNames = extensions.map((e: Record<string, unknown>) =>
+      const installedNames = extensions.map((e) =>
         asString(e["extname"]),
       );
 

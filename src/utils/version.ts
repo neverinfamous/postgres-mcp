@@ -29,6 +29,6 @@ const pkgPath = findPackageJsonPath(__dirname);
 const parsedPkg: unknown = JSON.parse(readFileSync(pkgPath, "utf-8"));
 
 /** Package version sourced from package.json (single source of truth) */
-export const VERSION: string = isRecord(parsedPkg)
+export const VERSION = isRecord(parsedPkg)
   ? asString(parsedPkg["version"])
   : "";

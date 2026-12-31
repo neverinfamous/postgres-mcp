@@ -4,19 +4,21 @@
  * [INTENT]: Isolated SQL query resolution and LIMIT enforcement helpers for `CopyExportSchema`.
  */
 
-import { z } from "zod";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
 import {
   findLastTopLevelSemicolon,
   tokenizePgSql,
 } from "../../../utils/pg-sql-lexer.js";
 
+export type CopyExportTableQueryResult =
+  | { ok: true; query: string }
+  | { ok: false; message: string; path: string[] };
+
 export function resolveCopyExportTableQuery(
   table: string,
   explicitSchema: string | undefined,
   effectiveLimit: number,
-  ctx: z.RefinementCtx,
-): string | typeof z.NEVER {
+): CopyExportTableQueryResult {
   // Split as schema.table only when there are exactly two non-empty dot-separated parts;
   // reject malformed dot-separated names or conflicting explicit schemas immediately.
   let tableName = table;
@@ -29,23 +31,21 @@ export function resolveCopyExportTableQuery(
   if (table.includes(".")) {
     const parts = table.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      ctx.addIssue({
-        code: "custom",
+      return {
+        ok: false,
         message: `Invalid qualified table name "${table}". Use "schema.table" or separate schema and table parameters.`,
         path: ["table"],
-      });
-      return z.NEVER;
+      };
     }
     if (
       normalizedExplicitSchema !== undefined &&
       normalizedExplicitSchema !== parts[0]
     ) {
-      ctx.addIssue({
-        code: "custom",
+      return {
+        ok: false,
         message: `Conflicting schema "${normalizedExplicitSchema}" and qualified table "${table}"`,
         path: ["schema"],
-      });
-      return z.NEVER;
+      };
     }
     schemaName = parts[0];
     tableName = parts[1];
@@ -53,14 +53,16 @@ export function resolveCopyExportTableQuery(
 
   try {
     // [INTENT]: Fetch effectiveLimit + 1 sentinel row so the handler detects truncation without COUNT(*).
-    return `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit + 1)}`;
+    return {
+      ok: true,
+      query: `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit + 1)}`,
+    };
   } catch (err: unknown) {
-    ctx.addIssue({
-      code: "custom",
+    return {
+      ok: false,
       message: err instanceof Error ? err.message : String(err),
       path: ["table"],
-    });
-    return z.NEVER;
+    };
   }
 }
 

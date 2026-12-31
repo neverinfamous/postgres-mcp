@@ -95,10 +95,10 @@ async function handleSslStatus(
       const rawSslRows = sslResult.rows ?? [];
       const truncated = rawSslRows.length > 50;
       const connections = fenceSslConnections(truncated ? rawSslRows.slice(0, 50) : rawSslRows);
-      const sslCount = connections.filter((r: Record<string, unknown>) => r["ssl"] === true).length;
+      const sslCount = connections.filter((r) => r["ssl"] === true).length;
 
       const configuration: Record<string, unknown> = Object.fromEntries(
-        (configResult.rows ?? []).map((r: Record<string, unknown>) => {
+        (configResult.rows ?? []).map((r) => {
           const name = asString(r["name"]);
           return [name, redactPgSettingValue(name, asString(r["setting"]))];
         }),
@@ -197,7 +197,7 @@ async function handleEncryptionStatus(
     ]);
 
     const settings: Record<string, unknown> = Object.fromEntries(
-      (settingsResult.rows ?? []).map((r: Record<string, unknown>) => {
+      (settingsResult.rows ?? []).map((r) => {
         const name = asString(r["name"]);
         return [name, redactPgSettingValue(name, asString(r["setting"]))];
       }),

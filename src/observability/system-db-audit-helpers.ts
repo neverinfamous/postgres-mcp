@@ -113,7 +113,7 @@ export function resolvePruneCutoffId(
   limit: number,
 ): number | null {
   assertAllowedPruneTable(table);
-  const cutoff: unknown = prepareCached(
+  const cutoff = prepareCached(
     `SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
   ).get(limit);
   return isRecord(cutoff) && typeof cutoff["id"] === "number"
@@ -238,7 +238,7 @@ export function executeAuditLogSearch(
       LEFT JOIN audit_logs a ON a.id = p.id
       ORDER BY a.timestamp DESC, a.id DESC
     `;
-    const rows: unknown[] = prepareCached(singlePassSql).all(
+    const rows = prepareCached(singlePassSql).all(
       ...params,
       limit,
       offset,
@@ -251,7 +251,7 @@ export function executeAuditLogSearch(
     return { entries, totalCount };
   }
 
-  const countRow: unknown = prepareCached(
+  const countRow = prepareCached(
     `SELECT COUNT(*) AS c FROM audit_logs ${whereSql}`,
   ).get(...params);
   const totalCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
@@ -269,7 +269,7 @@ export function executeAuditLogSearch(
     CROSS JOIN audit_logs a ON a.id = top_ids.id
     ORDER BY a.timestamp DESC, a.id DESC
   `;
-  const rows: unknown[] = prepareCached(dataSql).all(
+  const rows = prepareCached(dataSql).all(
     ...params,
     limit,
     offset,

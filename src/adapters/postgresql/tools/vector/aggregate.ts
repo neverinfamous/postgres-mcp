@@ -113,7 +113,7 @@ async function runGroupedVectorAggregate(
 
   const result = await executeReadOnlyQuery(adapter, sql);
   let groups =
-    result.rows?.map((row: Record<string, unknown>) => {
+    result.rows?.map((row) => {
       const vec = parseVector(row["average_vector"]);
       return {
         group_key: row["group_key"],

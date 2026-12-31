@@ -113,7 +113,7 @@ async function runPerformanceBenchmark(
   }
 
   const vectorPattern = /\[[\d.,\s+\-eE]+\]'::vector/g;
-  const rows = (benchResult.rows ?? []).map((row: Record<string, unknown>) => {
+  const rows = (benchResult.rows ?? []).map((row) => {
     const planLine = asOptionalString(row["QUERY PLAN"]);
     if (planLine !== undefined) {
       const redactedLine = planLine.replace(

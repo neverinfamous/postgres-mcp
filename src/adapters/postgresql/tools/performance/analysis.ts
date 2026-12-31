@@ -87,7 +87,7 @@ export function createSeqScanTablesTool(
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
         const nonce = createResponseFenceNonce();
-        const tables = (result.rows ?? []).map(({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
+        const tables = (result.rows ?? []).map(({ total_count: _tc, ...rest }) => ({
           ...rest,
           ...(typeof rest["schemaname"] === "string" ? { schemaname: fenceMetadataIdentifier(rest["schemaname"], nonce) } : {}),
           ...(typeof rest["table_name"] === "string" ? { table_name: fenceMetadataIdentifier(rest["table_name"], nonce) } : {}),
@@ -245,7 +245,7 @@ async function handleIndexRecommendations(
 
     const result = await adapter.executeQuery(sql, statsParams);
     const nonce = createResponseFenceNonce();
-    const recommendations = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+    const recommendations = (result.rows ?? []).map((row) => ({
       ...row,
       ...(typeof row["schemaname"] === "string" ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) } : {}),
       ...(typeof row["table_name"] === "string" ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) } : {}),

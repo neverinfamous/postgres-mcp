@@ -42,8 +42,54 @@ export const VectorSearchSchemaBase = z.object({
 export const VectorSearchSchema = VectorSearchSchemaBase.extend({
   vector: FiniteNumberArray.optional(),
   queryVector: FiniteNumberArray.optional(),
-}).transform(
-  (data, ctx) => {
+})
+  .superRefine((data, ctx) => {
+    const rawLimit =
+      data.limit !== undefined ? coerceNumber(data.limit) : undefined;
+    if (
+      rawLimit !== undefined &&
+      (typeof rawLimit !== "number" ||
+        !Number.isSafeInteger(rawLimit) ||
+        rawLimit <= 0 ||
+        rawLimit > 1000)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `limit must be an integer between 1 and 1000, received: ${String(data.limit)}`,
+        path: ["limit"],
+      });
+      return;
+    }
+
+    const validDistanceMetric =
+      data.distanceMetric === "cosine" ||
+      data.distanceMetric === "l2" ||
+      data.distanceMetric === "inner_product"
+        ? data.distanceMetric
+        : undefined;
+    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product`,
+        path: ["distanceMetric"],
+      });
+      return;
+    }
+    const resolvedMetric = data.metric ?? validDistanceMetric;
+    if (
+      resolvedMetric !== undefined &&
+      resolvedMetric !== "cosine" &&
+      resolvedMetric !== "l2" &&
+      resolvedMetric !== "inner_product"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
+        path: ["metric"],
+      });
+    }
+  })
+  .transform((data) => {
     let resolvedTable = data.table ?? data.tableName ?? "";
     let resolvedSchema = data.schema;
     // [INVARIANT]: Keep conflicting explicit schema and embedded schema.table intact so downstream OAuth scope authorization sees both.
@@ -61,64 +107,33 @@ export const VectorSearchSchema = VectorSearchSchemaBase.extend({
 
     const rawLimit =
       data.limit !== undefined ? coerceNumber(data.limit) : undefined;
-
-    if (
-      rawLimit !== undefined &&
-      (typeof rawLimit !== "number" ||
-        !Number.isSafeInteger(rawLimit) ||
-        rawLimit <= 0 ||
-        rawLimit > 1000)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: `limit must be an integer between 1 and 1000, received: ${String(data.limit)}`,
-        path: ["limit"],
-      });
-      return z.NEVER;
-    }
-
-    const validDistanceMetric =
-      data.distanceMetric === "cosine" ||
-      data.distanceMetric === "l2" ||
-      data.distanceMetric === "inner_product"
-        ? data.distanceMetric
+    const validLimit =
+      typeof rawLimit === "number" &&
+      Number.isSafeInteger(rawLimit) &&
+      rawLimit > 0 &&
+      rawLimit <= 1000
+        ? rawLimit
         : undefined;
-    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product`,
-        path: ["distanceMetric"],
-      });
-      return z.NEVER;
-    }
-    const resolvedMetric = data.metric ?? validDistanceMetric;
-    if (
-      resolvedMetric !== undefined &&
-      resolvedMetric !== "cosine" &&
-      resolvedMetric !== "l2" &&
-      resolvedMetric !== "inner_product"
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
-        path: ["metric"],
-      });
-      return z.NEVER;
-    }
+    const metricCandidate = data.metric ?? data.distanceMetric;
+    const resolvedMetric =
+      metricCandidate === "cosine" ||
+      metricCandidate === "l2" ||
+      metricCandidate === "inner_product"
+        ? metricCandidate
+        : undefined;
 
     return {
       table: resolvedTable,
       column: data.column ?? data.col ?? "",
       vector: data.vector ?? data.queryVector,
       metric: resolvedMetric,
-      limit: rawLimit,
+      limit: validLimit,
       select: data.select,
       where: data.where ?? data.filter,
       schema: resolvedSchema,
       excludeNull: data.excludeNull,
     };
-  },
-);
+  });
 
 export const VectorCreateIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -164,10 +179,8 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
   m: z.preprocess(coerceNumber, z.number().int().min(2).max(100).optional()),
   efConstruction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
   ef_construction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
-}).transform(
-  (data, ctx) => {
-    const resolvedType = data.type ?? data.method;
-
+})
+  .superRefine((data, ctx) => {
     const validDistanceMetric =
       data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
@@ -180,7 +193,7 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
         message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product (distanceMetric)`,
         path: ["distanceMetric"],
       });
-      return z.NEVER;
+      return;
     }
     const resolvedMetric = data.metric ?? validDistanceMetric;
     if (
@@ -194,14 +207,22 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
         message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
         path: ["metric"],
       });
-      return z.NEVER;
     }
+  })
+  .transform((data) => {
+    const metricCandidate = data.metric ?? data.distanceMetric;
+    const resolvedMetric =
+      metricCandidate === "cosine" ||
+      metricCandidate === "l2" ||
+      metricCandidate === "inner_product"
+        ? metricCandidate
+        : "l2";
 
     return {
       table: data.table ?? data.tableName ?? "",
       column: data.column ?? data.col ?? "",
-      type: resolvedType,
-      metric: resolvedMetric ?? "l2",
+      type: data.type ?? data.method,
+      metric: resolvedMetric,
       ifNotExists: data.ifNotExists,
       lists: data.lists,
       m: data.m,
@@ -209,8 +230,7 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
       schema: data.schema,
       indexName: data.indexName ?? data.name,
     };
-  },
-);
+  });
 
 export const VectorCreateExtensionSchemaBase = z.object({
   schema: z

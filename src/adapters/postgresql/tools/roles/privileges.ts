@@ -102,7 +102,7 @@ async function handleRoleGrants(
 
     const nonce = createResponseFenceNonce();
     const memberOf = (memberResult.rows ?? []).map(
-      (row: Record<string, unknown>) => ({
+      (row) => ({
         role: fenceMetadataIdentifier(asString(row["role"]), nonce),
         adminOption: asBoolean(row["adminOption"]),
       }),
@@ -110,7 +110,7 @@ async function handleRoleGrants(
 
     const tableGrants =
       grantsResult !== null
-        ? (grantsResult.rows ?? []).map((row: Record<string, unknown>) =>
+        ? (grantsResult.rows ?? []).map((row) =>
             fenceTableGrantRow(row, nonce),
           )
         : undefined;

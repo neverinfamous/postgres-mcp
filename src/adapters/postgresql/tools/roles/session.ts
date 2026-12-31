@@ -184,7 +184,7 @@ async function handleUserRoles(
         [parsed.user],
       );
 
-      roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+      roles = (result.rows ?? []).map((row) => ({
         role: fenceMetadataIdentifier(asString(row["role"]), nonce),
         adminOption: asBoolean(row["adminOption"]),
         setOption: asBoolean(row["setOption"]),
@@ -203,7 +203,7 @@ async function handleUserRoles(
         [parsed.user],
       );
 
-      roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+      roles = (result.rows ?? []).map((row) => ({
         role: fenceMetadataIdentifier(asString(row["role"]), nonce),
         adminOption: asBoolean(row["adminOption"]),
       }));

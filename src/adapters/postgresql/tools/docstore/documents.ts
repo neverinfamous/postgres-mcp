@@ -76,7 +76,7 @@ function buildFindSelectClause(
 function normalizeFoundDoc(row: Record<string, unknown>): unknown {
   const docValue = row["doc"];
   const idValue = row["_id"];
-  const parsed: unknown =
+  const parsed =
     typeof docValue === "string" ? parseJsonbValue(docValue) : docValue;
 
   if (idValue !== undefined && isRecord(parsed) && !("_id" in parsed)) {

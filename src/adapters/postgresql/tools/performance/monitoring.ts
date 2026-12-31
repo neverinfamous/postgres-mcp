@@ -194,7 +194,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         const rowTotal = result.rows?.[0]?.["total_count"];
         const nonce = createResponseFenceNonce();
         const tables = (result.rows ?? []).map(
-          ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
+          ({ total_count: _tc, ...rest }) => ({
             ...rest,
             ...(typeof rest["schemaname"] === "string"
               ? { schemaname: fenceMetadataIdentifier(rest["schemaname"], nonce) }

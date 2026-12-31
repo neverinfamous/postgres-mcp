@@ -20,11 +20,11 @@ export function extractAutoReturnOffsetFromAst(
   // [INVARIANT]: Index 1 assumes WRAPPER_PREFIX starts with exactly one prologue statement ("use strict";) before async function __pg_auto().
   const fnDecl: unknown = ast["body"][1];
   if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") return null;
-  const block: unknown = fnDecl["body"];
+  const block = fnDecl["body"];
   if (!isRecord(block) || !Array.isArray(block["body"])) return null;
   const stmts: unknown[] = block["body"];
   if (stmts.length === 0) return null;
-  const lastStmt: unknown = stmts[stmts.length - 1];
+  const lastStmt = stmts[stmts.length - 1];
   if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") return null;
   const start = lastStmt["start"];
   if (typeof start !== "number") return null;

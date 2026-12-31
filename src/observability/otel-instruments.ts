@@ -41,7 +41,7 @@ function buildToolAttrs(toolName: string): CachedToolAttrs {
   };
 }
 
-const OVERFLOW_TOOL_ATTRS: CachedToolAttrs = buildToolAttrs(OVERFLOW_TOOL_NAME);
+const OVERFLOW_TOOL_ATTRS = buildToolAttrs(OVERFLOW_TOOL_NAME);
 
 const GEN_AI_DURATION_BUCKETS = [
   0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,

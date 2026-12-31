@@ -213,7 +213,7 @@ async function handleDetectConnectionSpike(
       totalConnections,
       maxConnections,
       usagePercent,
-      byState: byState.map((r: Record<string, unknown>) => ({
+      byState: byState.map((r) => ({
         state: toStr(r["state"], "null"),
         count: toNum(r["count"]),
       })),
