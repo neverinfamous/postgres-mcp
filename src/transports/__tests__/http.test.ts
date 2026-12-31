@@ -46,6 +46,7 @@ function createMockRequest(
     socket: { remoteAddress: "127.0.0.1" },
     pause: vi.fn(),
     destroy: vi.fn(),
+    once: vi.fn(),
     ...overrides,
   } as IncomingMessage;
 }
@@ -1095,6 +1096,8 @@ describe("HttpTransport", () => {
 
   describe("Body Size Enforcement", () => {
     it("should return 413 when Content-Length exceeds maxBodySize", async () => {
+      vi.useFakeTimers();
+      try {
       const transport = new HttpTransport({
         port: 3000,
         maxBodySize: 1024, // 1KB limit
@@ -1123,7 +1126,12 @@ describe("HttpTransport", () => {
       expect(res._statusCode).toBe(413);
       expect(res._body).toContain("payload_too_large");
       expect(req.pause).toHaveBeenCalledTimes(1);
+      expect(req.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(100);
       expect(req.destroy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("should allow requests within maxBodySize", async () => {

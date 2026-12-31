@@ -1302,42 +1302,50 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       expect(continuation).not.toContain("SECRET_CONT");
     });
 
-    it("emits Connection: close and destroys request after early Content-Length 413", () => {
-      const pause = vi.fn();
-      const destroy = vi.fn();
-      const req = {
-        headers: { "content-length": "104857600" },
-        socket: { remoteAddress: "127.0.0.1" },
-        pause,
-        destroy,
-      } as unknown as IncomingMessage;
-      const writeHead = vi.fn();
-      let endCb: (() => void) | undefined;
-      const end = vi.fn((_body: string, cb?: () => void) => {
-        endCb = cb;
-      });
-      const res = {
-        headersSent: false,
-        writableEnded: false,
-        writeHead,
-        end,
-      } as unknown as ServerResponse;
+    it("emits Connection: close and lingers 100ms before destroying request after early Content-Length 413", () => {
+      vi.useFakeTimers();
+      try {
+        const pause = vi.fn();
+        const destroy = vi.fn();
+        const req = Object.assign(new EventEmitter(), {
+          headers: { "content-length": "104857600" },
+          socket: { remoteAddress: "127.0.0.1" },
+          destroyed: false,
+          pause,
+          destroy,
+        }) as unknown as IncomingMessage;
+        const writeHead = vi.fn();
+        let endCb: (() => void) | undefined;
+        const end = vi.fn((_body: string, cb?: () => void) => {
+          endCb = cb;
+        });
+        const res = {
+          headersSent: false,
+          writableEnded: false,
+          writeHead,
+          end,
+        } as unknown as ServerResponse;
 
-      const blocked = checkRequestLimits(
-        req,
-        res,
-        { maxBodySize: 1024, rateLimitRpm: 1000 } as never,
-        new Map(),
-      );
-      expect(blocked).toBe(true);
-      expect(pause).toHaveBeenCalledTimes(1);
-      expect(writeHead).toHaveBeenCalledWith(413, {
-        "Content-Type": "application/json",
-        Connection: "close",
-      });
-      expect(destroy).not.toHaveBeenCalled();
-      endCb?.();
-      expect(destroy).toHaveBeenCalledTimes(1);
+        const blocked = checkRequestLimits(
+          req,
+          res,
+          { maxBodySize: 1024, rateLimitRpm: 1000 } as never,
+          new Map(),
+        );
+        expect(blocked).toBe(true);
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(writeHead).toHaveBeenCalledWith(413, {
+          "Content-Type": "application/json",
+          Connection: "close",
+        });
+        expect(destroy).not.toHaveBeenCalled();
+        endCb?.();
+        expect(destroy).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(100);
+        expect(destroy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("truncates oversized argsJson (>49,152 bytes) in SystemDb audit_logs", async () => {
