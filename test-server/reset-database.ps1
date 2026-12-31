@@ -500,7 +500,8 @@ if (-not $SkipVerify) {
         $actualCounts = @{}
         $lines = if ($countResult -is [array]) { $countResult } else { $countResult -split "`n" }
         foreach ($line in $lines) {
-            $trimmed = $line.Trim()
+            if ($line -is [System.Management.Automation.ErrorRecord]) { continue }
+            $trimmed = "$line".Trim()
             if (-not $trimmed) { continue }
             $parts = $trimmed -split '\|'
             if ($parts.Count -eq 2) {
@@ -560,7 +561,8 @@ if (-not $SkipVerify) {
     $tableLines = if ($LASTEXITCODE -eq 0) { if ($allTablesResult -is [array]) { $allTablesResult } else { $allTablesResult -split "`n" } } else { @() }
     $unexpectedTables = @()
     foreach ($line in $tableLines) {
-        $name = $line.Trim()
+        if ($line -is [System.Management.Automation.ErrorRecord]) { continue }
+        $name = "$line".Trim()
         if (-not $name) { continue }
         # Allow pg_partman extension tables (part_config, part_config_sub) -- these are not droppable
         # Allow partition children of test_events and test_logs (created by seed SQL)

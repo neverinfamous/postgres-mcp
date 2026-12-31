@@ -130,6 +130,7 @@ export async function patroniRequest(
     body?: Record<string, unknown>;
     memberIndex?: number | undefined;
     allowUnhealthy503?: boolean;
+    minTimeoutMs?: number | undefined;
   },
 ): Promise<{ statusCode: number; data: unknown; rawText: string }> {
   const cfg = getPatroniConfigOrThrow(adapter);
@@ -150,7 +151,10 @@ export async function patroniRequest(
     ...(params.body !== undefined ? { body: JSON.stringify(params.body) } : {}),
     allowHttp: cfg.allowHttp,
     allowPrivateIps: cfg.allowPrivateIps,
-    timeoutMs: cfg.timeoutMs,
+    timeoutMs:
+      params.minTimeoutMs !== undefined
+        ? Math.max(cfg.timeoutMs, params.minTimeoutMs)
+        : cfg.timeoutMs,
     ...(cfg.tlsCa !== undefined ? { tlsCa: cfg.tlsCa } : {}),
     ...(cfg.tlsCert !== undefined ? { tlsCert: cfg.tlsCert } : {}),
     ...(cfg.tlsKey !== undefined ? { tlsKey: cfg.tlsKey } : {}),

@@ -215,4 +215,49 @@ describe("Patroni tools & SSRF invariants", () => {
     expect(readonlyBlocked.success).toBe(false);
     expect(readonlyBlocked.error).toMatch(/readonly/i);
   });
+
+  it("floors pg_patroni_switchover timeoutMs at 30s while preserving higher configured timeouts", async () => {
+    const mockExec = vi.fn().mockResolvedValue({
+      statusCode: 200,
+      bodyText: JSON.stringify({ message: "Successfully switched over" }),
+    });
+    setPatroniHttpExecutorForTesting(mockExec);
+
+    await findTool("pg_patroni_switchover").handler(
+      { leader: "patroni-2", candidate: "patroni-1" },
+      ctx,
+    );
+    expect(mockExec).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: "/switchover", timeoutMs: 30_000 }),
+    );
+
+    await findTool("pg_patroni_status").handler({}, ctx);
+    expect(mockExec).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: "/patroni", timeoutMs: 5000 }),
+    );
+
+    const highTimeoutAdapter = {
+      getEcosystemConfig: () => ({
+        patroni: {
+          urls: ["https://patroni-1.internal:8008"],
+          allowHttp: false,
+          allowPrivateIps: false,
+          timeoutMs: 45_000,
+        },
+      }),
+    } as unknown as PostgresAdapter;
+    const highTimeoutSwitchover = getPatroniTools(highTimeoutAdapter).find(
+      (t) => t.name === "pg_patroni_switchover",
+    );
+    if (!highTimeoutSwitchover) {
+      throw new Error("Missing tool pg_patroni_switchover");
+    }
+    await highTimeoutSwitchover.handler(
+      { leader: "patroni-1", candidate: "patroni-2" },
+      ctx,
+    );
+    expect(mockExec).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: "/switchover", timeoutMs: 45_000 }),
+    );
+  });
 });

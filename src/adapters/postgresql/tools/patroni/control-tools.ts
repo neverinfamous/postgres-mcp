@@ -30,6 +30,13 @@ import {
 } from "../../schemas/index.js";
 import { patroniRequest, redactPatroniPayload } from "./client.js";
 
+/**
+ * [INTENT]: Patroni `POST /switchover` blocks across a full leader step-down
+ * and replica promotion cycle (often exceeding a 10s `loop_wait`). Floor the
+ * HTTP timeout at 30s unless the operator configured a higher `PATRONI_TIMEOUT_MS`.
+ */
+const PATRONI_SWITCHOVER_MIN_TIMEOUT_MS = 30_000;
+
 export function createPatroniSwitchoverTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -57,6 +64,7 @@ export function createPatroniSwitchoverTool(
           method: "POST",
           body,
           memberIndex,
+          minTimeoutMs: PATRONI_SWITCHOVER_MIN_TIMEOUT_MS,
         });
         return {
           success: true,
