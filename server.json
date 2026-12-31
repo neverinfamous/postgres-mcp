@@ -2,20 +2,20 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.neverinfamous/postgres-mcp",
   "title": "PostgreSQL MCP Server",
-  "description": "PostgreSQL MCP server with connection pooling, tool filtering, and full extension support",
-  "version": "3.1.0",
+  "description": "PostgreSQL MCP server with V8 Code Mode, OAuth 2.1, audit logging, OTel, and 12 extensions.",
+  "version": "4.0.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@neverinfamous/postgres-mcp",
-      "version": "3.1.0",
+      "version": "4.0.0",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "oci",
-      "identifier": "docker.io/writenotenow/postgres-mcp:v3.1.0",
+      "identifier": "docker.io/writenotenow/postgres-mcp:v4.0.0",
       "transport": {
         "type": "stdio"
       }
@@ -29,12 +29,21 @@
     "model-context-protocol",
     "database",
     "ai",
-    "typescript"
+    "typescript",
+    "code-mode",
+    "oauth2",
+    "pgvector",
+    "postgis",
+    "pgbouncer",
+    "patroni",
+    "pgbackrest",
+    "prometheus",
+    "opentelemetry"
   ],
   "author": {
     "name": "Adamic.tech"
   },
-  "homepage": "https://github.com/neverinfamous/postgres-mcp",
+  "homepage": "https://github.com/neverinfamous/postgres-mcp#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/neverinfamous/postgres-mcp.git",

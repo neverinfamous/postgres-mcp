@@ -6,95 +6,58 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createDatabaseHealthCheckPrompt(): PromptDefinition {
-  return {
-    name: "pg_database_health_check",
-    description:
-      "Comprehensive database health assessment covering indexes, connections, vacuum, replication, and buffer cache.",
-    arguments: [
-      {
-        name: "focus",
-        description:
-          "Health area to focus on: all, indexes, connections, vacuum, replication, buffer",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const focus = args["focus"] ?? "all";
-
-      let content = `# Database Health Check - Focus: ${focus.charAt(0).toUpperCase() + focus.slice(1)}
-
-## Health Check Categories
-
-### 1. Extension Availability
-
-First, verify critical extensions are installed:
-
-\`\`\`sql
-SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_stat_statements', 'hypopg', 'vector', 'postgis');
-\`\`\`
-
-Use \`pg_list_extensions\` to see all installed extensions.
-
-### 2. Database Health Analysis
-
-Use \`pg_analyze_db_health\` with health_type: "${focus}"
-
-This runs comprehensive checks on:
-`;
-
-      if (focus === "indexes" || focus === "all") {
-        content += `
+const HEALTH_AREA_SECTIONS: readonly (readonly [string, string])[] = [
+  [
+    "indexes",
+    `
 **Index Health:**
 - Invalid indexes (need rebuilding)
 - Duplicate indexes (waste space)
 - Bloated indexes (need REINDEX)
 - Unused indexes (candidates for removal)
-`;
-      }
-
-      if (focus === "connections" || focus === "all") {
-        content += `
+`,
+  ],
+  [
+    "connections",
+    `
 **Connection Health:**
 - Current connection count vs. max_connections
 - Connection pool utilization
 - Idle connections consuming resources
 - Long-running transactions blocking others
-`;
-      }
-
-      if (focus === "vacuum" || focus === "all") {
-        content += `
+`,
+  ],
+  [
+    "vacuum",
+    `
 **Vacuum Health:**
 - Transaction ID wraparound risk (CRITICAL)
 - Autovacuum effectiveness
 - Table bloat estimates
 - Dead tuple accumulation
-`;
-      }
-
-      if (focus === "replication" || focus === "all") {
-        content += `
+`,
+  ],
+  [
+    "replication",
+    `
 **Replication Health:**
 - Replication lag in milliseconds
 - Replication slot status
 - WAL sender/receiver status
-`;
-      }
-
-      if (focus === "buffer" || focus === "all") {
-        content += `
+`,
+  ],
+  [
+    "buffer",
+    `
 **Buffer Cache Health:**
 - Cache hit ratio for tables (should be > 99%)
 - Cache hit ratio for indexes (should be > 99%)
 - Shared buffers effectiveness
-`;
-      }
+`,
+  ],
+];
 
-      content += `
+const HEALTH_FOOTER = `
 ### 3. Performance Metrics
 
 Check query performance using \`pg_stat_statements\`:
@@ -126,7 +89,61 @@ After running checks, I'll provide:
 
 **Pro Tip:** Run health checks during low-traffic periods for accurate baselines!`;
 
-      return Promise.resolve(content);
+const ALLOWED_HEALTH_FOCUSES = new Set([
+  "all",
+  "indexes",
+  "connections",
+  "vacuum",
+  "replication",
+  "buffer",
+]);
+
+export function createDatabaseHealthCheckPrompt(): PromptDefinition {
+  return {
+    name: "pg_database_health_check",
+    description:
+      "Comprehensive database health assessment covering indexes, connections, vacuum, replication, and buffer cache.",
+    arguments: [
+      {
+        name: "focus",
+        description:
+          "Health area to focus on: all, indexes, connections, vacuum, replication, buffer",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const rawFocus = args["focus"] ?? "all";
+      const focus = ALLOWED_HEALTH_FOCUSES.has(rawFocus) ? rawFocus : "all";
+      const title = focus.charAt(0).toUpperCase() + focus.slice(1);
+      const areaDetails = HEALTH_AREA_SECTIONS.filter(
+        ([key]) => focus === key || focus === "all",
+      )
+        .map(([, text]) => text)
+        .join("");
+
+      return Promise.resolve(`# Database Health Check - Focus: ${title}
+
+## Health Check Categories
+
+### 1. Extension Availability
+
+First, verify critical extensions are installed:
+
+\`\`\`sql
+SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_stat_statements', 'hypopg', 'vector', 'postgis');
+\`\`\`
+
+Use \`pg_list_extensions\` to see all installed extensions.
+
+### 2. Database Health Analysis
+
+Use \`pg_analyze_db_health\` with \`{ includeIndexes: true, includeVacuum: true, includeConnections: true }\` (focus: "${focus}")
+
+This runs comprehensive checks on:
+${areaDetails}${HEALTH_FOOTER}`);
     },
   };
 }

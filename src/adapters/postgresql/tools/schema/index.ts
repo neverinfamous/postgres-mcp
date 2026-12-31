@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Schema Management Tools
  *
- * Schema DDL operations: schemas, sequences, views, functions, triggers.
+ * Schema management tools: 6 DDL operations (schemas, sequences, views) and 6 read-only catalog listing tools (schemas, sequences, views, functions, triggers, constraints).
  * 12 tools total.
  */
 
@@ -18,7 +18,7 @@ import {
   createDropSequenceTool,
 } from "./objects.js";
 
-// Views CRUD
+// Views (list, create, drop)
 import {
   createListViewsTool,
   createCreateViewTool,
@@ -52,7 +52,6 @@ export function getSchemaTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createListSchemasTool,
   createCreateSchemaTool,

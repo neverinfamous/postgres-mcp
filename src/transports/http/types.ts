@@ -7,9 +7,6 @@
 import type { OAuthResourceServer } from "../../auth/oauth-resource-server.js";
 import type { TokenValidator } from "../../auth/token-validator.js";
 
-// =============================================================================
-// Server Timeout Constants
-// =============================================================================
 
 /** HTTP request timeout (ms) — prevents slowloris-style DoS */
 export const HTTP_REQUEST_TIMEOUT_MS = 120_000;
@@ -20,9 +17,15 @@ export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 65_000;
 /** Headers timeout (ms) — must be > keepAliveTimeout per Node.js docs */
 export const HTTP_HEADERS_TIMEOUT_MS = 66_000;
 
-// =============================================================================
-// Configuration
-// =============================================================================
+/** Stateful Streamable HTTP session idle timeout (30 minutes) */
+export const SESSION_IDLE_TIMEOUT_MS = 30 * 60_000;
+
+/** Stateful Streamable HTTP background sweep interval (1 minute) */
+export const SESSION_SWEEP_INTERVAL_MS = 60_000;
+
+/** Stateful Streamable HTTP absolute session TTL (24 hours) */
+export const SESSION_ABSOLUTE_TTL_MS = 24 * 60 * 60_000;
+
 
 /**
  * HTTP transport configuration
@@ -31,7 +34,7 @@ export interface HttpTransportConfig {
   /** Port to listen on */
   port: number;
 
-  /** Host to bind to (default: localhost) */
+  /** Host to bind to (default: 127.0.0.1) */
   host?: string;
 
   /** OAuth resource server (optional) */
@@ -46,6 +49,9 @@ export interface HttpTransportConfig {
   /** Allow credentials in CORS requests (default: false) */
   corsAllowCredentials?: boolean;
 
+  /** Connected PostgreSQL database name for granular `db:{name}` scope checks on `/metrics` and `/mcp` (`enforceHttpRpcScopeGuard`) */
+  databaseName?: string;
+
   /** Paths that bypass authentication */
   publicPaths?: string[];
 
@@ -55,9 +61,6 @@ export interface HttpTransportConfig {
   /** Enable stateless mode — no sessions, no SSE, each request is independent */
   stateless?: boolean;
 
-  // =========================================================================
-  // Security Options
-  // =========================================================================
 
   /**
    * Enable rate limiting (default: true)
@@ -94,10 +97,21 @@ export interface HttpTransportConfig {
 
   /**
    * Trust proxy headers for client IP extraction (default: false)
-   * When enabled, uses the leftmost IP from X-Forwarded-For for rate limiting.
+   * When enabled without a positive safe-integer `trustProxyHops`, walks
+   * X-Forwarded-For right-to-left and selects the rightmost non-private/non-reserved
+   * IP (falling back to rightmost) to prevent spoofing; when `trustProxyHops` is set,
+   * selects that hop count from the right instead.
    * Only enable when running behind a trusted reverse proxy.
    */
   trustProxy?: boolean;
+
+  /**
+   * Number of trusted reverse-proxy hops when `trustProxy` is true.
+   * When set to a positive safe integer `N`, `getClientIp` selects the IP `N` hops
+   * from the right of `X-Forwarded-For` instead of skipping all private/reserved IPs,
+   * preventing rate-limit key rotation for RFC1918 clients behind internal proxies.
+   */
+  trustProxyHops?: number | undefined;
 
   /**
    * Override HTTP headers timeout (ms)
@@ -109,4 +123,19 @@ export interface HttpTransportConfig {
    * Override HTTP request timeout (ms)
    */
   requestTimeoutMs?: number | undefined;
+
+  /**
+   * Additional allowed Host header hostnames (for reverse proxies / custom domains)
+   */
+  allowedHosts?: string[] | undefined;
+
+  /**
+   * Explicit opt-in required to bind an unauthenticated HTTP server to a non-loopback address
+   */
+  allowUnauthenticatedNetwork?: boolean | undefined;
+
+  /**
+   * Expose Prometheus `/metrics` endpoint on this HTTP transport
+   */
+  enableMetrics?: boolean | undefined;
 }

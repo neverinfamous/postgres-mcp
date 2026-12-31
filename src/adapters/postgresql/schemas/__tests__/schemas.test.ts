@@ -107,16 +107,16 @@ describe("VectorSearchSchema", () => {
     expect(result.schema).toBe("myschema");
   });
 
-  it("should prefer embedded schema over explicit schema param", () => {
+  it("should preserve explicit schema and unstripped table when embedded schema conflicts", () => {
     const result = VectorSearchSchema.parse({
       table: "embedded.embeddings",
       column: "vector",
       vector: [1, 2, 3],
       schema: "explicit",
     });
-    // Embedded schema takes priority
-    expect(result.schema).toBe("embedded");
-    expect(result.table).toBe("embeddings");
+    // Conflicting embedded schema does not silently overwrite explicit schema
+    expect(result.schema).toBe("explicit");
+    expect(result.table).toBe("embedded.embeddings");
   });
 
   it("should handle table without schema", () => {
@@ -417,7 +417,7 @@ describe("BufferSchema", () => {
         distance: 0,
       }),
     ).toThrow(
-      "distance (or radius/meters alias) is required and cannot be zero",
+      "distance (or radius/meters alias) is required and must be a finite non-zero number",
     );
   });
 
@@ -438,7 +438,7 @@ describe("BufferSchema", () => {
         distance: 100,
         simplify: -5,
       }),
-    ).toThrow("simplify must be a non-negative number");
+    ).toThrow("simplify must be a finite non-negative number");
   });
 });
 
@@ -597,7 +597,7 @@ describe("CreateViewSchema", () => {
 
   it("should require name", () => {
     expect(() => CreateViewSchema.parse({ query: "SELECT 1" })).toThrow(
-      "name (or viewName alias) is required",
+      "name (or viewName/view alias) is required",
     );
   });
 
@@ -725,6 +725,16 @@ describe("StatsPercentilesSchema", () => {
     });
     expect(result.table).toBe("orders");
     expect(result.schema).toBe("analytics");
+  });
+
+  it("should reject more than 100 percentiles", () => {
+    expect(() =>
+      StatsPercentilesSchema.parse({
+        table: "orders",
+        column: "amount",
+        percentiles: Array.from({ length: 101 }, (_, i) => i / 100),
+      }),
+    ).toThrow();
   });
 });
 
@@ -1244,6 +1254,17 @@ describe("CreateTableSchema", () => {
       CreateTableSchema.parse({ name: "test", columns: [] }),
     ).toThrow("columns must not be empty");
   });
+
+  it("should reject malformed object references missing column", () => {
+    expect(() =>
+      CreateTableSchema.parse({
+        name: "orders",
+        columns: [
+          { name: "user_id", type: "int", references: { table: "users" } },
+        ],
+      }),
+    ).toThrow(/Invalid references value/i);
+  });
 });
 
 describe("CreateIndexSchema", () => {
@@ -1419,13 +1440,13 @@ describe("VacuumSchema", () => {
     expect(result.schema).toBe("public");
   });
 
-  it("should not override explicit schema", () => {
-    const result = VacuumSchema.parse({
-      table: "other.orders",
-      schema: "explicit",
-    });
-    expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("orders");
+  it("should reject conflicting embedded schema without overriding explicit schema", () => {
+    expect(() =>
+      VacuumSchema.parse({
+        table: "other.orders",
+        schema: "explicit",
+      }),
+    ).toThrow(/conflicting or multi-part schema qualification/i);
   });
 
   it("should handle null input", () => {
@@ -1588,9 +1609,9 @@ describe("preprocessTextParams", () => {
       column: "body",
       schema: "explicit",
     }) as Record<string, unknown>;
-    // Table is still parsed but schema is preserved
+    // Conflicting embedded schema is preserved (never silently discarded)
     expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("articles");
+    expect(result.table).toBe("other.articles");
   });
 });
 
@@ -1715,7 +1736,7 @@ describe("preprocessJsonbParams", () => {
       schema: "explicit",
     }) as Record<string, unknown>;
     expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("events");
+    expect(result.table).toBe("other.events");
   });
 });
 
@@ -2164,27 +2185,28 @@ describe("CopyExportSchema", () => {
     expect(result.conflictWarning).toContain("Both query and table");
   });
 
-  it("should use default limit of 500 when not specified", () => {
+  it("should use default limit of 500 (+1 lookahead) when not specified", () => {
     const result = CopyExportSchema.parse({ table: "users" });
     expect(result.usedDefaultLimit).toBe(true);
-    expect(result.query).toContain("500");
+    expect(result.effectiveLimit).toBe(500);
+    expect(result.query).toContain("LIMIT 501");
   });
 
-  it("should use explicit limit 0 for no limit", () => {
+  it("should cap explicit limit 0 at max export limit (10000, +1 lookahead)", () => {
     const result = CopyExportSchema.parse({
       table: "users",
       limit: 0,
     });
-    expect(result.effectiveLimit).toBeUndefined();
-    expect(result.query).not.toContain("LIMIT");
+    expect(result.effectiveLimit).toBe(10_000);
+    expect(result.query).toContain("LIMIT 10001");
   });
 
-  it("should append LIMIT to custom query if not present", () => {
+  it("should append LIMIT (+1 lookahead) to custom query if not present", () => {
     const result = CopyExportSchema.parse({
       query: "SELECT * FROM users WHERE active",
       limit: 10,
     });
-    expect(result.query).toContain("LIMIT 10");
+    expect(result.query).toContain("LIMIT 11");
   });
 
   it("should not append LIMIT if query already has one", () => {
@@ -2946,7 +2968,7 @@ describe("BufferSchema", () => {
         column: "geom",
         distance: 0,
       }),
-    ).toThrow("cannot be zero");
+    ).toThrow("must be a finite non-zero number");
   });
 });
 
@@ -3306,6 +3328,16 @@ describe("StatsPercentilesSchema", () => {
     // All get divided by 100 since max > 1
     expect(result.percentiles).toEqual([0.001, 0.5]);
     expect(result._percentileScaleWarning).toContain("Mixed percentile");
+  });
+
+  it("should not emit mixed percentile scale warning for integer 1 on 0-100 scale", () => {
+    const result = StatsPercentilesSchema.parse({
+      table: "sales",
+      column: "amount",
+      percentiles: [1, 50, 99],
+    });
+    expect(result.percentiles).toEqual([0.01, 0.5, 0.99]);
+    expect(result._percentileScaleWarning).toBeUndefined();
   });
 });
 
@@ -3791,7 +3823,7 @@ describe("CreateViewSchema", () => {
 
   it("should reject missing name", () => {
     expect(() => CreateViewSchema.parse({ query: "SELECT 1" })).toThrow(
-      "name (or viewName alias) is required",
+      "name (or viewName/view alias) is required",
     );
   });
 

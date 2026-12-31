@@ -19,6 +19,12 @@ export type {
   ColumnInfo,
   FieldInfo,
   TableInfo,
+  DdlTableTarget,
+  SchemaChangeEvent,
+  PgBouncerConfig,
+  PatroniConfig,
+  PgBackRestConfig,
+  EcosystemConfig,
 } from "./database.js";
 
 // Schema metadata types
@@ -38,6 +44,7 @@ export type {
 // Tool filtering types
 export type {
   ToolGroup,
+  MetaGroup,
   ToolFilterRule,
   ToolFilterConfig,
 } from "./filtering.js";
@@ -68,4 +75,9 @@ export {
   ValidationError,
   TransactionError,
   ExtensionNotAvailableError,
+  ConfigurationError,
+  ResourceNotFoundError,
+  TimeoutError,
+  RateLimitError,
+  ConflictError,
 } from "./errors.js";

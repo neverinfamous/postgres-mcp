@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
 import {
@@ -21,18 +22,16 @@ import {
  * - Alias: key → partitionKey
  */
 function preprocessCreatePartitionedTable(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: table → name
   if (result["table"] !== undefined && result["name"] === undefined) {
     result["name"] = result["table"];
   }
 
-  // Parse schema.table format from name parameter
   const nameValue = result["name"];
   if (typeof nameValue === "string" && nameValue.includes(".")) {
     const parsed = parseSchemaFromIdentifier(nameValue);
@@ -42,12 +41,10 @@ function preprocessCreatePartitionedTable(input: unknown): unknown {
     }
   }
 
-  // Alias: key → partitionKey
   if (result["key"] !== undefined && result["partitionKey"] === undefined) {
     result["partitionKey"] = result["key"];
   }
 
-  // Normalize partitionBy to lowercase
   if (typeof result["partitionBy"] === "string") {
     result["partitionBy"] = result["partitionBy"].toLowerCase();
   }
@@ -85,7 +82,6 @@ export const CreatePartitionedTableSchemaBase = z.object({
       }),
     )
     .optional()
-    .default([])
     .describe("Column definitions"),
   partitionBy: z
     .string()
@@ -107,12 +103,12 @@ export const CreatePartitionedTableSchema = z.preprocess(
   CreatePartitionedTableSchemaBase.refine(
     (data) => typeof data.name === "string" && data.name.length > 0,
     {
-      message: "name (or table alias) is required",
+      error: "name (or table alias) is required",
       path: ["name"],
     },
   )
     .refine((data) => Array.isArray(data.columns) && data.columns.length > 0, {
-      message: "columns must not be empty",
+      error: "columns must not be empty",
       path: ["columns"],
     })
     .refine(
@@ -120,7 +116,7 @@ export const CreatePartitionedTableSchema = z.preprocess(
         typeof data.partitionBy === "string" &&
         ["range", "list", "hash"].includes(data.partitionBy),
       {
-        message: "partitionBy is required (range, list, or hash)",
+        error: "partitionBy is required (range, list, or hash)",
         path: ["partitionBy"],
       },
     )
@@ -128,7 +124,7 @@ export const CreatePartitionedTableSchema = z.preprocess(
       (data) =>
         typeof data.partitionKey === "string" && data.partitionKey.length > 0,
       {
-        message: "partitionKey is required",
+        error: "partitionKey is required",
         path: ["partitionKey"],
       },
     ),
@@ -153,7 +149,7 @@ export const CreatePartitionSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Raw SQL partition bounds string (REQUIRED). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
+      "Raw SQL partition bounds string (optional if using isDefault, from/to, values, or modulus/remainder). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
     ),
   isDefault: z
     .boolean()
@@ -190,25 +186,39 @@ export const CreatePartitionSchemaBase = z.object({
 // Preprocessed schema for handler parsing (with alias support)
 export const CreatePartitionSchema = z.preprocess(
   preprocessPartitionParams,
-  CreatePartitionSchemaBase.refine(
+  CreatePartitionSchemaBase.extend({
+    modulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    hashModulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    remainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+    hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+  }).refine(
+    (data) =>
+      data.modulus === undefined ||
+      data.remainder === undefined ||
+      data.remainder < data.modulus,
+    {
+      error: "remainder must be strictly less than modulus",
+      path: ["remainder"],
+    },
+  ).refine(
     (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   )
     .refine(
       (data) => data.name !== undefined || data.partitionName !== undefined,
       {
-        message: "One of name or partitionName is required",
+        error: "One of name or partitionName is required",
         path: ["name"],
       },
     )
     .refine((data) => data.forValues !== undefined || data.isDefault === true, {
-      message:
+      error:
         "Either forValues or isDefault: true is required. Use isDefault: true for DEFAULT partitions.",
       path: ["forValues"],
     })
@@ -220,7 +230,7 @@ export const CreatePartitionSchema = z.preprocess(
             data.subpartitionBy.toLowerCase(),
           )),
       {
-        message: "subpartitionBy must be range, list, or hash",
+        error: "subpartitionBy must be range, list, or hash",
         path: ["subpartitionBy"],
       },
     ),
@@ -248,7 +258,7 @@ export const AttachPartitionSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Raw SQL partition bounds string (REQUIRED). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
+      "Raw SQL partition bounds string (optional if using isDefault, from/to, values, or modulus/remainder). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
     ),
   isDefault: z
     .boolean()
@@ -272,13 +282,27 @@ export const AttachPartitionSchemaBase = z.object({
 // Preprocessed schema for handler parsing (with alias support)
 export const AttachPartitionSchema = z.preprocess(
   preprocessPartitionParams,
-  AttachPartitionSchemaBase.refine(
+  AttachPartitionSchemaBase.extend({
+    modulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    hashModulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    remainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+    hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+  }).refine(
+    (data) =>
+      data.modulus === undefined ||
+      data.remainder === undefined ||
+      data.remainder < data.modulus,
+    {
+      error: "remainder must be strictly less than modulus",
+      path: ["remainder"],
+    },
+  ).refine(
     (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   )
@@ -288,13 +312,13 @@ export const AttachPartitionSchema = z.preprocess(
         data.partitionTable !== undefined ||
         data.partitionName !== undefined,
       {
-        message:
+        error:
           "One of partition, partitionTable, or partitionName is required",
         path: ["partition"],
       },
     )
     .refine((data) => data.forValues !== undefined || data.isDefault === true, {
-      message:
+      error:
         "Either forValues or isDefault: true is required. Use isDefault: true for DEFAULT partitions.",
       path: ["forValues"],
     }),
@@ -339,7 +363,7 @@ export const DetachPartitionSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   ).refine(
@@ -348,15 +372,11 @@ export const DetachPartitionSchema = z.preprocess(
       data.partitionTable !== undefined ||
       data.partitionName !== undefined,
     {
-      message: "One of partition, partitionTable, or partitionName is required",
+      error: "One of partition, partitionTable, or partitionName is required",
       path: ["partition"],
     },
   ),
 );
-
-// ============================================================================
-// Output Schemas
-// ============================================================================
 
 /**
  * pg_create_partitioned_table output

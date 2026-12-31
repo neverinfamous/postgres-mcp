@@ -1,47 +1,43 @@
 /**
  * postgres-mcp - ltree Extension Schemas
  *
- * Input validation and output schemas for ltree tools.
+ * Input validation schemas for ltree tools (output schemas re-exported from `./ltree-output.ts`).
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 
-// =============================================================================
 // Preprocessors
-// =============================================================================
 
 /**
  * Preprocess ltree table parameters:
  * - Alias: tableName/name -> table
  * - Alias: col -> column
- * - Parse schema.table format
+ * - [INVARIANT]: Split schema.table only when schema is unset and parts.length === 2 so conflicting/multi-dot inputs pass through for fail-closed validation.
  */
 function preprocessLtreeTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const obj = input as Record<string, unknown>;
-  const result = { ...obj };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name -> table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
     else if (result["name"] !== undefined) result["table"] = result["name"];
   }
 
-  // Alias: col -> column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }
@@ -50,23 +46,24 @@ function preprocessLtreeTableParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Base Schemas (MCP Visibility)
-// =============================================================================
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeCreateExtensionSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-export const LtreeCreateExtensionSchema = z.object({
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
+export const LtreeCreateExtensionSchema = z.preprocess(
+  normalizeOptionalParams,
+  z.object({
+    schema: z.string().optional().describe("Schema name (default: public)"),
+  }),
+);
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeQuerySchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -80,20 +77,26 @@ export const LtreeQuerySchemaBase = z.object({
     .describe('ltree path to query (e.g., "Top.Science.Astronomy")'),
   pattern: z.string().optional().describe("Alias for path"),
   mode: z
-    .enum(["ancestors", "descendants", "exact"])
+    .string()
     .optional()
     .describe("Query mode: ancestors, descendants (default), or exact"),
   type: z
-    .enum(["ancestors", "descendants", "exact"])
+    .string()
     .optional()
     .describe("Alias for mode"),
   schema: z.string().optional().describe("Schema name (default: public)"),
-  limit: z.number().optional().describe("Maximum results"),
-  maxResults: z.number().optional().describe("Alias for limit"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum results"),
+  maxResults: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for limit"),
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeSubpathSchemaBase = z.object({
   path: z
@@ -101,21 +104,33 @@ export const LtreeSubpathSchemaBase = z.object({
     .optional()
     .describe('ltree path (e.g., "Top.Science.Astronomy.Stars")'),
   offset: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Starting position (0-indexed, negative counts from end)"),
-  start: z.number().optional().describe("Alias for offset"),
-  from: z.number().optional().describe("Alias for offset"),
+  start: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for offset"),
+  from: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for offset"),
   length: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Number of labels (omit for rest of path)"),
-  len: z.number().optional().describe("Alias for length"),
-  end: z.number().optional().describe("End index (calculates length)"),
+  len: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for length"),
+  end: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("End index (calculates length)"),
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeMatchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -130,12 +145,18 @@ export const LtreeMatchSchemaBase = z.object({
   query: z.string().optional().describe("Alias for pattern"),
   lquery: z.string().optional().describe("Alias for pattern"),
   schema: z.string().optional().describe("Schema name (default: public)"),
-  limit: z.number().optional().describe("Maximum results"),
-  maxResults: z.number().optional().describe("Alias for limit"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum results"),
+  maxResults: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for limit"),
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeConvertColumnSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -147,7 +168,7 @@ export const LtreeConvertColumnSchemaBase = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -162,27 +183,23 @@ export const LtreeIndexSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// =============================================================================
 // Transformed Schemas (Handler Validation)
-// =============================================================================
 
 /**
  * Schema for querying ltree hierarchies (ancestors/descendants).
- * Accepts 'pattern' as alias for 'path', 'type' as alias for 'mode', 'col'/'tableName'/'name' aliases.
+ * Accepts 'pattern' as alias for 'path', 'type' as alias for 'mode', 'maxResults' as alias for 'limit', 'col'/'tableName'/'name' aliases.
  */
 export const LtreeQuerySchema = z.preprocess(
   (input) => {
     const obj = preprocessLtreeTableParams(input);
-    if (typeof obj !== "object" || obj === null) return obj;
-    const result = obj as Record<string, unknown>;
-    if ("pattern" in result && !("path" in result)) {
+    if (!isRecord(obj)) return obj;
+    const result: Record<string, unknown> = { ...obj };
+    if (result["pattern"] !== undefined && result["path"] === undefined) {
       result["path"] = result["pattern"];
     }
-    // Alias: type -> mode
-    if ("type" in result && !("mode" in result)) {
+    if (result["type"] !== undefined && result["mode"] === undefined) {
       result["mode"] = result["type"];
     }
-    // Alias: maxResults -> limit
     if (result["maxResults"] !== undefined && result["limit"] === undefined) {
       result["limit"] = result["maxResults"];
     }
@@ -201,38 +218,61 @@ export const LtreeQuerySchema = z.preprocess(
         "Query mode: ancestors (@>), descendants (<@), or exact (default: descendants)",
       ),
     schema: z.string().optional().describe("Schema name (default: public)"),
-    limit: z.number().default(50).describe("Maximum results (default: 50)"),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(10_000)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 10000",
+          })
+          .default(50),
+      )
+      .describe("Maximum results (default: 50)"),
   }),
 );
 
 /**
  * Schema for extracting subpath from ltree.
- * Accepts 'start'/'from' as alias for 'offset', 'len'/'end' as alias for 'length'.
+ * Accepts 'start'/'from' as alias for 'offset', 'len' for 'length', and 'end' (computes length = end - offset).
  */
 export const LtreeSubpathSchema = z.preprocess(
   (input) => {
-    if (typeof input !== "object" || input === null) return input;
-    const obj = input as Record<string, unknown>;
-    const result = { ...obj };
+    if (!isRecord(input)) return input;
+    const result: Record<string, unknown> = { ...input };
     // Alias: len -> length (PostgreSQL function uses len)
-    if ("len" in obj && !("length" in obj)) {
-      result["length"] = obj["len"];
+    if (result["len"] !== undefined && result["length"] === undefined) {
+      result["length"] = result["len"];
     }
-    // Alias: start/from -> offset
-    if ("start" in obj && !("offset" in obj)) {
-      result["offset"] = obj["start"];
-    } else if ("from" in obj && !("offset" in obj)) {
-      result["offset"] = obj["from"];
+    if (result["start"] !== undefined && result["offset"] === undefined) {
+      result["offset"] = result["start"];
+    } else if (result["from"] !== undefined && result["offset"] === undefined) {
+      result["offset"] = result["from"];
     }
-    // Default offset to 0 if not provided
     if (result["offset"] === undefined) {
       result["offset"] = 0;
     }
-    // Alias: end -> length (calculate length from start/end if both provided)
-    if ("end" in obj && !("length" in obj) && !("len" in obj)) {
-      const start = (result["offset"] ?? 0) as number;
-      const end = obj["end"] as number;
-      result["length"] = end - start;
+    // Alias: end -> length (computed as end - offset, where offset defaults to 0)
+    if (
+      result["end"] !== undefined &&
+      result["length"] === undefined &&
+      result["len"] === undefined
+    ) {
+      const start = coerceStrictNumber(result["offset"]);
+      const end = coerceStrictNumber(result["end"]);
+      if (
+        typeof start === "number" &&
+        Number.isFinite(start) &&
+        typeof end === "number" &&
+        Number.isFinite(end)
+      ) {
+        result["length"] = end - start;
+      } else {
+        result["length"] = end;
+      }
     }
     return result;
   },
@@ -241,13 +281,33 @@ export const LtreeSubpathSchema = z.preprocess(
       .string()
       .describe('ltree path (e.g., "Top.Science.Astronomy.Stars")'),
     offset: z
-      .number()
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(-2_147_483_648)
+          .max(2_147_483_647)
+          .refine(Number.isSafeInteger, {
+            error: "offset must be a safe 32-bit integer",
+          }),
+      )
       .describe(
         "Starting position (0-indexed, negative counts from end). Default: 0",
       ),
     length: z
-      .number()
-      .optional()
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(-2_147_483_648)
+          .max(2_147_483_647)
+          .refine(Number.isSafeInteger, {
+            error: "length must be a safe 32-bit integer",
+          })
+          .optional(),
+      )
       .describe("Number of labels (omit for rest of path). Alias: len"),
   }),
 );
@@ -264,12 +324,12 @@ export const LtreeLcaSchemaBase = z.object({
 
 /**
  * Schema for finding longest common ancestor.
- * Enforces minimum 2 paths; used inside handler try/catch.
+ * Enforces minimum 1 path; used inside handler try/catch.
  */
 export const LtreeLcaSchema = z.object({
   paths: z
     .array(z.string())
-
+    .min(1, { error: "At least 1 path is required" })
     .describe("Array of ltree paths to find common ancestor"),
 });
 
@@ -280,15 +340,13 @@ export const LtreeLcaSchema = z.object({
 export const LtreeMatchSchema = z.preprocess(
   (input) => {
     const obj = preprocessLtreeTableParams(input);
-    if (typeof obj !== "object" || obj === null) return obj;
-    const result = obj as Record<string, unknown>;
-    // Alias: query/lquery -> pattern
+    if (!isRecord(obj)) return obj;
+    const result: Record<string, unknown> = { ...obj };
     if (result["pattern"] === undefined) {
       if (result["query"] !== undefined) result["pattern"] = result["query"];
       else if (result["lquery"] !== undefined)
         result["pattern"] = result["lquery"];
     }
-    // Alias: maxResults -> limit
     if (result["maxResults"] !== undefined && result["limit"] === undefined) {
       result["limit"] = result["maxResults"];
     }
@@ -301,7 +359,20 @@ export const LtreeMatchSchema = z.preprocess(
       .string()
       .describe('lquery pattern (e.g., "*.Science.*" or "Top.*{1,3}.Stars")'),
     schema: z.string().optional().describe("Schema name (default: public)"),
-    limit: z.number().default(50).describe("Maximum results (default: 50)"),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(10_000)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 10000",
+          })
+          .default(50),
+      )
+      .describe("Maximum results (default: 50)"),
   }),
 );
 
@@ -313,11 +384,31 @@ export const LtreeListColumnsSchemaBase = z.object({
     .string()
     .optional()
     .describe("Schema name to filter (all schemas if omitted)"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum columns to return (default: 100, max: 100)"),
 });
 
 export const LtreeListColumnsSchema = z.preprocess(
   normalizeOptionalParams,
-  LtreeListColumnsSchemaBase,
+  z.object({
+    schema: z.string().optional(),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 100",
+          })
+          .default(100),
+      )
+      .describe("Maximum columns to return (default: 100, max: 100)"),
+  }),
 );
 
 /**
@@ -350,146 +441,15 @@ export const LtreeIndexSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
+// Output Schemas (re-exported from ./ltree-output.ts)
 
-/**
- * Output schema for pg_ltree_create_extension
- */
-export const LtreeCreateExtensionOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether extension was enabled"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("ltree extension creation result");
-
-/**
- * Output schema for pg_ltree_query
- */
-export const LtreeQueryOutputSchema = z
-  .object({
-    path: z.string().optional().describe("Query path"),
-    mode: z.string().optional().describe("Query mode"),
-    isPattern: z.boolean().optional().describe("Whether query uses patterns"),
-    rows: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Query results"),
-    count: z.number().optional().describe("Number of results"),
-    truncated: z.boolean().optional().describe("Results were truncated"),
-    totalCount: z.number().optional().describe("Total available count"),
-    success: z.boolean().optional().describe("Whether query succeeded"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Ltree query result");
-
-/**
- * Output schema for pg_ltree_subpath
- */
-export const LtreeSubpathOutputSchema = z
-  .object({
-    originalPath: z.string().optional().describe("Original path"),
-    offset: z.number().optional().describe("Offset used"),
-    length: z
-      .union([z.number(), z.string()])
-      .optional()
-      .describe("Length used"),
-    subpath: z.string().optional().describe("Extracted subpath"),
-    originalDepth: z.number().optional().describe("Original path depth"),
-    pathDepth: z.number().optional().describe("Path depth for error"),
-    success: z.boolean().optional().describe("Whether extraction succeeded"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Subpath extraction result");
-
-/**
- * Output schema for pg_ltree_lca
- */
-export const LtreeLcaOutputSchema = z
-  .object({
-    paths: z.array(z.string()).optional().describe("Input paths"),
-    longestCommonAncestor: z.string().optional().describe("LCA path"),
-    hasCommonAncestor: z.boolean().optional().describe("Whether LCA exists"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Longest common ancestor result");
-
-/**
- * Output schema for pg_ltree_match
- */
-export const LtreeMatchOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether match succeeded"),
-    pattern: z.string().optional().describe("Query pattern"),
-    rows: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Matching results"),
-    count: z.number().optional().describe("Number of results"),
-    truncated: z.boolean().optional().describe("Results were truncated"),
-    totalCount: z.number().optional().describe("Total available count"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Pattern match result");
-
-/**
- * Output schema for pg_ltree_list_columns
- */
-export const LtreeListColumnsOutputSchema = z
-  .object({
-    columns: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("ltree columns"),
-    count: z.number().optional().describe("Number of columns"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("List of ltree columns");
-
-/**
- * Output schema for pg_ltree_convert_column
- */
-export const LtreeConvertColumnOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether conversion succeeded"),
-    message: z.string().optional().describe("Status message"),
-    table: z.string().optional().describe("Qualified table name"),
-    previousType: z.string().optional().describe("Previous column type"),
-    wasAlreadyLtree: z
-      .boolean()
-      .optional()
-      .describe("Column was already ltree"),
-    error: z.string().optional().describe("Error message"),
-    currentType: z.string().optional().describe("Current column type"),
-    allowedTypes: z
-      .array(z.string())
-      .optional()
-      .describe("Allowed source types"),
-    suggestion: z.string().optional().describe("Suggestion for resolution"),
-    dependentViews: z
-      .array(z.string())
-      .optional()
-      .describe("Views that depend on this column"),
-    hint: z.string().optional().describe("Helpful hint"),
-  })
-  .describe("Column conversion result");
-
-/**
- * Output schema for pg_ltree_create_index
- */
-export const LtreeCreateIndexOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether index was created"),
-    message: z.string().optional().describe("Status message"),
-    indexName: z.string().optional().describe("Index name"),
-    alreadyExists: z.boolean().optional().describe("Index already existed"),
-    table: z.string().optional().describe("Qualified table name"),
-    column: z.string().optional().describe("Column name"),
-    indexType: z.string().optional().describe("Index type (gist)"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Index creation result");
+export {
+  LtreeCreateExtensionOutputSchema,
+  LtreeQueryOutputSchema,
+  LtreeSubpathOutputSchema,
+  LtreeLcaOutputSchema,
+  LtreeMatchOutputSchema,
+  LtreeListColumnsOutputSchema,
+  LtreeConvertColumnOutputSchema,
+  LtreeCreateIndexOutputSchema,
+} from "./ltree-output.js";

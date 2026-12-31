@@ -61,6 +61,7 @@ vi.mock("../../../pool/connection-pool.js", () => {
       shutdown = mockPoolMethods.shutdown;
       checkHealth = mockPoolMethods.checkHealth;
       query = mockPoolMethods.query;
+      executeReadOnly = mockPoolMethods.query;
       getConnection = mockPoolMethods.getConnection;
       releaseConnection = mockPoolMethods.releaseConnection;
       getStats = mockPoolMethods.getStats;
@@ -1020,43 +1021,33 @@ describe("PostgresAdapter", () => {
       await adapter.connect(mockConfig);
     });
 
-    it("should detect and report aborted transaction state on commit", async () => {
+    it("should detect and report aborted transaction state when COMMIT returns ROLLBACK", async () => {
       const txId = await adapter.beginTransaction();
 
-      // Simulate transaction probe detecting 25P02 (aborted state)
-      // BEGIN succeeds, then SELECT 1 probe fails with 25P02
       const queryMock = mockPoolClient.query as ReturnType<typeof vi.fn>;
       queryMock.mockReset();
 
-      // SELECT 1 probe → aborted state error
-      const abortedError = Object.assign(
-        new Error("current transaction is aborted"),
-        { code: "25P02" },
-      );
-      queryMock.mockRejectedValueOnce(abortedError);
-
-      // ROLLBACK inside the probe handler
-      queryMock.mockResolvedValueOnce({ rows: [] });
+      // PostgreSQL returns command: "ROLLBACK" when COMMIT is issued in an aborted transaction
+      queryMock.mockResolvedValueOnce({ command: "ROLLBACK", rows: [] });
 
       await expect(adapter.commitTransaction(txId)).rejects.toThrow(
         /aborted state/,
       );
 
-      // Client should be released and transaction removed
+      expect(queryMock).toHaveBeenCalledTimes(1);
+      expect(queryMock).toHaveBeenCalledWith("COMMIT");
       expect(mockPoolClient.release).toHaveBeenCalled();
     });
 
-    it("should detect aborted state via error message pattern when code is missing", async () => {
+    it("should detect aborted state via 25P02 or error message pattern on COMMIT", async () => {
       const txId = await adapter.beginTransaction();
 
       const queryMock = mockPoolClient.query as ReturnType<typeof vi.fn>;
       queryMock.mockReset();
 
-      // Probe fails with aborted message but no Pg code
       queryMock.mockRejectedValueOnce(
         new Error("current transaction is aborted, commands ignored"),
       );
-      // ROLLBACK
       queryMock.mockResolvedValueOnce({ rows: [] });
 
       await expect(adapter.commitTransaction(txId)).rejects.toThrow(
@@ -1070,53 +1061,29 @@ describe("PostgresAdapter", () => {
       const queryMock = mockPoolClient.query as ReturnType<typeof vi.fn>;
       queryMock.mockReset();
 
-      // Probe detects aborted
       queryMock.mockRejectedValueOnce(
         Object.assign(new Error("transaction aborted"), { code: "25P02" }),
       );
-      // ROLLBACK also fails (e.g., connection lost)
       queryMock.mockRejectedValueOnce(new Error("connection lost"));
 
       await expect(adapter.commitTransaction(txId)).rejects.toThrow(
         /aborted state/,
       );
 
-      // Client should still be released via finally block
       expect(mockPoolClient.release).toHaveBeenCalled();
     });
 
-    it("should proceed to COMMIT when probe succeeds", async () => {
+    it("should commit directly without redundant SELECT 1 round-trip", async () => {
       const txId = await adapter.beginTransaction();
 
       const queryMock = mockPoolClient.query as ReturnType<typeof vi.fn>;
       queryMock.mockReset();
 
-      // SELECT 1 probe → success
-      queryMock.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
-      // COMMIT → success
-      queryMock.mockResolvedValueOnce({ rows: [] });
+      queryMock.mockResolvedValueOnce({ command: "COMMIT", rows: [] });
 
       await adapter.commitTransaction(txId);
 
-      expect(queryMock).toHaveBeenCalledWith("SELECT 1");
-      expect(queryMock).toHaveBeenCalledWith("COMMIT");
-    });
-
-    it("should fall through to COMMIT on non-aborted probe error", async () => {
-      const txId = await adapter.beginTransaction();
-
-      const queryMock = mockPoolClient.query as ReturnType<typeof vi.fn>;
-      queryMock.mockReset();
-
-      // Probe fails with non-25P02 error (e.g., syntax error)
-      queryMock.mockRejectedValueOnce(
-        Object.assign(new Error("unexpected error"), { code: "42601" }),
-      );
-      // COMMIT still proceeds
-      queryMock.mockResolvedValueOnce({ rows: [] });
-
-      await adapter.commitTransaction(txId);
-
+      expect(queryMock).toHaveBeenCalledTimes(1);
       expect(queryMock).toHaveBeenCalledWith("COMMIT");
     });
   });

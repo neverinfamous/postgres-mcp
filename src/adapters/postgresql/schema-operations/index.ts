@@ -18,6 +18,7 @@ export {
 export {
   getSchemaInfo,
   queryAllIndexes,
+  queryIndexesPage,
   queryListTables,
   queryListSchemas,
   queryTableIndexes,

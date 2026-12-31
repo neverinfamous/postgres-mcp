@@ -1,93 +1,142 @@
 /**
  * postgres-mcp - HTTP Transport Security Utilities
  *
- * Standalone security functions extracted from the HttpTransport class.
+ * Standalone HTTP transport security functions.
  * These handle security headers, CORS headers, rate limiting, DNS rebinding
- * protection, and body parsing.
+ * protection, and re-exports body parsing from ./body-and-bind.ts.
  */
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isPrivateOrReservedIp, stripIpv6Brackets } from "../../auth/ip-cidr.js";
 import type { HttpTransportConfig } from "./types.js";
 
-// =============================================================================
-// DNS Rebinding Protection
-// =============================================================================
+const DEFAULT_ALLOWED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
+const MAX_RATE_LIMIT_IPS = 10_000;
+
+export function parseStrictPositiveInt(
+  raw: string | undefined,
+  fallback: number,
+): number {
+  if (raw === undefined || raw === "") return fallback;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return fallback;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+// [INVARIANT]: SHA-256 pre-hashing equalizes digest lengths so timingSafeEqual never throws or leaks length.
+export function verifyBearerTokenConstantTime(
+  providedToken: string,
+  expectedToken: string,
+): boolean {
+  const providedDigest = createHash("sha256")
+    .update(providedToken, "utf8")
+    .digest();
+  const expectedDigest = createHash("sha256")
+    .update(expectedToken, "utf8")
+    .digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function parseStrictHostHeader(hostHeader: string): string | null {
+  const trimmed = hostHeader.trim();
+  if (trimmed === "" || trimmed.length > 255) return null;
+  for (let i = 0; i < trimmed.length; i++) {
+    const c = trimmed.charCodeAt(i);
+    if (c <= 0x20 || c >= 0x7f) return null;
+  }
+  if (/[@/\\?#]/.test(trimmed)) return null;
+
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx <= 1) return null;
+    const ipv6Host = trimmed.slice(1, closeIdx).toLowerCase();
+    const rest = trimmed.slice(closeIdx + 1);
+    if (rest !== "") {
+      if (!/^:\d{1,5}$/.test(rest)) return null;
+      const portNum = Number(rest.slice(1));
+      if (portNum < 1 || portNum > 65535) return null;
+    }
+    return ipv6Host;
+  }
+
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx !== -1) {
+    if (trimmed.includes(":", colonIdx + 1)) return null;
+    const portStr = trimmed.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/.test(portStr)) return null;
+    const portNum = Number(portStr);
+    if (portNum < 1 || portNum > 65535) return null;
+    const hostPart = trimmed.slice(0, colonIdx).toLowerCase();
+    return hostPart !== "" ? hostPart : null;
+  }
+
+  return trimmed.toLowerCase();
+}
+
+function writeForbiddenHost(res: ServerResponse, message: string): false {
+  res.writeHead(403, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message },
+      id: null,
+    }),
+  );
+  return false;
+}
 
 /**
- * Default allowed hostnames for DNS rebinding protection.
- * Matches the MCP SDK's `localhostHostValidation()` — allows only localhost
- * addresses to prevent DNS rebinding attacks on local servers.
- */
-const ALLOWED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
-
-/**
- * Validate the Host header to prevent DNS rebinding attacks.
- *
- * DNS rebinding attacks bypass same-origin policy by manipulating DNS to
- * point attacker-controlled domains to localhost, allowing malicious
- * websites to access local MCP servers.
- *
- * Equivalent to the MCP SDK's `localhostHostValidation()` middleware,
- * adapted for raw Node.js HTTP (non-Express).
- *
- * @returns true if the request should proceed, false if it was rejected
+ * Validate the Host header to prevent DNS rebinding and userinfo (`evil@127.0.0.1`) attacks.
  */
 export function validateHostHeader(
   req: IncomingMessage,
   res: ServerResponse,
+  config?: Pick<HttpTransportConfig, "host" | "allowedHosts">,
 ): boolean {
   const hostHeader = req.headers.host;
   if (!hostHeader) {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Missing Host header" },
-        id: null,
-      }),
-    );
-    return false;
+    return writeForbiddenHost(res, "Missing Host header");
   }
 
-  let hostname: string;
-  try {
-    hostname = new URL(`http://${hostHeader}`).hostname;
-  } catch {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: `Invalid Host header: ${hostHeader}` },
-        id: null,
-      }),
-    );
-    return false;
+  const hostname = parseStrictHostHeader(hostHeader);
+  if (hostname === null) {
+    return writeForbiddenHost(res, "Invalid Host header");
   }
 
-  if (!ALLOWED_HOSTNAMES.has(hostname)) {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: `Invalid Host: ${hostname}` },
-        id: null,
-      }),
-    );
-    return false;
+  if (DEFAULT_ALLOWED_HOSTNAMES.has(hostname)) {
+    return true;
   }
 
-  return true;
+  const bindHost = config?.host
+    ? stripIpv6Brackets(config.host).toLowerCase()
+    : undefined;
+  if (
+    bindHost !== undefined &&
+    bindHost !== "0.0.0.0" &&
+    bindHost !== "::" &&
+    hostname === bindHost
+  ) {
+    return true;
+  }
+
+  if (config?.allowedHosts) {
+    for (const allowed of config.allowedHosts) {
+      if (stripIpv6Brackets(allowed.trim()).toLowerCase() === hostname) {
+        return true;
+      }
+    }
+  }
+
+  return writeForbiddenHost(res, "Invalid Host header");
 }
 
-/**
- * Rate limit entry for tracking request counts per IP
- */
 export interface RateLimitEntry {
   count: number;
   resetTime: number;
 }
 
-/** Default configuration values */
 export const DEFAULTS = {
   RATE_LIMIT_WINDOW_MS: 60000, // 1 minute
   RATE_LIMIT_MAX_REQUESTS: 100,
@@ -95,25 +144,106 @@ export const DEFAULTS = {
   HSTS_MAX_AGE: 31536000, // 1 year
 } as const;
 
-/**
- * Extract the client IP address from the request.
- * When trustProxy is enabled, uses the leftmost IP from X-Forwarded-For.
- * Falls back to req.socket.remoteAddress.
- */
-export function getClientIp(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwarded = req.headers["x-forwarded-for"];
-    if (typeof forwarded === "string") {
-      const firstIp = forwarded.split(",")[0]?.trim();
-      if (firstIp) return firstIp;
-    }
+function extractForwardedClientIp(
+  forwarded: string,
+  trustProxyHops: number | undefined,
+): string | undefined {
+  const hasHopCount =
+    trustProxyHops !== undefined &&
+    Number.isSafeInteger(trustProxyHops) &&
+    trustProxyHops >= 1;
+  let end = forwarded.length;
+  let seen = 0;
+  let lastNonEmpty: string | undefined;
+  let leftmostNonEmpty: string | undefined;
+  while (end > 0) {
+    const commaIdx = forwarded.lastIndexOf(",", end - 1);
+    const candidate = forwarded.slice(commaIdx + 1, end).trim();
+    end = commaIdx;
+    if (candidate.length === 0) continue;
+    seen++;
+    lastNonEmpty ??= candidate;
+    leftmostNonEmpty = candidate;
+    if (hasHopCount && seen === trustProxyHops) return candidate;
+    if (!hasHopCount && !isPrivateOrReservedIp(candidate)) return candidate;
   }
-  return req.socket.remoteAddress ?? "unknown";
+  return hasHopCount ? leftmostNonEmpty : lastNonEmpty;
 }
 
 /**
- * Check rate limit for a request.
- * @returns Object with `allowed` flag and optional `retryAfterSeconds`.
+ * Extract the client IP address from the request.
+ * [BOUNDARY]: Honors `X-Forwarded-For` only when `trustProxy` is enabled AND
+ * the direct TCP peer (`req.socket?.remoteAddress`) is defined and matches
+ * `isPrivateOrReservedIp(peer)` — non-private direct peers cannot spoof
+ * forwarded headers even when `trustProxy` is true. When `trustProxyHops` is a
+ * positive safe integer `N`, selects the entry `N` hops from the right
+ * (clamping to the leftmost non-empty entry when fewer than `N` entries are
+ * present) so private-network clients behind internal proxies cannot spoof public
+ * IPs to rotate rate-limit keys. Otherwise walks right-to-left for the rightmost
+ * non-private IP, falling back to the rightmost entry when all candidates are
+ * private/reserved.
+ */
+export function getClientIp(
+  req: IncomingMessage,
+  trustProxyOrConfig:
+    | boolean
+    | Pick<HttpTransportConfig, "trustProxy" | "trustProxyHops">,
+): string {
+  const trustProxy =
+    typeof trustProxyOrConfig === "boolean"
+      ? trustProxyOrConfig
+      : (trustProxyOrConfig.trustProxy ?? false);
+  const trustProxyHops =
+    typeof trustProxyOrConfig === "boolean"
+      ? undefined
+      : trustProxyOrConfig.trustProxyHops;
+  const peer = req.socket?.remoteAddress;
+  if (trustProxy && peer !== undefined && isPrivateOrReservedIp(peer)) {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string") {
+      const resolved = extractForwardedClientIp(forwarded, trustProxyHops);
+      if (resolved !== undefined) {
+        return resolved;
+      }
+    }
+  }
+  return peer ?? "unknown";
+}
+
+let cachedRateLimitEnvRaw: string | undefined;
+let cachedRateLimitMax: number = DEFAULTS.RATE_LIMIT_MAX_REQUESTS;
+
+function getDefaultRateLimitMax(): number {
+  const raw = process.env["MCP_RATE_LIMIT_MAX"];
+  if (raw !== cachedRateLimitEnvRaw) {
+    cachedRateLimitEnvRaw = raw;
+    cachedRateLimitMax = parseStrictPositiveInt(
+      raw,
+      DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+    );
+  }
+  return cachedRateLimitMax;
+}
+
+function evictRateLimitCapacity(
+  rateLimitMap: Map<string, RateLimitEntry>,
+  now: number,
+): void {
+  for (const [ip, existing] of rateLimitMap) {
+    if (now >= existing.resetTime) {
+      rateLimitMap.delete(ip);
+    } else {
+      break;
+    }
+  }
+  if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+    const oldestIp = rateLimitMap.keys().next().value;
+    if (oldestIp !== undefined) rateLimitMap.delete(oldestIp);
+  }
+}
+
+/**
+ * Check rate limit for a request (capped at 10,000 tracked IPs).
  */
 export function checkRateLimit(
   req: IncomingMessage,
@@ -124,25 +254,38 @@ export function checkRateLimit(
     return { allowed: true };
   }
 
-  const clientIp = getClientIp(req, config.trustProxy ?? false);
+  const clientIp = getClientIp(req, config);
   const now = Date.now();
-  const windowMs = config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS;
+  const rawWindowMs = config.rateLimitWindowMs;
+  const windowMs =
+    rawWindowMs !== undefined &&
+    Number.isSafeInteger(rawWindowMs) &&
+    rawWindowMs > 0
+      ? rawWindowMs
+      : DEFAULTS.RATE_LIMIT_WINDOW_MS;
+  const rawMaxRequests = config.rateLimitMaxRequests;
   const maxRequests =
-    config.rateLimitMaxRequests ??
-    (process.env["MCP_RATE_LIMIT_MAX"]
-      ? parseInt(process.env["MCP_RATE_LIMIT_MAX"], 10)
-      : DEFAULTS.RATE_LIMIT_MAX_REQUESTS);
+    rawMaxRequests !== undefined &&
+    Number.isSafeInteger(rawMaxRequests) &&
+    rawMaxRequests > 0
+      ? rawMaxRequests
+      : getDefaultRateLimitMax();
 
   const entry = rateLimitMap.get(clientIp);
 
-  if (!entry || now > entry.resetTime) {
-    // Start new window
+  if (!entry || now >= entry.resetTime) {
+    if (entry) {
+      // Delete before re-insert so Map insertion order stays monotonic with resetTime.
+      rateLimitMap.delete(clientIp);
+    } else if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+      evictRateLimitCapacity(rateLimitMap, now);
+    }
     rateLimitMap.set(clientIp, { count: 1, resetTime: now + windowMs });
     return { allowed: true };
   }
 
   if (entry.count >= maxRequests) {
-    const retryAfterSeconds = Math.ceil((entry.resetTime - now) / 1000);
+    const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetTime - now) / 1000));
     return { allowed: false, retryAfterSeconds };
   }
 
@@ -150,31 +293,18 @@ export function checkRateLimit(
   return { allowed: true };
 }
 
-// =============================================================================
-// Security Headers
-// =============================================================================
-
-/**
- * Set security headers for all responses
- */
 export function setSecurityHeaders(
   res: ServerResponse,
   config: HttpTransportConfig,
 ): void {
-  // Prevent MIME type sniffing
   res.setHeader("X-Content-Type-Options", "nosniff");
-  // Prevent clickjacking
   res.setHeader("X-Frame-Options", "DENY");
-  // Prevent caching
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-  // Referrer policy
   res.setHeader("Referrer-Policy", "no-referrer");
-  // Permissions policy (restrict browser features)
   res.setHeader(
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=()",
   );
-  // Content Security Policy (restrict origins)
   res.setHeader(
     "Content-Security-Policy",
     "default-src 'none'; frame-ancestors 'none'",
@@ -182,7 +312,11 @@ export function setSecurityHeaders(
 
   // HSTS header — only set if explicitly enabled (requires HTTPS)
   if (config.enableHSTS) {
-    const maxAge = config.hstsMaxAge ?? DEFAULTS.HSTS_MAX_AGE;
+    const rawMaxAge = config.hstsMaxAge;
+    const maxAge =
+      rawMaxAge !== undefined && Number.isSafeInteger(rawMaxAge) && rawMaxAge >= 0
+        ? rawMaxAge
+        : DEFAULTS.HSTS_MAX_AGE;
     res.setHeader(
       "Strict-Transport-Security",
       `max-age=${String(maxAge)}; includeSubDomains`,
@@ -190,17 +324,123 @@ export function setSecurityHeaders(
   }
 }
 
+function applyCommonCorsHeaders(res: ServerResponse): void {
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID, traceparent, tracestate",
+  );
+  res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+  res.setHeader("Access-Control-Max-Age", "86400");
+  res.setHeader("Vary", "Origin");
+}
+
+function parseCanonicalHttpOrigin(
+  requestOrigin: string,
+): { readonly reconstructed: string; readonly hostname: string } | undefined {
+  const parsedOrigin = URL.parse(requestOrigin);
+  if (
+    parsedOrigin === null ||
+    (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+    parsedOrigin.origin !== requestOrigin
+  ) {
+    return undefined;
+  }
+  return {
+    // Reconstruct from validated URL components rather than echoing raw requestOrigin.
+    reconstructed: `${parsedOrigin.protocol}//${parsedOrigin.host}`,
+    hostname: parsedOrigin.hostname.toLowerCase(),
+  };
+}
+
+function matchWildcardSubdomainOrigin(
+  allowed: string,
+  parsed: { readonly reconstructed: string; readonly hostname: string },
+): string | undefined {
+  // Reject degenerate "*." patterns with no domain suffix.
+  if (allowed.length <= 2) return undefined;
+  const domain = allowed.slice(1).toLowerCase();
+  if (
+    domain.startsWith("..") ||
+    domain.endsWith(".") ||
+    !domain.includes(".", 1)
+  ) {
+    return undefined;
+  }
+  if (parsed.hostname.endsWith(domain) && parsed.hostname.length > domain.length) {
+    return parsed.reconstructed;
+  }
+  return undefined;
+}
+
+function resolveNonCredentialOrigin(
+  origins: readonly string[],
+  requestOrigin: string,
+): string | undefined {
+  let parsed:
+    | { readonly reconstructed: string; readonly hostname: string }
+    | null
+    | undefined;
+  for (const allowed of origins) {
+    if (allowed.startsWith("*.")) {
+      if (parsed === undefined) {
+        parsed = parseCanonicalHttpOrigin(requestOrigin) ?? null;
+      }
+      if (parsed === null) continue;
+      const matched = matchWildcardSubdomainOrigin(allowed, parsed);
+      if (matched !== undefined) return matched;
+    } else if (requestOrigin === allowed) {
+      return allowed;
+    }
+  }
+  return undefined;
+}
+
+function setCredentialCorsHeaders(
+  res: ServerResponse,
+  origins: readonly string[],
+  requestOrigin: string,
+): void {
+  // [INVARIANT]: Emit config-sourced allowlistedOrigin (not requestOrigin) to sever CodeQL CORS credential taint.
+  const allowlistedOrigin = origins.find(
+    (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
+  );
+  if (allowlistedOrigin !== undefined) {
+    res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
+    applyCommonCorsHeaders(res);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+  }
+}
+
+function setNonCredentialCorsHeaders(
+  res: ServerResponse,
+  origins: readonly string[],
+  requestOrigin: string,
+): void {
+  if (origins.includes("*")) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    applyCommonCorsHeaders(res);
+    return;
+  }
+  const matchedOrigin = resolveNonCredentialOrigin(origins, requestOrigin);
+  if (matchedOrigin !== undefined) {
+    res.setHeader("Access-Control-Allow-Origin", matchedOrigin);
+    applyCommonCorsHeaders(res);
+  }
+}
+
 /**
  * Set CORS headers based on configuration.
  *
- * Two distinct paths:
+ * Two distinct paths kept in separate helpers so CodeQL's path-insensitive
+ * credential analysis does not merge them:
  *
  * 1. CREDENTIAL PATH (corsAllowCredentials=true): only exact allowlist matches
- *    are accepted. The ACAO header is set to the value from the allowlist array
- *    (config-sourced, not user-input-sourced), satisfying CodeQL's taint analysis.
+ *    are accepted, emitting the config-sourced allowlist value.
  *
- * 2. NO-CREDENTIAL PATH: wildcards and subdomain patterns are permitted.
- *    Reflecting the request origin is safe here because ACAC is never set.
+ * 2. NO-CREDENTIAL PATH: wildcards (`*` emits `"*"`), exact matches (config-sourced),
+ *    and subdomain patterns (reconstructed from validated `URL` components) are
+ *    permitted; ACAC is never set.
  */
 export function setCorsHeaders(
   req: IncomingMessage,
@@ -214,126 +454,36 @@ export function setCorsHeaders(
   if (!requestOrigin) return;
 
   if (config.corsAllowCredentials) {
-    // --- CREDENTIAL PATH ---
-    // Only exact string matches are safe for credential-bearing cross-origin requests.
-    // Wildcards and subdomain patterns are explicitly rejected here to prevent
-    // credential leakage to untrusted origins.
-    //
-    // IMPORTANT: we use `allowlistedOrigin` (a value from the config array, a
-    // trusted source) as the ACAO header value — NOT `requestOrigin` (user input).
-    // This severs the taint chain that CodeQL's js/cors-misconfiguration-for-credentials
-    // rule tracks from req.headers.origin → Access-Control-Allow-Origin.
-    const allowlistedOrigin = origins.find(
-      (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
-    );
-    if (allowlistedOrigin !== undefined) {
-      res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
-      res.setHeader(
-        "Access-Control-Allow-Methods",
-        "GET, POST, DELETE, OPTIONS",
-      );
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
-      );
-      res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-      res.setHeader("Access-Control-Max-Age", "86400");
-      res.setHeader("Vary", "Origin");
-      res.setHeader("Access-Control-Allow-Credentials", "true");
-    }
+    setCredentialCorsHeaders(res, origins, requestOrigin);
     return;
   }
-
-  // --- NO-CREDENTIAL PATH ---
-  // No Access-Control-Allow-Credentials header is emitted here, so reflecting
-  // the request origin (even for wildcard/subdomain matches) is safe per spec.
-  const isAllowed =
-    origins.includes("*") ||
-    origins.some((allowed) => {
-      if (allowed === "*") return true;
-      if (allowed.startsWith("*.")) {
-        // Wildcard subdomain matching: "*.example.com" → ".example.com"
-        const domain = allowed.slice(1);
-        return (
-          requestOrigin.endsWith(domain) && requestOrigin.length > domain.length
-        );
-      }
-      return requestOrigin === allowed;
-    });
-
-  if (isAllowed) {
-    res.setHeader("Access-Control-Allow-Origin", requestOrigin);
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
-    );
-    res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-    res.setHeader("Access-Control-Max-Age", "86400");
-    res.setHeader("Vary", "Origin");
-  }
+  setNonCredentialCorsHeaders(res, origins, requestOrigin);
 }
-
-// =============================================================================
-// Body Parsing
-// =============================================================================
 
 /**
- * Read and parse JSON body from an incoming request.
- * Returns undefined for GET/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize limit while streaming to prevent memory exhaustion.
+ * Check if a URL pathname matches a configured public path pattern.
+ * Wildcard patterns ending with `/*` match the exact prefix or paths after a `/` boundary (preventing `/prefix2` collisions).
  */
-export async function readBody(
-  req: IncomingMessage,
-  res: ServerResponse,
-  maxBodySize: number,
-): Promise<unknown> {
-  if (
-    req.method === "GET" ||
-    req.method === "DELETE" ||
-    req.method === "OPTIONS"
-  ) {
-    return undefined;
+export function isPublicPath(
+  pathname: string,
+  publicPaths: readonly string[],
+): boolean {
+  for (const pattern of publicPaths) {
+    if (pattern.endsWith("/*")) {
+      const prefix = pattern.slice(0, -2);
+      if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+        return true;
+      }
+    } else if (pattern === pathname) {
+      return true;
+    }
   }
-
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let receivedBytes = 0;
-    let limitExceeded = false;
-
-    req.on("data", (chunk: Buffer) => {
-      if (limitExceeded) return;
-      receivedBytes += chunk.length;
-      if (receivedBytes > maxBodySize) {
-        limitExceeded = true;
-        req.destroy();
-        if (!res.headersSent) {
-          res.writeHead(413, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              error: "payload_too_large",
-              error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-            }),
-          );
-        }
-        reject(new Error("Payload too large"));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (limitExceeded) return;
-      const raw = Buffer.concat(chunks).toString("utf-8");
-      if (!raw) {
-        resolve(undefined);
-        return;
-      }
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error("Invalid JSON in request body"));
-      }
-    });
-    req.on("error", reject);
-  });
+  return false;
 }
+
+export {
+  BodyReadError,
+  MAX_JSON_NESTING_DEPTH,
+  MAX_JSONRPC_BATCH_SIZE,
+  readBody,
+} from "./body-and-bind.js";

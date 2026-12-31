@@ -6,31 +6,11 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupPgcronPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_pgcron",
-    description:
-      "Complete guide for setting up job scheduling with pg_cron including cron syntax, common patterns, and monitoring.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: maintenance, cleanup, reporting, etl, backup",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "maintenance";
-
-      let content = `# pg_cron Setup Guide - ${useCase.charAt(0).toUpperCase() + useCase.slice(1)}
-
-## pg_cron Overview
+const PGCRON_INTRO = `## pg_cron Overview
 
 pg_cron enables scheduling SQL commands using familiar cron syntax directly in PostgreSQL:
 - No external scheduler needed
-- Jobs run as database superuser
+- Jobs run as the scheduling database role (or the configured \`username\` in \`cron.job\`)
 - Supports cross-database scheduling
 - Persistent job history
 
@@ -74,25 +54,24 @@ cron.database_name = 'postgres'  -- Database where cron runs
 
 `;
 
-      if (useCase === "maintenance") {
-        content += `### 3. Maintenance Jobs
+const PGCRON_USE_CASES: Record<string, string> = {
+  maintenance: `### 3. Maintenance Jobs
 
 \`\`\`sql
 -- Daily VACUUM ANALYZE at 3 AM
 SELECT cron.schedule('vacuum-analyze', '0 3 * * *',
     'VACUUM ANALYZE');
 
--- Weekly REINDEX on weekends
+-- Weekly REINDEX on weekends (replace mydb with your database name)
 SELECT cron.schedule('weekend-reindex', '0 4 * * 0',
-    'REINDEX DATABASE CONCURRENTLY current_database()');
+    'REINDEX DATABASE CONCURRENTLY mydb');
 
 -- Hourly statistics refresh
 SELECT cron.schedule('refresh-stats', '0 * * * *',
     'ANALYZE');
 \`\`\`
-`;
-      } else if (useCase === "cleanup") {
-        content += `### 3. Cleanup Jobs
+`,
+  cleanup: `### 3. Cleanup Jobs
 
 \`\`\`sql
 -- Delete old logs daily at 2 AM
@@ -108,9 +87,8 @@ SELECT cron.schedule('cleanup-cron-history', '0 5 * * 0',
     $$DELETE FROM cron.job_run_details 
       WHERE end_time < NOW() - INTERVAL '7 days'$$);
 \`\`\`
-`;
-      } else if (useCase === "reporting") {
-        content += `### 3. Reporting Jobs
+`,
+  reporting: `### 3. Reporting Jobs
 
 \`\`\`sql
 -- Daily summary at 6 AM
@@ -127,9 +105,8 @@ SELECT cron.schedule('weekly-rollup', '0 1 * * 1',
 SELECT cron.schedule('monthly-report', '0 0 1 * *',
     $$CALL generate_monthly_report()$$);
 \`\`\`
-`;
-      } else if (useCase === "etl") {
-        content += `### 3. ETL Jobs
+`,
+  etl: `### 3. ETL Jobs
 
 \`\`\`sql
 -- Incremental data load every 15 minutes
@@ -144,9 +121,8 @@ SELECT cron.schedule('full-sync', '0 1 * * *',
 SELECT cron.schedule('refresh-staging', '0 5 * * 1-5',
     $$TRUNCATE staging_tables; CALL populate_staging()$$);
 \`\`\`
-`;
-      } else {
-        content += `### 3. Backup Jobs
+`,
+  backup: `### 3. Backup Jobs
 
 \`\`\`sql
 -- Note: pg_cron runs SQL, not shell commands
@@ -160,10 +136,10 @@ SELECT cron.schedule('request-backup', '0 3 * * *',
     $$INSERT INTO backup_requests (requested_at, status)
       VALUES (NOW(), 'pending')$$);
 \`\`\`
-`;
-      }
+`,
+};
 
-      content += `
+const PGCRON_FOOTER = `
 ### 4. Managing Jobs
 
 **List jobs:** Use \`pg_cron_list_jobs\`
@@ -181,7 +157,7 @@ SELECT cron.schedule('request-backup', '0 3 * * *',
 SELECT cron.schedule_in_database(
     'other-db-cleanup',
     '0 4 * * *',
-    $$DELETE FROM logs WHERE age > INTERVAL '30 days'$$,
+    $$DELETE FROM logs WHERE created_at < NOW() - INTERVAL '30 days'$$,
     'other_database'
 );
 \`\`\`
@@ -209,11 +185,10 @@ SELECT cron.schedule_in_database(
 | \`pg_cron_schedule\` | Schedule a new job |
 | \`pg_cron_schedule_in_database\` | Schedule job in another database |
 | \`pg_cron_unschedule\` | Remove a scheduled job |
-| \`pg_cron_alter_job\` | Modify job schedule or command |
+| \`pg_cron_alter_job\` | Modify job schedule, command, or active state (\`{ jobId, active }\`) |
 | \`pg_cron_list_jobs\` | List all scheduled jobs |
 | \`pg_cron_job_run_details\` | View job execution history |
-| \`pg_cron_enable_job\` | Enable a disabled job |
-| \`pg_cron_disable_job\` | Disable a job without removing |
+| \`pg_cron_cleanup_history\` | Prune old execution history rows |
 
 ## Best Practices
 
@@ -230,9 +205,44 @@ SELECT cron.schedule_in_database(
 - ❌ Not checking job failure status
 - ❌ Overlapping job schedules causing conflicts
 
-**Pro Tip:** Combine pg_cron with pg_partman for automatic partition maintenance!`;
+**Pro Tip:** Combine pg_cron with pg_partman for automatic partition maintenance!
 
-      return Promise.resolve(content);
+Inspect scheduled jobs and run history with \`postgres://cron\`.`;
+
+const PGCRON_TITLES: Record<string, string> = {
+  maintenance: "Maintenance",
+  cleanup: "Cleanup",
+  reporting: "Reporting",
+  etl: "ETL",
+  backup: "Backup",
+};
+
+export function createSetupPgcronPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_pgcron",
+    description:
+      "Complete guide for setting up job scheduling with pg_cron including cron syntax, common patterns, and monitoring.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: maintenance, cleanup, reporting, etl, backup",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const rawUseCase = args["useCase"] ?? "maintenance";
+      const useCase = Object.hasOwn(PGCRON_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "maintenance";
+      const title = PGCRON_TITLES[useCase] ?? "Maintenance";
+      const section = PGCRON_USE_CASES[useCase] ?? "";
+
+      return Promise.resolve(
+        `# pg_cron Setup Guide - ${title}\n\n${PGCRON_INTRO}${section}${PGCRON_FOOTER}`,
+      );
     },
   };
 }

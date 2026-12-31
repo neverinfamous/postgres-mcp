@@ -2,172 +2,260 @@
  * postgres-mcp - CLI Server Starters
  *
  * Functions to start the MCP server with stdio or HTTP transport.
+ * HTTP transport instantiates an isolated `PostgresMcpServer` per session/request
+ * over a shared `PostgresAdapter` and fail-closes OAuth 2.1 initialization.
  */
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";
 import { PostgresMcpServer } from "../server/mcp-server.js";
+import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
+import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
-import type { InstructionLevel } from "../constants/server-instructions.js";
-import type { AuditConfig } from "../audit/index.js";
-import {
-  HttpTransport,
-  type HttpTransportConfig,
-} from "../transports/http/index.js";
-import {
-  OAuthResourceServer,
-  TokenValidator,
-  ALL_SCOPES,
-} from "../auth/index.js";
-import type { OAuthConfig } from "../types/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import type { AuditConfig, AuditLogger, BackupManager } from "../audit/index.js";
+import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
+import type { HttpTransportConfig } from "../transports/http/index.js";
 import { VERSION } from "../utils/version.js";
+import type * as HttpServerHelpersModule from "./http-server-helpers.js";
+import { registerStdioSignalShutdown } from "./shutdown.js";
 
-interface ServerCliOptions {
+type HttpServerHelpers = typeof HttpServerHelpersModule;
+
+export interface ServerCliOptions {
   port?: number;
   serverHost?: string;
   authToken?: string;
   stateless?: boolean;
   enableHsts?: boolean;
   trustProxy?: boolean;
+  trustProxyHops?: number;
+  allowedHosts?: string;
+  allowedIoRoots?: readonly string[];
+  allowUnauthenticatedNetwork?: boolean;
+  openTelemetry?: boolean;
+  metricsExport?: boolean | "prometheus";
 }
 
-/**
- * Start the server with stdio transport
- */
+/** [SIDE-EFFECT]: Registers stdio signal handlers and starts `PostgresMcpServer`; unregisters and stops on failure. */
 export async function startStdioServer(
   adapter: PostgresAdapter,
   toolFilter?: string,
-  instructionLevel?: InstructionLevel,
   auditConfig?: AuditConfig,
+  openTelemetry?: boolean,
+  allowedIoRoots?: readonly string[],
+  metricsOptions?: {
+    metricsExport?: boolean | "prometheus";
+    metricsPort?: number;
+    metricsHost?: string;
+    allowedHosts?: string[];
+    authToken?: string;
+    allowUnauthenticatedNetwork?: boolean;
+  },
 ): Promise<void> {
+  if (!allowedIoRoots || allowedIoRoots.length === 0) {
+    logger.warn(
+      "SECURITY WARNING: ALLOWED_IO_ROOTS is empty. Set ALLOWED_IO_ROOTS or --allowed-io-roots to confine host filesystem paths.",
+    );
+  }
+  const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
   const server = new PostgresMcpServer({
     name: "postgres-mcp",
     version: VERSION,
     adapter,
     toolFilter,
-    instructionLevel,
     auditConfig,
+    openTelemetry,
+    sharedSkillCatalog,
+    ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
+    ...(metricsOptions?.metricsExport !== undefined
+      ? { metricsExport: metricsOptions.metricsExport }
+      : {}),
+    ...(metricsOptions?.metricsPort !== undefined
+      ? { metricsPort: metricsOptions.metricsPort }
+      : {}),
+    ...(metricsOptions?.metricsHost !== undefined
+      ? { metricsHost: metricsOptions.metricsHost }
+      : {}),
+    ...(metricsOptions?.allowedHosts !== undefined
+      ? { allowedHosts: metricsOptions.allowedHosts }
+      : {}),
+    ...(metricsOptions?.authToken !== undefined
+      ? { authToken: metricsOptions.authToken }
+      : {}),
+    ...(metricsOptions?.allowUnauthenticatedNetwork !== undefined
+      ? { allowUnauthenticatedNetwork: metricsOptions.allowUnauthenticatedNetwork }
+      : {}),
   });
 
-  // Handle shutdown
-  const shutdown = (): void => {
-    logger.info("Shutting down...");
-    void server
-      .stop()
-      .then(() => adapter.disconnect())
-      .then(() => process.exit(0));
-  };
+  const unregister = registerStdioSignalShutdown(server, adapter);
 
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
-
-  await server.start();
+  try {
+    await server.start();
+  } catch (err: unknown) {
+    unregister();
+    await server.stop().catch((stopErr: unknown) => {
+      logger.error("Error stopping MCP server after startup failure", {
+        error: sanitizeLogText(
+          stopErr instanceof Error ? stopErr.message : String(stopErr),
+        ),
+      });
+    });
+    throw err;
+  }
 }
 
-/**
- * Start the server with HTTP transport
- */
-export async function startHttpServer(
-  adapter: PostgresAdapter,
-  toolFilter: string | undefined,
-  instructionLevel: InstructionLevel | undefined,
-  oauthConfig: OAuthConfig | undefined,
-  options: ServerCliOptions,
-  auditConfig?: AuditConfig,
+async function cleanupHttpStartupRollback(
+  runHttpStartupRollback: HttpServerHelpers["runHttpStartupRollback"],
+  deps: {
+    stopHealthPoller: (() => void) | null;
+    adapter: PostgresAdapter;
+    sharedSubscriptionManager: { dispose(): void } | null;
+    systemDbInitPromise: Promise<void> | null;
+    systemDb: { close(): void } | null;
+    auditLogger: AuditLogger | null;
+    backupManager: BackupManager | null;
+  },
 ): Promise<void> {
-  const port = options.port ?? parseInt(process.env["PORT"] ?? "3000", 10);
-  const host =
-    options.serverHost ??
-    process.env["MCP_HOST"] ??
-    process.env["HOST"] ??
-    "127.0.0.1";
+  await runHttpStartupRollback(deps, "HTTP startup rollback");
+}
 
-  // Create OAuth components if enabled
-  let resourceServer: OAuthResourceServer | undefined;
-  let tokenValidator: TokenValidator | undefined;
-
-  if (
-    oauthConfig?.enabled &&
-    oauthConfig.issuer &&
-    oauthConfig.jwksUri &&
-    oauthConfig.audience
-  ) {
-    resourceServer = new OAuthResourceServer({
-      resource: `http://${host}:${String(port)}`,
-      authorizationServers: [oauthConfig.issuer],
-      scopesSupported: [...ALL_SCOPES],
-    });
-
-    tokenValidator = new TokenValidator({
-      jwksUri: oauthConfig.jwksUri,
-      issuer: oauthConfig.issuer,
-      audience: oauthConfig.audience,
-      clockTolerance: oauthConfig.clockTolerance,
-    });
-  }
-
-  // Create MCP server
-  const mcpServer = new PostgresMcpServer({
-    name: "postgres-mcp",
-    version: VERSION,
-    adapter,
-    toolFilter,
-    instructionLevel,
-    auditConfig,
-  });
-
-  // ALWAYS register components (tools, resources, prompts) regardless of transport
-  mcpServer.registerComponents();
-
-  // Build HTTP transport config
-  const resolvedToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
-  const transportConfig: HttpTransportConfig = {
-    port,
-    host,
-    ...(resolvedToken !== undefined ? { authToken: resolvedToken } : {}),
-    stateless: options.stateless ?? false,
-    ...(options.enableHsts !== undefined && { enableHSTS: options.enableHsts }),
-    publicPaths: oauthConfig?.publicPaths ?? ["/health", "/.well-known/*"],
-    trustProxy: options.trustProxy ?? process.env["TRUST_PROXY"] === "true",
-  };
-  if (resourceServer) transportConfig.resourceServer = resourceServer;
-  if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
-
-  // Create HTTP transport with OAuth
-  const httpTransport = new HttpTransport(
-    transportConfig,
-    async (transport) => {
-      const server = mcpServer.getMcpServer();
-      // Close any existing transport before connecting (SDK throws if already connected)
-      if (server.isConnected()) {
-        await server.close();
-      }
-      await server.connect(transport);
-    },
-  );
-
-  // Handle shutdown
-  const shutdown = (): void => {
-    logger.info("Shutting down...");
-    void httpTransport
-      .stop()
-      .then(() => mcpServer.stop())
-      .then(() => adapter.disconnect())
-      .then(() => process.exit(0));
-  };
-
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
-
-  // Start HTTP server
-  await httpTransport.start();
-
-  logger.info(
-    `PostgreSQL MCP Server started on http://${host}:${String(port)}`,
-  );
-
+function logHttpServerStarted(
+  host: string,
+  port: number,
+  oauthConfig: OAuthConfig | undefined,
+): void {
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  logger.info(`PostgreSQL MCP Server started on http://${urlHost}:${String(port)}`);
   if (oauthConfig?.enabled) {
     logger.info(
       "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",
     );
   }
+}
+
+async function prepareHttpServerContext(
+  adapter: PostgresAdapter,
+  toolFilter: string | undefined,
+  oauthConfig: OAuthConfig | undefined,
+  options: ServerCliOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{
+  httpHelpers: HttpServerHelpers;
+  port: number;
+  host: string;
+  validIoRoots: string[];
+  transportConfig: HttpTransportConfig;
+  stateless: boolean;
+  precomputedFilter: ToolFilterConfig;
+  precomputedInstructions: string;
+  sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
+}> {
+  // [AGENT-HINT]: Keep dynamic import so HTTP transport and ../auth/index.js (jose) stay unloaded on stdio starts.
+  const httpHelpers = await import("./http-server-helpers.js");
+  const { port, host, validIoRoots } = httpHelpers.resolveHttpBindAndIoConfig(options, env);
+  const { resourceServer, tokenValidator } = httpHelpers.initHttpOAuth(
+    oauthConfig,
+    host,
+    port,
+  );
+  const transportConfig = httpHelpers.buildHttpTransportConfig(
+    port,
+    host,
+    oauthConfig,
+    options,
+    resourceServer,
+    tokenValidator,
+    env,
+  );
+  transportConfig.databaseName ??= adapter.getConnectedDatabaseName();
+  const stateless = options.stateless === true;
+  const { precomputedFilter, precomputedInstructions } =
+    httpHelpers.initHttpFilterAndInstructions(adapter, toolFilter);
+  preRegisterAdapterCatalog(adapter);
+  const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
+  return {
+    httpHelpers,
+    port,
+    host,
+    validIoRoots,
+    transportConfig,
+    stateless,
+    precomputedFilter,
+    precomputedInstructions,
+    sharedSkillCatalog,
+  };
+}
+
+/** [BOUNDARY]: Validates HTTP bind/OAuth/IO roots before mutating `adapter`. [SIDE-EFFECT]: Starts HTTP listener and rolls back on error. */
+export async function startHttpServer(
+  adapter: PostgresAdapter,
+  toolFilter: string | undefined,
+  oauthConfig: OAuthConfig | undefined,
+  options: ServerCliOptions,
+  auditConfig?: AuditConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const ctx = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options, env);
+  const { httpHelpers, port, host, validIoRoots, transportConfig, stateless } = ctx;
+  const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
+    await httpHelpers.initSharedHttpAudit(adapter, validIoRoots, auditConfig);
+
+  let stopHealthPoller: (() => void) | null = null;
+  let sharedSubscriptionManager:
+    | ReturnType<HttpServerHelpers["initHttpSubscriptionLifecycle"]>["sharedSubscriptionManager"]
+    | null = null;
+  let transportCleanupHandled = false;
+
+  try {
+    const lifecycle = httpHelpers.initHttpSubscriptionLifecycle(adapter, stateless);
+    stopHealthPoller = lifecycle.stopHealthPoller;
+    sharedSubscriptionManager = lifecycle.sharedSubscriptionManager;
+
+    const activeSessionServers = new Set<PostgresMcpServer>();
+    const httpTransport = httpHelpers.createHttpTransportInstance(transportConfig, {
+      adapter,
+      toolFilter,
+      precomputedFilter: ctx.precomputedFilter,
+      precomputedInstructions: ctx.precomputedInstructions,
+      stateless,
+      openTelemetry: options.openTelemetry,
+      auditLogger,
+      backupManager,
+      sharedSkillCatalog: ctx.sharedSkillCatalog,
+      sharedSubscriptionManager,
+      activeSessionServers,
+    });
+
+    try {
+      await httpHelpers.startHttpTransportOrCleanup({
+        httpTransport,
+        activeSessionServers,
+        adapter,
+        auditLogger,
+        backupManager,
+        systemDb,
+        systemDbInitPromise,
+        stopHealthPoller,
+        sharedSubscriptionManager,
+      });
+    } catch (transportErr: unknown) {
+      transportCleanupHandled = true;
+      throw transportErr;
+    }
+  } catch (err: unknown) {
+    if (!transportCleanupHandled) {
+      await cleanupHttpStartupRollback(httpHelpers.runHttpStartupRollback, {
+        stopHealthPoller,
+        adapter,
+        sharedSubscriptionManager,
+        systemDbInitPromise,
+        systemDb,
+        auditLogger,
+        backupManager,
+      });
+    }
+    throw err;
+  }
+
+  logHttpServerStarted(host, port, oauthConfig);
 }

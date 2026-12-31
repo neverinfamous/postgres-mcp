@@ -23,8 +23,8 @@ describe("getAdminTools", () => {
     tools = getAdminTools(adapter);
   });
 
-  it("should return 11 admin tools", () => {
-    expect(tools).toHaveLength(11);
+  it("should return 13 admin tools", () => {
+    expect(tools).toHaveLength(13);
   });
 
   it("should have all expected tool names", () => {
@@ -40,6 +40,8 @@ describe("getAdminTools", () => {
     expect(toolNames).toContain("pg_reset_stats");
     expect(toolNames).toContain("pg_cluster");
     expect(toolNames).toContain("pg_append_insight");
+    expect(toolNames).toContain("pg_server_config");
+    expect(toolNames).toContain("pg_audit_search");
   });
 
   it("should have group set to admin for all tools", () => {
@@ -89,7 +91,7 @@ describe("pg_vacuum", () => {
       success: boolean;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('VACUUM "users"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('VACUUM "public"."users"');
     expect(result.success).toBe(true);
   });
 
@@ -246,7 +248,7 @@ describe("pg_vacuum_analyze", () => {
     await tool.handler({ table: "orders" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'VACUUM (ANALYZE) "orders"',
+      'VACUUM (ANALYZE) "public"."orders"',
     );
   });
 
@@ -257,7 +259,7 @@ describe("pg_vacuum_analyze", () => {
     await tool.handler({ verbose: true, table: "users" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'VACUUM (VERBOSE, ANALYZE) "users"',
+      'VACUUM (VERBOSE, ANALYZE) "public"."users"',
     );
   });
 
@@ -322,7 +324,7 @@ describe("pg_analyze", () => {
     const tool = tools.find((t) => t.name === "pg_analyze")!;
     await tool.handler({ table: "products" }, mockContext);
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('ANALYZE "products"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('ANALYZE "public"."products"');
   });
 
   it("should analyze specific columns", async () => {
@@ -335,7 +337,7 @@ describe("pg_analyze", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'ANALYZE "users"("email", "created_at")',
+      'ANALYZE "public"."users"("email", "created_at")',
     );
   });
 
@@ -722,15 +724,16 @@ describe("pg_reset_stats", () => {
     expect(result.message).toBe("Statistics reset");
   });
 
-  it("should reset all statistics when type=all", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-
+  it("should reject unsupported type=all argument on zero-arg pg_reset_stats", async () => {
     const tool = tools.find((t) => t.name === "pg_reset_stats")!;
-    await tool.handler({ type: "all" }, mockContext);
+    const result = (await tool.handler({ type: "all" }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      "SELECT pg_stat_reset()",
-    );
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });
 
@@ -764,7 +767,7 @@ describe("pg_cluster", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CLUSTER "users" USING "idx_users_created"',
+      'CLUSTER "public"."users" USING "idx_users_created"',
     );
     expect(result.success).toBe(true);
     expect(result.message).toBe(
@@ -839,7 +842,7 @@ describe("pg_cluster", () => {
       table: string;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('CLUSTER "users"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('CLUSTER "public"."users"');
     expect(result.success).toBe(true);
     expect(result.message).toBe(
       "Re-clustered users using its existing clustered index",
@@ -1106,9 +1109,8 @@ describe("admin.ts uncovered branches", () => {
       error: string;
     };
 
-    // effectiveName becomes "" → sanitizeIdentifier("") throws
     expect(result.success).toBe(false);
-    expect(result.error).toContain("Invalid identifier");
+    expect(result.error).toContain("name is required");
   });
 
   // admin.ts L390,394: set_config "param" and "setting" aliases
@@ -1214,9 +1216,7 @@ describe("admin.ts uncovered branches", () => {
     );
   });
 
-  it("should not override explicit schema in cluster preprocessor", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-
+  it("should fail closed on conflicting embedded vs explicit schema in cluster preprocessor", async () => {
     const tool = tools.find((t) => t.name === "pg_cluster")!;
     const result = (await tool.handler(
       {
@@ -1227,12 +1227,41 @@ describe("admin.ts uncovered branches", () => {
       mockContext,
     )) as {
       success: boolean;
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CLUSTER "explicit"."users" USING "idx_users_email"',
-    );
+    // Conflicting embedded schema vs explicit schema must fail closed rather than silently dropping "other".
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/conflicting or multi-part schema/i);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
+
+  it("should reject schema without table in pg_cluster instead of running database-wide CLUSTER", async () => {
+    const tool = tools.find((t) => t.name === "pg_cluster")!;
+    const result = (await tool.handler(
+      { schema: "analytics" },
+      mockContext,
+    )) as {
+      success: boolean;
+      code?: string;
+      error?: string;
+    };
+
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(result.error).toMatch(/table is required when schema is specified/i);
+    const blankRes = (await tool.handler(
+      { schema: "   " },
+      mockContext,
+    )) as {
+      success: boolean;
+      code?: string;
+      error?: string;
+    };
+    expect(blankRes.success).toBe(false);
+    expect(blankRes.code).toBe("VALIDATION_ERROR");
+    expect(blankRes.error).toMatch(/table is required when schema is specified/i);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 
   // admin.ts L471-476: reset_stats error path
@@ -1295,5 +1324,24 @@ describe("admin.ts uncovered branches", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("insufficient privilege");
+  });
+
+  it("should reject unknown args on pg_reload_conf and pg_reset_stats fail-closed", async () => {
+    const reloadTool = tools.find((t) => t.name === "pg_reload_conf")!;
+    const reloadRes = (await reloadTool.handler(
+      { dryRun: true },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(reloadRes.success).toBe(false);
+    expect(reloadRes.code).toBe("VALIDATION_ERROR");
+
+    const resetTool = tools.find((t) => t.name === "pg_reset_stats")!;
+    const resetRes = (await resetTool.handler(
+      { table: "users" },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(resetRes.success).toBe(false);
+    expect(resetRes.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });

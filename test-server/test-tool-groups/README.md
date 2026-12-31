@@ -1,6 +1,6 @@
 # Postgres-MCP Standard Testing Suite
 
-**Directory Purpose**: This folder contains 30 self-contained, modular test prompts covering every tool group in `postgres-mcp`. Unlike the `test-tool-groups-codemode.md` directory, these prompts are strictly designed for **Direct MCP Tool Call validation**.
+**Directory Purpose**: This folder contains 34 self-contained, modular test prompts covering every tool group in `postgres-mcp`. Unlike the `test-tool-groups-codemode/` directory, these prompts are strictly designed for **Direct MCP Tool Call validation**.
 
 ## Agent Instructions
 
@@ -14,16 +14,16 @@ When tasked with running tests from this folder, adhere to the following optimiz
 ### 2. Validation Targets
 
 - **Happy Path Consistency**: Validate that each tool outputs exactly what is expected from the explicit checklist items given in the prompt.
-- **Structured Error Path (P154)**: Ensure domain errors (e.g., nonexistent table) return an object `{"success": false, "error": "..."}`. A raw MCP error indicates a missing try/catch in the handler.
+- **Structured Error Path**: Ensure domain errors (e.g., nonexistent table) return a structured object `{ success: false, error, code, category, suggestion?, recoverable }`. A raw MCP error indicates a missing try/catch in the handler.
 - **Zod Exceptions**: Pass `{}` missing required parameters or invalid types. The error string must not be a raw JSON array but must be cleaned up by the handler's error formatter.
 - **Payload Limits**: Watch for payload bloat and explicitly log it as a 📦 warning if it risks overflowing context window token limits.
 
 ### 3. Tracking Metrics & Progress
 
-- **Strict Coverage Matrix**: You must maintain a table tracking your progress in `tmp/task.md` logging completion for:
+- **Strict Coverage Matrix**: You must maintain a table tracking your progress in an agent scratch file (outside the repository) logging completion for:
   `| Tool | Direct Call (Happy Path) | Domain Error | Zod Empty Param | Alias Acceptance |`
   Never proceed to the final step until every tool in a given group is fully checked off.
-- **Session Token Usage**: Use `read_resource` on `postgres://audit` at the end of your test group to capture the total `sessionTokenEstimate` and log it in your summaries.
+- **Session Token Usage**: Use `read_resource` on `postgres://audit` at the end of your test group to capture the total `summary.totalTokenEstimate` and log it in your summaries.
 
 ### 4. Cleanup & Scope
 

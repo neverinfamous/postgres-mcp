@@ -13,8 +13,15 @@ import { z } from "zod";
 import { ValidationError } from "../../../../types/errors.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  isRecord,
+  asOptionalString,
+  asOptionalBoolean,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { toJsonString, resolveJsonbTable } from "./read.js";
 import {
   JsonbStripNullsSchemaBase,
@@ -69,7 +76,6 @@ export function createJsonbObjectTool(
     icons: getToolIcons("jsonb", readOnly("JSONB Object")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse the input
         const parsed = JsonbObjectSchema.parse(params);
 
         // Mode 1: parallel arrays (keys + values)
@@ -119,11 +125,11 @@ export function createJsonbObjectTool(
   };
 }
 
-// Base schema for MCP visibility (no refine - avoids MCP framework Zod rejection)
+// Base schema for MCP visibility (no refine/type-lock - avoids MCP framework Zod rejection)
 const JsonbArraySchemaBase = z.object({
-  values: z.array(z.unknown()).optional().describe("Array elements to build"),
+  values: z.unknown().optional().describe("Array elements to build"),
   elements: z
-    .array(z.unknown())
+    .unknown()
     .optional()
     .describe("Array elements (alias for values)"),
 });
@@ -140,8 +146,7 @@ export function createJsonbArrayTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("jsonb", readOnly("JSONB Array")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = params as { values?: unknown[]; elements?: unknown[] };
-        // Support both 'values' and 'elements' parameter names
+        const parsed = JsonbArraySchemaBase.parse(params);
         const values = parsed.values ?? parsed.elements;
         if (values === undefined) {
           throw new ValidationError(
@@ -186,65 +191,58 @@ export function createJsonbStripNullsTool(
     icons: getToolIcons("jsonb", write("JSONB Strip Nulls")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = JsonbStripNullsSchema.parse(params) as {
-          json?: unknown;
-          table?: string;
-          column?: string;
-          where?: string;
-          preview?: boolean;
-          schema?: string;
-        };
+        const raw: unknown = JsonbStripNullsSchema.parse(params);
+        const parsed = isRecord(raw) ? raw : {};
 
-        if (parsed.json !== undefined) {
+        if (parsed["json"] !== undefined) {
           const sql = `SELECT jsonb_strip_nulls($1::jsonb) as result`;
           const result = await adapter.executeQuery(sql, [
-            toJsonString(parsed.json),
+            toJsonString(parsed["json"]),
           ]);
           return { success: true, result: result.rows?.[0]?.["result"] };
         }
 
-        const table = parsed.table;
-        const column = parsed.column;
-        const whereClause = parsed.where;
+        const table = asOptionalString(parsed["table"]);
+        const column = asOptionalString(parsed["column"]);
+        const whereClause = asOptionalString(parsed["where"]);
         if (!table || !column) {
           throw new ValidationError(
             "table and column are required when not using raw json",
           );
         }
 
-        // Validate schema and build qualified table name
         const [qualifiedTable, tableError] = await resolveJsonbTable(
           adapter,
           table,
-          parsed.schema,
+          asOptionalString(parsed["schema"]),
         );
-        if (tableError) return tableError;
+        if (tableError) throw new ValidationError(tableError.error);
 
-        // Validate required 'where' parameter before SQL execution
-        if (
-          whereClause === undefined ||
-          typeof whereClause !== "string" ||
-          whereClause.trim() === ""
-        ) {
+        if (whereClause === undefined || whereClause.trim() === "") {
           throw new ValidationError(
             'pg_jsonb_strip_nulls requires a WHERE clause to identify rows to update. Example: where: "id = 1"',
           );
         }
 
-        if (parsed.preview === true) {
-          // Preview mode - show before/after without modifying
-          const previewSql = `SELECT "${column}" as before, jsonb_strip_nulls("${column}") as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
-          const result = await adapter.executeQuery(previewSql);
+        const quotedCol = sanitizeIdentifier(column);
+        if (asOptionalBoolean(parsed["preview"]) === true) {
+          const previewLimit = 100;
+          const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE (${sanitizeWhereClause(whereClause)}) LIMIT ${String(previewLimit + 1)}`;
+          const result = await executeReadOnlyQuery(adapter, previewSql);
+          const allRows = result.rows ?? [];
+          const truncated = allRows.length > previewLimit;
+          const rows = truncated ? allRows.slice(0, previewLimit) : allRows;
           return {
             success: true,
             preview: true,
-            rows: result.rows,
-            count: result.rows?.length ?? 0,
+            rows,
+            count: rows.length,
+            ...(truncated ? { truncated: true } : {}),
             hint: "No changes made - preview only",
           };
         }
 
-        const sql = `UPDATE ${qualifiedTable} SET "${column}" = jsonb_strip_nulls("${column}") WHERE ${sanitizeWhereClause(whereClause)}`;
+        const sql = `UPDATE ${qualifiedTable} SET ${quotedCol} = jsonb_strip_nulls(${quotedCol}) WHERE ${sanitizeWhereClause(whereClause)}`;
         const result = await adapter.executeQuery(sql);
         return { success: true, rowsAffected: result.rowsAffected };
       } catch (error: unknown) {

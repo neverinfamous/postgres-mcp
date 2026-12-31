@@ -1,13 +1,15 @@
 /**
  * E2E Tests: MCP Prompt Reads via SDK Client
  *
- * Verifies all 20 prompts are registered and return structured
+ * Verifies all 25 prompts are registered and return structured
  * content when invoked via the MCP SDK client.
  */
 
 import { test, expect } from "./fixtures.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 
 test.describe.configure({ mode: "serial" });
 
@@ -15,9 +17,9 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
   let client: Client;
 
   test.beforeAll(async () => {
-    const transport = new SSEClientTransport(
+    const transport = new StreamableHTTPClientTransport(
       new URL(
-        `${process.env.MCP_TEST_URL || `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}`}/sse`,
+        `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}/mcp`,
       ),
     );
     client = new Client(
@@ -53,13 +55,17 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     "pg_setup_pgcrypto",
     "pg_safe_restore_workflow",
     "pg_setup_docstore",
+    "pg_setup_replication",
+    "pg_setup_pgbouncer",
+    "pg_setup_patroni",
+    "pg_setup_pgbackrest",
   ];
 
-  test("should list all 21 prompts", async () => {
+  test("should list all 25 prompts", async () => {
     const listResponse = await client.listPrompts();
 
     expect(listResponse.prompts).toBeDefined();
-    expect(listResponse.prompts.length).toBe(21);
+    expect(listResponse.prompts.length).toBe(25);
 
     const names = listResponse.prompts.map((p) => p.name);
     for (const expected of EXPECTED_PROMPTS) {
@@ -181,7 +187,7 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
   test("should get pg_extension_setup prompt", async () => {
     const response = await client.getPrompt({
       name: "pg_extension_setup",
-      arguments: {},
+      arguments: { extensionName: "pgvector" },
     });
 
     expect(response.messages).toBeDefined();
@@ -297,5 +303,105 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     expect(response.messages).toBeDefined();
     const text = (response.messages[0].content as any).text as string;
     expect(text.toLowerCase()).toContain("document store");
+  });
+
+  test("should get pg_schema_design prompt with optional requirements", async () => {
+    const response = await client.getPrompt({
+      name: "pg_schema_design",
+      arguments: { useCase: "E-commerce", requirements: "1M users" },
+    });
+
+    expect(response.messages.length).toBeGreaterThan(0);
+    expect(response.messages[0].role).toBe("user");
+    const text = (response.messages[0].content as any).text as string;
+    expect(text.length).toBeGreaterThan(0);
+  });
+
+  test("should get pg_performance_analysis prompt with optional context", async () => {
+    const response = await client.getPrompt({
+      name: "pg_performance_analysis",
+      arguments: { query: "SELECT 1", context: "10M rows" },
+    });
+
+    expect(response.messages.length).toBeGreaterThan(0);
+    expect(response.messages[0].role).toBe("user");
+    const text = (response.messages[0].content as any).text as string;
+    expect(text.length).toBeGreaterThan(0);
+  });
+
+  test("should get pg_setup_pgvector prompt with optional distanceMetric", async () => {
+    const response = await client.getPrompt({
+      name: "pg_setup_pgvector",
+      arguments: { distanceMetric: "cosine" },
+    });
+
+    expect(response.messages.length).toBeGreaterThan(0);
+    const text = (response.messages[0].content as any).text as string;
+    expect(text.toLowerCase()).toContain("cosine");
+  });
+
+  test("should get pg_backup_strategy prompt with optional backupType", async () => {
+    const response = await client.getPrompt({
+      name: "pg_backup_strategy",
+      arguments: { backupType: "logical" },
+    });
+
+    expect(response.messages.length).toBeGreaterThan(0);
+    const text = (response.messages[0].content as any).text as string;
+    expect(text.toLowerCase()).toContain("logical");
+  });
+
+  test("should get pg_setup_pgcron prompt with optional useCase", async () => {
+    const response = await client.getPrompt({
+      name: "pg_setup_pgcron",
+      arguments: { useCase: "cleanup" },
+    });
+
+    expect(response.messages.length).toBeGreaterThan(0);
+    const text = (response.messages[0].content as any).text as string;
+    expect(text.toLowerCase()).toContain("cleanup");
+  });
+
+  test("should reject nonexistent prompt", async () => {
+    await expect(
+      client.getPrompt({
+        name: "nonexistent-prompt",
+        arguments: {},
+      }),
+    ).rejects.toThrow();
+  });
+
+  test("should handle pg_query_builder with missing required args without crashing", async () => {
+    let result: Awaited<ReturnType<typeof client.getPrompt>> | undefined;
+    let threw = false;
+    try {
+      result = await client.getPrompt({
+        name: "pg_query_builder",
+        arguments: {},
+      });
+    } catch {
+      threw = true;
+    }
+
+    if (!threw) {
+      expect(result?.messages.length).toBeGreaterThan(0);
+    }
+    // Server must remain responsive after missing-arg call
+    const listResponse = await client.listPrompts();
+    expect(listResponse.prompts.length).toBe(25);
+  });
+
+  test("should get ecosystem and replication setup prompts", async () => {
+    for (const name of [
+      "pg_setup_replication",
+      "pg_setup_pgbouncer",
+      "pg_setup_patroni",
+      "pg_setup_pgbackrest",
+    ]) {
+      const response = await client.getPrompt({ name, arguments: {} });
+      expect(response.messages.length).toBeGreaterThan(0);
+      const text = (response.messages[0].content as { text: string }).text;
+      expect(text.length).toBeGreaterThan(50);
+    }
   });
 });

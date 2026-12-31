@@ -7,6 +7,9 @@ node_modules/
 # Generated files (edit the .md source instead)
 src/constants/server-instructions.ts
 
+# Local agent rules
+AGENTS.md
+
 # Test output
 test-results.json
 tmp/

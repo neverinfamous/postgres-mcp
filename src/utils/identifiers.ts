@@ -5,11 +5,13 @@
  * to prevent SQL injection attacks via identifier interpolation.
  *
  * PostgreSQL identifier rules:
- * - Must start with a letter (a-z) or underscore (_)
+ * - Must start with a letter (a-z, A-Z) or underscore (_)
  * - Can contain letters, digits (0-9), underscores, and dollar signs ($)
  * - Maximum length: 63 bytes (NAMEDATALEN - 1)
  * - Case-insensitive unless quoted
  */
+
+import { createHash } from "node:crypto";
 
 /**
  * Regex pattern for valid PostgreSQL identifiers
@@ -20,7 +22,7 @@ const IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
 /**
  * Maximum identifier length in PostgreSQL (NAMEDATALEN - 1)
  */
-const MAX_IDENTIFIER_LENGTH = 63;
+export const MAX_IDENTIFIER_LENGTH = 63;
 
 /**
  * Reserved PostgreSQL keywords that require quoting
@@ -115,9 +117,6 @@ const RESERVED_KEYWORDS = new Set([
   "with",
 ]);
 
-/**
- * Error thrown when an identifier is invalid
- */
 export class InvalidIdentifierError extends Error {
   constructor(
     public readonly identifier: string,
@@ -145,12 +144,19 @@ export function validateIdentifier(name: string): void {
   if (name.length > MAX_IDENTIFIER_LENGTH) {
     throw new InvalidIdentifierError(
       name,
-      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} characters`,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
     );
   }
 
-  if (!IDENTIFIER_PATTERN.test(name)) {
-    // Check if user is trying to use schema.table format
+  const isValidSyntax = IDENTIFIER_PATTERN.test(name);
+  if (!isValidSyntax && Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
+    throw new InvalidIdentifierError(
+      name,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
+    );
+  }
+
+  if (!isValidSyntax) {
     if (name.includes(".")) {
       throw new InvalidIdentifierError(
         name,
@@ -169,8 +175,7 @@ export function validateIdentifier(name: string): void {
  *
  * This function:
  * 1. Validates the identifier against PostgreSQL naming rules
- * 2. Escapes any embedded double quotes
- * 3. Wraps the identifier in double quotes for safe interpolation
+ * 2. Wraps the identifier in double quotes for safe interpolation
  *
  * @param name - The identifier to sanitize
  * @returns The sanitized, double-quoted identifier
@@ -184,32 +189,25 @@ export function validateIdentifier(name: string): void {
 export function sanitizeIdentifier(name: string): string {
   validateIdentifier(name);
 
-  // validateIdentifier() guarantees no double-quote characters can pass,
-  // so the previous .replace(/"/g, '""') was always a no-op allocation.
+  // validateIdentifier() rejects double-quote characters, so direct quoting is safe.
   return `"${name}"`;
 }
 
 /**
- * Check if an identifier needs quoting (is a reserved keyword or has special characters)
+ * Check if an identifier needs quoting (reserved keyword, uppercase characters, leading `_`, or `$`)
  *
  * @param name - The identifier to check
  * @returns True if the identifier needs quoting
  */
 export function needsQuoting(name: string): boolean {
-  // Reserved keywords need quoting
-  if (RESERVED_KEYWORDS.has(name.toLowerCase())) {
+  validateIdentifier(name);
+  const lower = name.toLowerCase();
+  if (RESERVED_KEYWORDS.has(lower)) {
     return true;
   }
-
-  // Identifiers with mixed case, starting with underscore, or containing $ need quoting for safety
-  if (
-    name !== name.toLowerCase() ||
-    name.startsWith("_") ||
-    name.includes("$")
-  ) {
+  if (name !== lower || name.startsWith("_") || name.includes("$")) {
     return true;
   }
-
   return false;
 }
 
@@ -217,7 +215,7 @@ export function needsQuoting(name: string): boolean {
  * Sanitize a schema-qualified table name
  *
  * @param table - The table name
- * @param schema - Optional schema name (defaults to no schema prefix)
+ * @param schema - Optional schema name (omitted when undefined; blank/whitespace-only throws InvalidIdentifierError)
  * @returns The sanitized, fully-qualified table reference
  *
  * @example
@@ -227,7 +225,7 @@ export function needsQuoting(name: string): boolean {
 export function sanitizeTableName(table: string, schema?: string): string {
   const sanitizedTable = sanitizeIdentifier(table);
 
-  if (schema) {
+  if (schema !== undefined) {
     const sanitizedSchema = sanitizeIdentifier(schema);
     return `${sanitizedSchema}.${sanitizedTable}`;
   }
@@ -249,7 +247,7 @@ export function sanitizeTableName(table: string, schema?: string): string {
 export function sanitizeColumnRef(column: string, table?: string): string {
   const sanitizedColumn = sanitizeIdentifier(column);
 
-  if (table) {
+  if (table !== undefined) {
     const sanitizedTable = sanitizeIdentifier(table);
     return `${sanitizedTable}.${sanitizedColumn}`;
   }
@@ -257,12 +255,6 @@ export function sanitizeColumnRef(column: string, table?: string): string {
   return sanitizedColumn;
 }
 
-/**
- * Sanitize an array of identifiers
- *
- * @param names - Array of identifier names
- * @returns Array of sanitized identifiers
- */
 export function sanitizeIdentifiers(names: string[]): string[] {
   return names.map(sanitizeIdentifier);
 }
@@ -280,13 +272,6 @@ export function createColumnList(columns: string[]): string {
   return sanitizeIdentifiers(columns).join(", ");
 }
 
-/**
- * Sanitize an index name
- * PostgreSQL index names follow the same rules as identifiers
- *
- * @param name - The index name
- * @returns The sanitized index name
- */
 export function sanitizeIndexName(name: string): string {
   return sanitizeIdentifier(name);
 }
@@ -306,71 +291,85 @@ export function generateIndexName(
 ): string {
   const columnPart = Array.isArray(columns) ? columns.join("_") : columns;
   const name = `${prefix}_${table}_${columnPart}`;
-
-  // Truncate if needed
-  const truncated =
-    name.length > MAX_IDENTIFIER_LENGTH
-      ? name.substring(0, MAX_IDENTIFIER_LENGTH)
-      : name;
-
-  // Validate the generated name
-  validateIdentifier(truncated);
-
-  return sanitizeIdentifier(truncated);
+  return sanitizeIdentifier(truncateUtf8Bytes(name, MAX_IDENTIFIER_LENGTH));
 }
 
 /**
- * Quote an identifier for safe use in SQL without strict validation.
- *
- * Unlike sanitizeIdentifier(), this function:
- * - Allows reserved keywords (they become valid when quoted)
- * - Allows any valid PostgreSQL identifier characters
- * - Only validates basic safety (length, no dangerous characters)
- *
- * Use this for user-provided names like savepoints where reserved keywords
- * are perfectly valid PostgreSQL identifiers when properly quoted.
- *
- * @param name - The identifier to quote
- * @returns The double-quoted identifier safe for SQL interpolation
- * @throws InvalidIdentifierError if the identifier is genuinely invalid
- *
- * @example
- * quoteIdentifier('outer') // Returns: "outer" (reserved keyword, but valid)
- * quoteIdentifier('my_savepoint') // Returns: "my_savepoint"
- * quoteIdentifier('sp1') // Returns: "sp1"
+ * Quote an identifier validated against `IDENTIFIER_PATTERN` and `MAX_IDENTIFIER_LENGTH`.
  */
 export function quoteIdentifier(name: string): string {
-  if (!name || typeof name !== "string") {
+  return sanitizeIdentifier(name);
+}
+
+/**
+ * Safely double-quote a PostgreSQL catalog-sourced identifier (escaping `"` as `""`),
+ * rejecting empty strings, null bytes, and >63-byte identifiers.
+ */
+export function quoteCatalogIdentifier(name: string): string {
+  if (!name || name.includes("\x00")) {
     throw new InvalidIdentifierError(
       name,
-      "Identifier must be a non-empty string",
+      "Catalog identifier must be a non-empty string without null bytes",
     );
   }
-
-  if (name.length > MAX_IDENTIFIER_LENGTH) {
+  if (
+    name.length > MAX_IDENTIFIER_LENGTH ||
+    (!IDENTIFIER_PATTERN.test(name) &&
+      Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH)
+  ) {
     throw new InvalidIdentifierError(
       name,
-      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} characters`,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
     );
   }
+  return `"${name.replace(/"/g, '""')}"`;
+}
 
-  // Basic pattern validation - allows letters, digits, underscores, dollar signs
-  // This is less strict than validateIdentifier() - allows reserved keywords
-  if (!IDENTIFIER_PATTERN.test(name)) {
-    // Check if user is trying to use schema.table format
-    if (name.includes(".")) {
-      throw new InvalidIdentifierError(
-        name,
-        'Schema-qualified names (schema.table) are not supported in this parameter. Use the separate "schema" parameter instead.',
-      );
-    }
-    throw new InvalidIdentifierError(
-      name,
-      "Identifier contains invalid characters. Must start with a letter or underscore and contain only letters, digits, underscores, or dollar signs",
-    );
+export function truncateUtf8Bytes(input: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  if (Buffer.byteLength(input, "utf8") <= maxBytes) return input;
+  let result = "";
+  let bytes = 0;
+  for (const ch of input) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (bytes + chBytes > maxBytes) break;
+    result += ch;
+    bytes += chBytes;
   }
+  return result;
+}
 
-  // IDENTIFIER_PATTERN guarantees no double-quote characters can pass,
-  // so the previous .replace(/"/g, '""') was always a no-op allocation.
-  return `"${name}"`;
+// [INVARIANT]: Appends an 8-hex SHA-256 suffix when truncating past PostgreSQL's 63-byte NAMEDATALEN - 1 limit to avoid collisions.
+export function truncatePgIdentifier(raw: string): string {
+  if (Buffer.byteLength(raw, "utf8") <= MAX_IDENTIFIER_LENGTH) {
+    return raw;
+  }
+  const hashSuffix = `_${createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 8)}`;
+  const prefix = truncateUtf8Bytes(
+    raw,
+    MAX_IDENTIFIER_LENGTH - Buffer.byteLength(hashSuffix, "utf8"),
+  );
+  return `${prefix}${hashSuffix}`;
+}
+
+/**
+ * Produce a collision-free catalog index name bounded to PostgreSQL's 63-byte
+ * `NAMEDATALEN - 1` limit without splitting UTF-8 code points or surrogate pairs.
+ */
+export function makeBoundedCatalogIndexName(
+  baseName: string,
+  existingNames: ReadonlySet<string>,
+): string {
+  let candidate = truncateUtf8Bytes(baseName, MAX_IDENTIFIER_LENGTH);
+  let suffix = 1;
+  while (existingNames.has(candidate)) {
+    const suffixPart = `_${String(suffix)}`;
+    const prefix = truncateUtf8Bytes(
+      baseName,
+      MAX_IDENTIFIER_LENGTH - Buffer.byteLength(suffixPart, "utf8"),
+    );
+    candidate = `${prefix}${suffixPart}`;
+    suffix++;
+  }
+  return candidate;
 }

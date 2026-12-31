@@ -38,11 +38,7 @@ describe("pg_detect_query_anomalies", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ 1: 1 }],
     });
-    // Total count
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 50 }],
-    });
-    // Anomalous queries
+    // Combined CTE query (total_analyzed + anomalous rows)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -53,6 +49,7 @@ describe("pg_detect_query_anomalies", () => {
           z_score: 9.91,
           total_exec_time_ms: 50012.3,
           rows: 10000,
+          total_analyzed: 50,
         },
         {
           query_preview: "UPDATE users SET ...",
@@ -62,6 +59,7 @@ describe("pg_detect_query_anomalies", () => {
           z_score: 6.64,
           total_exec_time_ms: 10025.0,
           rows: 5000,
+          total_analyzed: 50,
         },
       ],
     });
@@ -78,7 +76,12 @@ describe("pg_detect_query_anomalies", () => {
     expect(result.anomalies).toHaveLength(2);
     expect(result.anomalyCount).toBe(2);
     expect(result.totalAnalyzed).toBe(50);
-    expect(result.anomalies[0]?.queryPreview).toBe("SELECT * FROM big_table");
+    expect(result.anomalies[0]?.queryPreview).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.anomalies[0]?.queryPreview).toContain(
+      "SELECT * FROM big_table",
+    );
     expect(result.anomalies[0]?.zScore).toBe(9.91);
     expect(result.summary).toContain("2 anomalous queries");
   });
@@ -88,9 +91,8 @@ describe("pg_detect_query_anomalies", () => {
       rows: [{ 1: 1 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 30 }],
+      rows: [{ total_analyzed: 30, query_preview: null }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_query_anomalies");
     const result = (await tool.handler({}, mockContext)) as {
@@ -126,17 +128,15 @@ describe("pg_detect_query_anomalies", () => {
       rows: [{ 1: 1 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 10 }],
+      rows: [{ total_analyzed: 10, query_preview: null }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_query_anomalies");
     await tool.handler({ threshold: 3.0, minCalls: 50 }, mockContext);
 
-    // Verify threshold and minCalls are used in the query
-    const countQuery = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
-    expect(countQuery).toContain("50");
-    const mainQuery = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    // Verify threshold and minCalls are used in the single CTE query
+    const mainQuery = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
+    expect(mainQuery).toContain("50");
     expect(mainQuery).toContain("3");
   });
 
@@ -145,32 +145,32 @@ describe("pg_detect_query_anomalies", () => {
       rows: [{ 1: 1 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 10 }],
+      rows: [{ total_analyzed: 10, query_preview: null }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_query_anomalies");
 
     const result = (await tool.handler(
-      { threshold: 0.001, minCalls: -5 },
+      { threshold: 0.001, minCalls: 0 },
       mockContext,
     )) as { success: boolean };
 
     expect(result.success).toBe(true);
 
-    const countQuery = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
-    expect(countQuery).toContain(">= 1");
-
-    const mainQuery = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const mainQuery = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
+    expect(mainQuery).toContain(">= 1");
     expect(mainQuery).toContain("* 0.01)");
+
+    const negResult = (await tool.handler(
+      { minCalls: -5 },
+      mockContext,
+    )) as { success: boolean };
+    expect(negResult.success).toBe(false);
   });
 
   it("should calculate critical risk for many anomalies with high z-scores", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ 1: 1 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 100 }],
     });
     // 12 anomalies with high z-score → anomalyCount >= 10 (+40) and maxZScore >= 10 (+50) = 90 → critical
     const anomalies = Array.from({ length: 12 }, (_, i) => ({
@@ -181,6 +181,7 @@ describe("pg_detect_query_anomalies", () => {
       z_score: 15.5,
       total_exec_time_ms: 100000,
       rows: 50000,
+      total_analyzed: 100,
     }));
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: anomalies });
 
@@ -198,9 +199,6 @@ describe("pg_detect_query_anomalies", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ 1: 1 }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 50 }],
-    });
     // 6 anomalies (+25) with z-score >= 5 (+30) = 55 → moderate
     // Adjust: 6 anomalies (+25) with z-score >= 10 (+50) = 75 → high
     const anomalies = Array.from({ length: 6 }, (_, i) => ({
@@ -211,6 +209,7 @@ describe("pg_detect_query_anomalies", () => {
       z_score: 12.5,
       total_exec_time_ms: 25000,
       rows: 5000,
+      total_analyzed: 50,
     }));
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: anomalies });
 
@@ -226,9 +225,6 @@ describe("pg_detect_query_anomalies", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ 1: 1 }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 50 }],
-    });
     // 6 anomalies (+25) with z-score >= 5 (+30) = 55 → moderate
     const anomalies = Array.from({ length: 6 }, (_, i) => ({
       query_preview: `Query ${String(i)}`,
@@ -238,6 +234,7 @@ describe("pg_detect_query_anomalies", () => {
       z_score: 6.5,
       total_exec_time_ms: 6000,
       rows: 2000,
+      total_analyzed: 50,
     }));
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: anomalies });
 
@@ -269,18 +266,16 @@ describe("pg_detect_query_anomalies", () => {
       rows: [{ 1: 1 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: null }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          query_preview: null,
+          query_preview: "",
           calls: null,
           mean_exec_time_ms: undefined,
           stddev_exec_time_ms: null,
           z_score: null,
           total_exec_time_ms: null,
           rows: null,
+          total_analyzed: null,
         },
       ],
     });
@@ -373,7 +368,8 @@ describe("pg_detect_bloat_risk", () => {
 
     // Main query should be called second
     const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
-    expect(sql).toContain("schemaname = 'sales'");
+    expect(sql).toContain("schemaname = $1");
+    expect(mockAdapter.executeQuery.mock.calls[1]?.[1]).toEqual(["sales"]);
   });
 
   it("should return error for non-existent schema", async () => {
@@ -695,33 +691,27 @@ describe("pg_detect_connection_spike", () => {
   });
 
   it("should analyze connection patterns with no warnings", async () => {
-    // By state
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { state: "active", count: 5 },
-        { state: "idle", count: 10 },
+        {
+          max_connections: 100,
+          by_state: [
+            { state: "active", count: 5 },
+            { state: "idle", count: 10 },
+          ],
+          by_user: [
+            { usename: "app_user", count: 10 },
+            { usename: "admin", count: 5 },
+          ],
+          by_app: [
+            { app_name: "web_app", count: 8 },
+            { app_name: "worker", count: 7 },
+          ],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
       ],
     });
-    // By user
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        { usename: "app_user", count: 10 },
-        { usename: "admin", count: 5 },
-      ],
-    });
-    // By application
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        { app_name: "web_app", count: 8 },
-        { app_name: "worker", count: 7 },
-      ],
-    });
-    // Max connections
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    // Idle-in-transaction
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -745,27 +735,21 @@ describe("pg_detect_connection_spike", () => {
   });
 
   it("should detect user concentration above threshold", async () => {
-    // By state
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    // By user — one user holds 80% of connections (>70% default)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { usename: "monopolizer", count: 8 },
-        { usename: "normal_user", count: 2 },
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 10 }],
+          by_user: [
+            { usename: "monopolizer", count: 8 },
+            { usename: "normal_user", count: 2 },
+          ],
+          by_app: [{ app_name: "app", count: 10 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
       ],
     });
-    // By application
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 10 }],
-    });
-    // Max connections
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    // Idle-in-transaction
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -775,31 +759,31 @@ describe("pg_detect_connection_spike", () => {
 
     expect(result.concentrations.length).toBeGreaterThanOrEqual(1);
     expect(result.concentrations[0]?.dimension).toBe("user");
-    expect(result.concentrations[0]?.value).toBe("monopolizer");
+    expect(result.concentrations[0]?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nmonopolizer\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.warnings.some((w) => w.includes("monopolizer"))).toBe(true);
   });
 
   it("should detect application concentration above threshold", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { usename: "user1", count: 5 },
-        { usename: "user2", count: 5 },
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 10 }],
+          by_user: [
+            { usename: "user1", count: 5 },
+            { usename: "user2", count: 5 },
+          ],
+          by_app: [
+            { app_name: "heavy_app", count: 8 },
+            { app_name: "light_app", count: 2 },
+          ],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
       ],
     });
-    // One application holds 80% of connections
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        { app_name: "heavy_app", count: 8 },
-        { app_name: "light_app", count: 2 },
-      ],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -815,19 +799,17 @@ describe("pg_detect_connection_spike", () => {
 
   it("should skip empty application names in concentration", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 5 }],
+          by_user: [{ usename: "user1", count: 5 }],
+          by_app: [{ app_name: "", count: 5 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 5 }],
-    });
-    // Empty app name holds 100% of connections but should be skipped
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -841,40 +823,14 @@ describe("pg_detect_connection_spike", () => {
 
   it("should detect idle-in-transaction connections >5 minutes", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "idle in transaction", count: 3 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 3 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 3 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    // 2 connections idle > 5 minutes
-    mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          pid: 1,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:10:00",
-          idle_seconds: 600,
-        },
-        {
-          pid: 2,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:08:00",
-          idle_seconds: 480,
-        },
-        {
-          pid: 3,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:02:00",
-          idle_seconds: 120,
+          max_connections: 100,
+          by_state: [{ state: "idle in transaction", count: 3 }],
+          by_user: [{ usename: "user1", count: 3 }],
+          by_app: [{ app_name: "app", count: 3 }],
+          total_idle_tx: 3,
+          long_idle_tx: 2,
         },
       ],
     });
@@ -889,51 +845,48 @@ describe("pg_detect_connection_spike", () => {
 
   it("should warn about >=5 total idle-in-transaction connections", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "idle in transaction", count: 6 }],
+      rows: [
+        {
+          max_connections: 100,
+          by_state: [{ state: "idle in transaction", count: 6 }],
+          by_user: [{ usename: "user1", count: 6 }],
+          by_app: [{ app_name: "app", count: 6 }],
+          total_idle_tx: 35,
+          long_idle_tx: 4,
+        },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 6 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 6 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    // 6 idle-in-transaction connections (all short)
-    const idleRows = Array.from({ length: 6 }, (_, i) => ({
-      pid: i + 1,
-      usename: "user1",
-      app_name: "app",
-      idle_duration: "00:01:00",
-      idle_seconds: 60,
-    }));
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: idleRows });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
       warnings: string[];
     };
 
-    expect(result.warnings.some((w) => w.includes("idle-in-transaction"))).toBe(
-      true,
-    );
+    expect(
+      result.warnings.some((w) =>
+        w.includes("35 total idle-in-transaction connections"),
+      ),
+    ).toBe(true);
+    expect(
+      result.warnings.some((w) =>
+        w.includes("4 connection(s) idle in transaction"),
+      ),
+    ).toBe(true);
   });
 
   it("should detect critical connection pressure (>=90%)", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 95 }],
+      rows: [
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 95 }],
+          by_user: [{ usename: "user1", count: 95 }],
+          by_app: [{ app_name: "app", count: 95 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 95 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 95 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -948,18 +901,17 @@ describe("pg_detect_connection_spike", () => {
 
   it("should detect high connection pressure (>=80%)", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 85 }],
+      rows: [
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 85 }],
+          by_user: [{ usename: "user1", count: 85 }],
+          by_app: [{ app_name: "app", count: 85 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 85 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 85 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -973,22 +925,20 @@ describe("pg_detect_connection_spike", () => {
 
   it("should accept custom warningPercent", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    // User holds 60% — below default 70% but above custom 50%
-    mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { usename: "monopolizer", count: 6 },
-        { usename: "other", count: 4 },
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 10 }],
+          by_user: [
+            { usename: "monopolizer", count: 6 },
+            { usename: "other", count: 4 },
+          ],
+          by_app: [{ app_name: "app", count: 10 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
       ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 10 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler(
@@ -1004,29 +954,20 @@ describe("pg_detect_connection_spike", () => {
   it("should calculate risk level correctly for combined factors", async () => {
     // 92% usage (+40), 2 concentrations (+30), 6 idle-in-tx (+25) = 95 → critical
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 92 }],
-    });
-    // Two users above threshold
-    mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { usename: "user1", count: 70 },
-        { usename: "user2", count: 22 },
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 92 }],
+          by_user: [
+            { usename: "user1", count: 70 },
+            { usename: "user2", count: 22 },
+          ],
+          by_app: [{ app_name: "app", count: 92 }],
+          total_idle_tx: 6,
+          long_idle_tx: 0,
+        },
       ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 92 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "100" }],
-    });
-    const idleRows = Array.from({ length: 6 }, (_, i) => ({
-      pid: i + 1,
-      usename: "user1",
-      app_name: "app",
-      idle_duration: "00:01:00",
-      idle_seconds: 60,
-    }));
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: idleRows });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -1038,18 +979,17 @@ describe("pg_detect_connection_spike", () => {
 
   it("should handle maxConnections = 0 gracefully", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [
+        {
+          max_connections: 0,
+          by_state: [{ state: "active", count: 5 }],
+          by_user: [{ usename: "user1", count: 5 }],
+          by_app: [{ app_name: "app", count: 5 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ usename: "user1", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ app_name: "app", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "0" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -1072,5 +1012,41 @@ describe("pg_detect_connection_spike", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
+  });
+
+  it("should sanitize and nonce-fence client-controlled application_name (M5)", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          max_connections: 100,
+          by_state: [{ state: "active", count: 10 }],
+          by_user: [{ usename: "user1", count: 10 }],
+          by_app: [{ app_name: "evil\u202e\napp", count: 10 }],
+          total_idle_tx: 0,
+          long_idle_tx: 0,
+        },
+      ],
+    });
+
+    const tool = findTool(tools, "pg_detect_connection_spike");
+    const result = (await tool.handler({}, mockContext)) as {
+      concentrations: { dimension: string; value: string }[];
+      warnings: string[];
+    };
+    const userEntry = result.concentrations.find(
+      (c) => c.dimension === "user",
+    );
+    expect(userEntry?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    const appEntry = result.concentrations.find(
+      (c) => c.dimension === "application",
+    );
+    expect(appEntry?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(appEntry?.value).not.toContain("\u202e");
+    expect(appEntry?.value).not.toContain("evil\u202e\napp");
+    expect(appEntry?.value).toContain("evil  app");
   });
 });

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Resource Suggestion Utility
  *
- * §7: Appends actionable suggestions to resource responses based on
+ * Generates actionable suggestions for resource responses based on
  * configurable thresholds. Each suggestion includes severity, message,
  * and an optional action string (SQL or tool call).
  *
@@ -9,9 +9,22 @@
  * explicitly with its own data. Designed for easy extension to other resources.
  */
 
-// ============================================================================
-// Types
-// ============================================================================
+import {
+  InvalidIdentifierError,
+  quoteCatalogIdentifier,
+} from "./identifiers.js";
+
+export function tryQuoteCatalogTarget(
+  schema: string,
+  relation: string,
+): string | null {
+  try {
+    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(relation)}`;
+  } catch (err: unknown) {
+    if (err instanceof InvalidIdentifierError) return null;
+    throw err;
+  }
+}
 
 /** A single actionable suggestion for agents */
 export interface Suggestion {
@@ -46,17 +59,14 @@ export interface VacuumStatsRow {
   last_autovacuum: string | null;
   n_dead_tup: number;
   n_live_tup: number;
-  dead_tuple_percent: number;
+  /** Optional pre-computed percent for structural compatibility with `VacuumRow`; ratios are derived from tuple counts. */
+  dead_tuple_percent?: number;
 }
 
 /** Wraparound info from the resource */
 export interface WraparoundStats {
   percent_toward_wraparound: number;
 }
-
-// ============================================================================
-// Defaults
-// ============================================================================
 
 export const DEFAULT_VACUUM_THRESHOLDS: VacuumThresholds = {
   deadTupleRatioWarning: 0.2,
@@ -66,9 +76,59 @@ export const DEFAULT_VACUUM_THRESHOLDS: VacuumThresholds = {
   wraparoundWarningPct: 50,
 };
 
-// ============================================================================
-// Suggestion Generators
-// ============================================================================
+function appendTableVacuumSuggestions(
+  table: VacuumStatsRow,
+  thresholds: VacuumThresholds,
+  suggestions: Suggestion[],
+): void {
+  if (table.n_live_tup === 0 && table.n_dead_tup === 0) return;
+
+  const deadRatio =
+    table.n_live_tup > 0
+      ? table.n_dead_tup / table.n_live_tup
+      : table.n_dead_tup > 0
+        ? 1
+        : 0;
+
+  const qualified = `${table.schemaname}.${table.relname}`;
+  let quotedTarget: string | null | undefined;
+  const getQuotedTarget = (): string | null => {
+    if (quotedTarget === undefined) {
+      quotedTarget = tryQuoteCatalogTarget(table.schemaname, table.relname);
+    }
+    return quotedTarget;
+  };
+
+  if (deadRatio >= thresholds.deadTupleRatioCritical) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "critical",
+      message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "warning",
+      message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  }
+
+  if (
+    thresholds.neverVacuumedWarning &&
+    table.last_vacuum === null &&
+    table.last_autovacuum === null &&
+    table.n_live_tup > 100
+  ) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "warning",
+      message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  }
+}
 
 /**
  * Generate actionable suggestions from vacuum resource data.
@@ -78,10 +138,10 @@ export function generateVacuumSuggestions(
   vacuumStats: VacuumStatsRow[],
   wraparound: WraparoundStats | null,
   thresholds: VacuumThresholds = DEFAULT_VACUUM_THRESHOLDS,
+  truncated = false,
 ): Suggestion[] {
   const suggestions: Suggestion[] = [];
 
-  // Wraparound checks (most critical first)
   if (wraparound) {
     const pct = wraparound.percent_toward_wraparound;
     if (pct > thresholds.wraparoundCriticalPct) {
@@ -99,54 +159,16 @@ export function generateVacuumSuggestions(
     }
   }
 
-  // Per-table dead tuple checks
   for (const table of vacuumStats) {
-    // Skip empty tables
-    if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
-
-    const deadRatio =
-      table.n_live_tup > 0
-        ? table.n_dead_tup / table.n_live_tup
-        : table.n_dead_tup > 0
-          ? 1
-          : 0;
-
-    const qualified = `${table.schemaname}.${table.relname}`;
-
-    if (deadRatio >= thresholds.deadTupleRatioCritical) {
-      suggestions.push({
-        severity: "critical",
-        message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
-        action: `VACUUM ANALYZE ${qualified};`,
-      });
-    } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
-      suggestions.push({
-        severity: "warning",
-        message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
-        action: `VACUUM ANALYZE ${qualified};`,
-      });
-    }
-
-    // Never-vacuumed warning
-    if (
-      thresholds.neverVacuumedWarning &&
-      table.last_vacuum === null &&
-      table.last_autovacuum === null &&
-      table.n_live_tup > 100
-    ) {
-      suggestions.push({
-        severity: "warning",
-        message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
-        action: `VACUUM ANALYZE ${qualified};`,
-      });
-    }
+    appendTableVacuumSuggestions(table, thresholds, suggestions);
   }
 
-  // Healthy state
   if (suggestions.length === 0) {
     suggestions.push({
       severity: "info",
-      message: "Vacuum status is healthy — no action needed",
+      message: truncated
+        ? `Top ${String(vacuumStats.length)} tables by dead tuples appear healthy, but additional tables were not inspected`
+        : "Vacuum status is healthy — no action needed",
     });
   }
 

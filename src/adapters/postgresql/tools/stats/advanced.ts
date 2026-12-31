@@ -13,8 +13,18 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import {
+  quoteCatalogIdentifier,
+  sanitizeIdentifiers,
+  sanitizeTableName,
+  validateIdentifier,
+} from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   StatsTopNSchemaBase,
   StatsTopNSchema,
@@ -30,11 +40,6 @@ import {
   StatsSummaryOutputSchema,
 } from "../../schemas/stats/advanced.js";
 
-// =============================================================================
-// Constants
-// =============================================================================
-
-/** Column types that typically contain long content (auto-excluded from top_n) */
 const LONG_CONTENT_TYPES = new Set([
   "text",
   "character varying",
@@ -45,7 +50,6 @@ const LONG_CONTENT_TYPES = new Set([
   "xml",
 ]);
 
-/** Numeric types for summary detection */
 const NUMERIC_TYPES = new Set([
   "integer",
   "bigint",
@@ -54,128 +58,124 @@ const NUMERIC_TYPES = new Set([
   "decimal",
   "real",
   "double precision",
-  "money",
 ]);
 
-// =============================================================================
-// TOP N
-// =============================================================================
+async function resolveTopNColumnList(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  selectColumns: string[] | undefined,
+): Promise<{ columnList: string; hint?: string }> {
+  if (selectColumns && selectColumns.length > 0) {
+    return { columnList: sanitizeIdentifiers(selectColumns).join(", ") };
+  }
+  const colQuery = `
+    SELECT column_name, data_type
+    FROM information_schema.columns
+    WHERE table_schema = $1 AND table_name = $2
+    ORDER BY ordinal_position
+  `;
+  const colResult = await adapter.executeQuery(colQuery, [schemaName, table]);
+  const excluded: string[] = [];
+  const included: string[] = [];
+
+  for (const col of colResult.rows ?? []) {
+    const colName = asString(col["column_name"]);
+    const dataType = asString(col["data_type"]).toLowerCase();
+    if (LONG_CONTENT_TYPES.has(dataType)) {
+      excluded.push(colName);
+    } else {
+      included.push(colName);
+    }
+  }
+
+  const columnList =
+    included.length > 0
+      ? included.map((c) => quoteCatalogIdentifier(c)).join(", ")
+      : "*";
+  if (excluded.length > 0 && included.length > 0) {
+    const nonce = createResponseFenceNonce();
+    return {
+      columnList,
+      hint: `Auto-excluded long-content columns: ${excluded.map((c) => fenceMetadataIdentifier(c, nonce)).join(", ")}. Use selectColumns to override.`,
+    };
+  }
+  return { columnList };
+}
+
+async function handleStatsTopN(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = StatsTopNSchema.parse(params);
+    const { table, column, schema, where, selectColumns } = parsed;
+    const n = parsed.n ?? 10;
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      throw new ValidationError("Parameter 'n' must be a positive integer.");
+    }
+    const finalN = Math.min(n, 100);
+    const direction = parsed.direction ?? "desc";
+    if (direction !== "asc" && direction !== "desc") {
+      throw new ValidationError(`Invalid sort direction: '${String(direction)}'`);
+    }
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
+    validateIdentifier(schemaName);
+    validateIdentifier(table);
+    validateIdentifier(column);
+    const tableRef = sanitizeTableName(table, schemaName);
+    const quotedCol = quoteCatalogIdentifier(column);
+    const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
+
+    const { columnList, hint } = await resolveTopNColumnList(
+      adapter,
+      schemaName,
+      table,
+      selectColumns,
+    );
+
+    const sql = `
+      SELECT ${columnList}
+      FROM ${tableRef}
+      ${whereClause}
+      ORDER BY ${quotedCol} ${direction.toUpperCase()}
+      LIMIT ${String(finalN)}
+    `;
+    const result = await executeReadOnlyQuery(adapter, sql);
+    const rows = result.rows ?? [];
+
+    const response: Record<string, unknown> = {
+      success: true,
+      column,
+      direction,
+      count: rows.length,
+    };
+    if (rows.length > 0) {
+      response["rows"] = rows;
+    }
+    if (hint !== undefined) {
+      response["hint"] = hint;
+    }
+    return response;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_stats_top_n" });
+  }
+}
 
 export function createStatsTopNTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_stats_top_n",
     description:
-      "Get the top N rows ranked by a column. Auto-excludes long-content columns (text, json, bytea) from output unless selectColumns is specified. Warning: Using a large 'n' (e.g., > 1000) will result in massive JSON payloads.",
+      "Get the top N rows ranked by a column (default 10, capped at 100). Auto-excludes long-content columns (text, json, bytea) from output unless selectColumns is specified.",
     group: "stats",
     inputSchema: StatsTopNSchemaBase.partial(),
     outputSchema: StatsTopNOutputSchema,
     annotations: readOnly("Top N Values"),
     icons: getToolIcons("stats", readOnly("Top N Values")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = StatsTopNSchema.parse(params) as {
-          table: string;
-          column: string;
-          n?: number | string;
-          direction?: "asc" | "desc";
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-        };
-
-        const { table, column, schema, where, selectColumns } = parsed;
-        const nRaw = parsed.n !== undefined ? Number(parsed.n) : 10;
-        const n = Number.isNaN(nRaw) ? 10 : nRaw;
-        if (n <= 0) {
-          throw new ValidationError("Parameter 'n' must be greater than 0.");
-        }
-        const finalN = Math.min(n, 100);
-        const direction = parsed.direction ?? "desc";
-        const schemaName = schema ?? "public";
-        const schemaPrefix = schema ? `"${schema}".` : "";
-        const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
-
-        let columnList: string;
-        let hint: string | undefined;
-
-        if (selectColumns && selectColumns.length > 0) {
-          // User-specified columns
-          columnList = selectColumns.map((c) => `"${c}"`).join(", ");
-        } else {
-          // Auto-exclude long content columns
-          const colQuery = `
-            SELECT column_name, data_type
-            FROM information_schema.columns
-            WHERE table_schema = $1 AND table_name = $2
-            ORDER BY ordinal_position
-          `;
-          const colResult = await adapter.executeQuery(colQuery, [
-            schemaName,
-            table,
-          ]);
-          const allCols = (colResult.rows ?? []) as {
-            column_name: string;
-            data_type: string;
-          }[];
-
-          const excluded: string[] = [];
-          const included: string[] = [];
-
-          for (const col of allCols) {
-            if (LONG_CONTENT_TYPES.has(col.data_type.toLowerCase())) {
-              excluded.push(col.column_name);
-            } else {
-              included.push(col.column_name);
-            }
-          }
-
-          if (excluded.length > 0) {
-            hint = `Auto-excluded long-content columns: ${excluded.join(", ")}. Use selectColumns to override.`;
-          }
-
-          columnList =
-            included.length > 0
-              ? included.map((c) => `"${c}"`).join(", ")
-              : "*";
-        }
-
-        const sql = `
-          SELECT ${columnList}
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-          ORDER BY "${column}" ${direction.toUpperCase()}
-          LIMIT ${String(finalN)}
-        `;
-
-        const result = await adapter.executeQuery(sql);
-        const rows = result.rows ?? [];
-
-        const response: Record<string, unknown> = {
-          success: true,
-          column,
-          direction,
-          count: rows.length,
-        };
-
-        if (rows.length > 0) {
-          response["rows"] = rows;
-        }
-
-        if (hint) {
-          response["hint"] = hint;
-        }
-
-        return response;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_stats_top_n" });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleStatsTopN(adapter, params),
   };
 }
-
-// =============================================================================
-// DISTINCT VALUES
-// =============================================================================
 
 export function createStatsDistinctTool(
   adapter: PostgresAdapter,
@@ -191,50 +191,39 @@ export function createStatsDistinctTool(
     icons: getToolIcons("stats", readOnly("Distinct Values")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsDistinctSchema.parse(params) as {
-          table: string;
-          column: string;
-          schema?: string;
-          where?: string;
-          limit?: number | string;
-        };
+        const parsed = StatsDistinctSchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        const limitRaw =
-          parsed.limit !== undefined ? Number(parsed.limit) : 100;
-        const limit = Number.isNaN(limitRaw) ? 100 : limitRaw;
-        if (limit <= 0) {
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
+        validateIdentifier(schemaName);
+        validateIdentifier(table);
+        validateIdentifier(column);
+        const limit = parsed.limit ?? 100;
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
-            "Parameter 'limit' must be greater than 0.",
+            "Parameter 'limit' must be a positive integer.",
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const tableRef = sanitizeTableName(table, schemaName);
+        const quotedCol = quoteCatalogIdentifier(column);
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
-          SELECT DISTINCT "${column}" AS value
-          FROM ${schemaPrefix}"${table}"
+          SELECT ${quotedCol} AS value,
+                 COUNT(*) OVER () AS total_distinct
+          FROM ${tableRef}
           ${whereClause}
-          ORDER BY "${column}"
+          GROUP BY ${quotedCol}
+          ORDER BY ${quotedCol}
           LIMIT ${String(finalLimit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
-        const values = (result.rows ?? []).map(
-          (row) => (row as { value: unknown }).value,
-        );
-
-        // Get total distinct count
-        const countSql = `
-          SELECT COUNT(DISTINCT "${column}") AS cnt
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-        `;
-        const countResult = await adapter.executeQuery(countSql);
-        const distinctCount = Number(
-          (countResult.rows?.[0] as { cnt: string } | undefined)?.cnt ?? 0,
-        );
+        const result = await executeReadOnlyQuery(adapter, sql);
+        const rows = result.rows ?? [];
+        const values = rows.map((row) => row["value"]);
+        const distinctCount =
+          rows.length > 0 ? Number(rows[0]?.["total_distinct"] ?? rows.length) : 0;
 
         return {
           success: true,
@@ -251,10 +240,6 @@ export function createStatsDistinctTool(
   };
 }
 
-// =============================================================================
-// FREQUENCY DISTRIBUTION
-// =============================================================================
-
 export function createStatsFrequencyTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -269,55 +254,47 @@ export function createStatsFrequencyTool(
     icons: getToolIcons("stats", readOnly("Frequency Distribution")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsFrequencySchema.parse(params) as {
-          table: string;
-          column: string;
-          schema?: string;
-          where?: string;
-          limit?: number | string;
-        };
+        const parsed = StatsFrequencySchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        const limitRaw = parsed.limit !== undefined ? Number(parsed.limit) : 20;
-        const limit = Number.isNaN(limitRaw) ? 20 : limitRaw;
-        if (limit <= 0) {
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
+        validateIdentifier(schemaName);
+        validateIdentifier(table);
+        validateIdentifier(column);
+        const limit = parsed.limit ?? 20;
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
-            "Parameter 'limit' must be greater than 0.",
+            "Parameter 'limit' must be a positive integer.",
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const tableRef = sanitizeTableName(table, schemaName);
+        const quotedCol = quoteCatalogIdentifier(column);
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
           SELECT
-            "${column}" AS value,
+            ${quotedCol} AS value,
             COUNT(*) AS count,
-            ROUND(COUNT(*)::numeric * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage
-          FROM ${schemaPrefix}"${table}"
+            ROUND(COUNT(*)::numeric * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage,
+            COUNT(*) OVER () AS total_distinct
+          FROM ${tableRef}
           ${whereClause}
-          GROUP BY "${column}"
+          GROUP BY ${quotedCol}
           ORDER BY COUNT(*) DESC
           LIMIT ${String(finalLimit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
-        const distribution = (result.rows ?? []).map((row) => ({
+        const result = await executeReadOnlyQuery(adapter, sql);
+        const rows = result.rows ?? [];
+        const distribution = rows.map((row) => ({
           value: row["value"],
           count: Number(row["count"]),
           percentage: Number(row["percentage"]),
         }));
 
-        // Get total distinct count
-        const countSql = `
-          SELECT COUNT(DISTINCT "${column}") AS cnt
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-        `;
-        const countResult = await adapter.executeQuery(countSql);
-        const distinctValues = Number(
-          (countResult.rows?.[0] as { cnt: string } | undefined)?.cnt ?? 0,
-        );
+        const distinctValues =
+          rows.length > 0 ? Number(rows[0]?.["total_distinct"] ?? rows.length) : 0;
 
         return {
           success: true,
@@ -334,9 +311,149 @@ export function createStatsFrequencyTool(
   };
 }
 
-// =============================================================================
-// SUMMARY STATISTICS
-// =============================================================================
+async function resolveSummaryColumns(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  requestedColumns: string[] | undefined,
+): Promise<string[]> {
+  if (requestedColumns && requestedColumns.length > 0) {
+    const colQuery = `
+      SELECT column_name, data_type
+      FROM information_schema.columns
+      WHERE table_schema = $1
+        AND table_name = $2
+        AND column_name = ANY($3)
+    `;
+    const uniqueColumns = [...new Set(requestedColumns)];
+    const colResult = await adapter.executeQuery(colQuery, [
+      schemaName,
+      table,
+      uniqueColumns,
+    ]);
+    const foundCols = (colResult.rows ?? []).map((r) => ({
+      columnName: asString(r["column_name"]),
+      dataType: asString(r["data_type"]).toLowerCase(),
+    }));
+
+    if (foundCols.length !== uniqueColumns.length) {
+      const foundNames = new Set(foundCols.map((r) => r.columnName));
+      const missing = uniqueColumns.filter((c) => !foundNames.has(c));
+      throw new ValidationError(`Columns do not exist: ${missing.join(", ")}`);
+    }
+
+    const nonNumeric = foundCols.filter((r) => !NUMERIC_TYPES.has(r.dataType));
+    if (nonNumeric.length > 0) {
+      const invalidNames = nonNumeric.map((r) => r.columnName);
+      throw new ValidationError(
+        `Columns must be numeric types for summary statistics: ${invalidNames.join(", ")}`,
+      );
+    }
+
+    return uniqueColumns;
+  }
+
+  const colQuery = `
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_schema = $1
+      AND table_name = $2
+      AND data_type = ANY($3)
+    ORDER BY ordinal_position
+  `;
+  const colResult = await adapter.executeQuery(colQuery, [
+    schemaName,
+    table,
+    [...NUMERIC_TYPES],
+  ]);
+  return (colResult.rows ?? []).map((row) => asString(row["column_name"]));
+}
+
+async function handleStatsSummary(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = StatsSummarySchema.parse(params);
+    const { table, schema, where } = parsed;
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
+    validateIdentifier(schemaName);
+    validateIdentifier(table);
+    if (parsed.columns) {
+      for (const c of parsed.columns) validateIdentifier(c);
+    }
+    const tableRef = sanitizeTableName(table, schemaName);
+    const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
+
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`,
+      [schemaName, table],
+    );
+    if (!tableCheck.rows || tableCheck.rows.length === 0) {
+      throw new ValidationError(`Table "${schemaName}.${table}" does not exist`);
+    }
+    const targetColumns = await resolveSummaryColumns(
+      adapter,
+      schemaName,
+      table,
+      parsed.columns,
+    );
+
+    if (targetColumns.length === 0) {
+      return {
+        success: true,
+        table: `${schemaName}.${table}`,
+        summaries: [],
+      };
+    }
+
+    const selectParts = targetColumns.flatMap((col, idx) => {
+      const qCol = quoteCatalogIdentifier(col);
+      const p = `c${String(idx)}`;
+      return [
+        `COUNT(${qCol}) AS ${p}_count`,
+        `AVG(${qCol})::float8 AS ${p}_avg`,
+        `MIN(${qCol})::float8 AS ${p}_min`,
+        `MAX(${qCol})::float8 AS ${p}_max`,
+        `STDDEV_SAMP(${qCol})::float8 AS ${p}_stddev`,
+      ];
+    });
+
+    const sql = `
+      SELECT ${selectParts.join(",\n            ")}
+      FROM ${tableRef}
+      ${whereClause}
+    `;
+    const result = await executeReadOnlyQuery(adapter, sql);
+    const row = result.rows?.[0];
+
+    const summaries = targetColumns.map((col, idx) => {
+      if (!row) {
+        return { column: col, error: "No data returned" };
+      }
+      const p = `c${String(idx)}`;
+      return {
+        column: col,
+        count: Number(row[`${p}_count`] ?? 0),
+        avg: row[`${p}_avg`] != null ? Number(row[`${p}_avg`]) : null,
+        min: row[`${p}_min`] != null ? Number(row[`${p}_min`]) : null,
+        max: row[`${p}_max`] != null ? Number(row[`${p}_max`]) : null,
+        stddev:
+          row[`${p}_stddev`] != null ? Number(row[`${p}_stddev`]) : null,
+      };
+    });
+
+    return {
+      success: true,
+      table: `${schemaName}.${table}`,
+      summaries,
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_stats_summary",
+    });
+  }
+}
 
 export function createStatsSummaryTool(
   adapter: PostgresAdapter,
@@ -350,144 +467,7 @@ export function createStatsSummaryTool(
     outputSchema: StatsSummaryOutputSchema,
     annotations: readOnly("Summary Statistics"),
     icons: getToolIcons("stats", readOnly("Summary Statistics")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = StatsSummarySchema.parse(params) as {
-          table: string;
-          columns?: string[];
-          schema?: string;
-          where?: string;
-        };
-
-        const { table, schema, where } = parsed;
-        const schemaName = schema ?? "public";
-        const schemaPrefix = schema ? `"${schema}".` : "";
-        const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
-
-        // Verify table exists first to comply with P154
-        const tableCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-          [schemaName, table],
-        );
-        if (!tableCheck.rows || tableCheck.rows.length === 0) {
-          throw new ValidationError(
-            `Table "${schemaName}.${table}" does not exist`,
-          );
-        }
-
-        // Determine columns to summarize
-        let targetColumns: string[];
-
-        if (parsed.columns && parsed.columns.length > 0) {
-          // Validate requested columns
-          const colQuery = `
-            SELECT column_name, data_type
-            FROM information_schema.columns
-            WHERE table_schema = $1
-              AND table_name = $2
-              AND column_name = ANY($3)
-          `;
-          const colResult = await adapter.executeQuery(colQuery, [
-            schemaName,
-            table,
-            parsed.columns,
-          ]);
-          const foundCols = (colResult.rows ?? []) as {
-            column_name: string;
-            data_type: string;
-          }[];
-
-          if (foundCols.length !== parsed.columns.length) {
-            const foundNames = new Set(foundCols.map((r) => r.column_name));
-            const missing = parsed.columns.filter((c) => !foundNames.has(c));
-            throw new ValidationError(
-              `Columns do not exist: ${missing.join(", ")}`,
-            );
-          }
-
-          const nonNumeric = foundCols.filter(
-            (r) => !NUMERIC_TYPES.has(r.data_type.toLowerCase()),
-          );
-          if (nonNumeric.length > 0) {
-            const invalidNames = nonNumeric.map((r) => r.column_name);
-            throw new ValidationError(
-              `Columns must be numeric types for summary statistics: ${invalidNames.join(", ")}`,
-            );
-          }
-
-          targetColumns = parsed.columns;
-        } else {
-          // Auto-detect numeric columns
-          const colQuery = `
-            SELECT column_name
-            FROM information_schema.columns
-            WHERE table_schema = $1
-              AND table_name = $2
-              AND data_type = ANY($3)
-            ORDER BY ordinal_position
-          `;
-          const colResult = await adapter.executeQuery(colQuery, [
-            schemaName,
-            table,
-            [...NUMERIC_TYPES],
-          ]);
-          const colRows = (colResult.rows ?? []) as { column_name: string }[];
-          targetColumns = colRows.map((row) => row.column_name);
-        }
-
-        if (targetColumns.length === 0) {
-          return {
-            success: true,
-            table: `${schemaName}.${table}`,
-            summaries: [],
-          };
-        }
-
-        // Build a single query for all columns
-        const selectParts = targetColumns.flatMap((col) => [
-          `COUNT("${col}") AS "${col}_count"`,
-          `AVG("${col}")::float8 AS "${col}_avg"`,
-          `MIN("${col}")::float8 AS "${col}_min"`,
-          `MAX("${col}")::float8 AS "${col}_max"`,
-          `STDDEV_SAMP("${col}")::float8 AS "${col}_stddev"`,
-        ]);
-
-        const sql = `
-          SELECT ${selectParts.join(",\n            ")}
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-        `;
-
-        const result = await adapter.executeQuery(sql);
-        const row = result.rows?.[0];
-
-        const summaries = targetColumns.map((col) => {
-          if (!row) {
-            return { column: col, error: "No data returned" };
-          }
-          return {
-            column: col,
-            count: Number(row[`${col}_count`] ?? 0),
-            avg: row[`${col}_avg`] !== null ? Number(row[`${col}_avg`]) : null,
-            min: row[`${col}_min`] !== null ? Number(row[`${col}_min`]) : null,
-            max: row[`${col}_max`] !== null ? Number(row[`${col}_max`]) : null,
-            stddev:
-              row[`${col}_stddev`] !== null
-                ? Number(row[`${col}_stddev`])
-                : null,
-          };
-        });
-
-        return {
-          success: true,
-          table: `${schemaName}.${table}`,
-          summaries,
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_stats_summary",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleStatsSummary(adapter, params),
   };
 }

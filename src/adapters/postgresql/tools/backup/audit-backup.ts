@@ -12,26 +12,119 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-// import { z } from "zod";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   formatHandlerErrorResponse,
   formatPostgresError,
+  getPgSqlState,
 } from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
+import { splitSqlStatements } from "../../../../utils/pg-sql-fragments.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactInlineSecrets,
+  sanitizeLogText,
+  stripUnsafeControlChars,
+} from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
+import {
+  sendProgress,
+  buildProgressContext,
+} from "../../../../utils/progress-utils.js";
 import {
   AuditListBackupsSchemaBase,
   AuditListBackupsSchema,
   AuditRestoreBackupSchema,
-  AuditDiffBackupSchemaBase,
-  AuditDiffBackupSchema,
   AuditListBackupsOutputSchema,
   AuditRestoreBackupOutputSchema,
-  AuditDiffBackupOutputSchema,
 } from "../../schemas/index.js";
+
+export { createAuditDiffBackupTool } from "./audit-backup-diff.js";
+
+interface CompactSnapshot {
+  filename: string | undefined;
+  timestamp: string;
+  tool: string;
+  target: string;
+  type: "ddl" | "ddl+data";
+  rowCount?: number;
+}
+
+function toCompactSnapshot(s: SnapshotMetadata): CompactSnapshot {
+  const compactSnap: CompactSnapshot = {
+    filename: s.filename,
+    timestamp: s.timestamp,
+    tool: s.tool,
+    target: s.target,
+    type: s.type,
+  };
+  if (s.rowCount !== undefined && s.rowCount !== -1) {
+    compactSnap.rowCount = s.rowCount;
+  }
+  return compactSnap;
+}
+
+async function handleAuditListBackups(
+  backupManager: BackupManager | null,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  if (!backupManager) {
+    throw new ValidationError(
+      "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
+    );
+  }
+
+  const parsed = AuditListBackupsSchema.parse(params);
+  let snapshots = await backupManager.listSnapshots();
+
+  if (parsed.tool) {
+    snapshots = snapshots.filter((s) => s.tool === parsed.tool);
+  }
+  if (parsed.target) {
+    const targetFilter = parsed.target.toLowerCase();
+    snapshots = snapshots.filter((s) =>
+      s.target.toLowerCase().includes(targetFilter),
+    );
+  } else if (!parsed.tool) {
+    snapshots = snapshots.filter((s) => s.target !== "unknown");
+  }
+
+  if (parsed.limit !== undefined && (parsed.limit < 0 || parsed.limit > 500)) {
+    throw new ValidationError(
+      "limit must be between 0 (no limit, capped at 500) and 500",
+    );
+  }
+
+  const totalCount = snapshots.length;
+  const requestedLimit = parsed.limit ?? 20;
+  const limit = requestedLimit === 0 ? 500 : requestedLimit;
+  const truncated = snapshots.length > limit;
+  if (truncated) {
+    snapshots = snapshots.slice(0, limit);
+  }
+
+  const isCompact = parsed.compact ?? true;
+  const resultSnapshots: SnapshotMetadata[] | CompactSnapshot[] = isCompact
+    ? snapshots.map(toCompactSnapshot)
+    : snapshots;
+
+  return {
+    success: true,
+    snapshots: resultSnapshots,
+    count: resultSnapshots.length,
+    totalCount,
+    limit,
+    ...(isCompact && { compact: true }),
+    ...(truncated && { truncated: true }),
+  };
+}
 
 /**
  * Create pg_audit_list_backups tool — lists available pre-mutation snapshots.
@@ -51,87 +144,7 @@ export function createAuditListBackupsTool(
     icons: getToolIcons("backup", readOnly("Audit List Backups")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        if (!backupManager) {
-          throw new ValidationError(
-            "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
-          );
-        }
-
-        const parsed = AuditListBackupsSchema.parse(params);
-        let snapshots = await backupManager.listSnapshots();
-
-        // Apply optional filters
-        if (parsed.tool) {
-          snapshots = snapshots.filter((s) => s.tool === parsed.tool);
-        }
-        if (parsed.target) {
-          const targetFilter = parsed.target.toLowerCase();
-          snapshots = snapshots.filter((s) =>
-            s.target.toLowerCase().includes(targetFilter),
-          );
-        } else if (!parsed.tool) {
-          // Default: filter out verbose anonymous snapshots from Code Mode tracking
-          snapshots = snapshots.filter((s) => s.target !== "unknown");
-        }
-
-        if (
-          parsed.limit !== undefined &&
-          (parsed.limit < 0 || parsed.limit > 500)
-        ) {
-          throw new ValidationError(
-            "limit must be between 0 (no limit, capped at 500) and 500",
-          );
-        }
-
-        const count = snapshots.length;
-        const requestedLimit = parsed.limit ?? 20;
-        const limit = requestedLimit === 0 ? 500 : requestedLimit;
-
-        // Check size of snapshots. If payload is too large, compact by default
-        let isCompact = parsed.compact === true;
-        let truncated = false;
-        if (snapshots.length > limit) {
-          snapshots = snapshots.slice(0, limit);
-          truncated = true;
-        }
-
-        if (parsed.compact ?? true) {
-          isCompact = true;
-        }
-
-        interface CompactSnapshot {
-          filename: string | undefined;
-          timestamp: string;
-          tool: string;
-          target: string;
-          type: "ddl" | "ddl+data";
-          rowCount?: number;
-        }
-        let resultSnapshots: SnapshotMetadata[] | CompactSnapshot[] = snapshots;
-        if (isCompact) {
-          resultSnapshots = snapshots.map((s): CompactSnapshot => {
-            const compactSnap: CompactSnapshot = {
-              filename: s.filename,
-              timestamp: s.timestamp,
-              tool: s.tool,
-              target: s.target,
-              type: s.type,
-            };
-            if (s.rowCount !== undefined && s.rowCount !== -1) {
-              compactSnap.rowCount = s.rowCount;
-            }
-            return compactSnap;
-          });
-        }
-
-        return {
-          success: true,
-          snapshots: resultSnapshots,
-          count,
-          limit,
-          ...(isCompact && { compact: true }),
-          ...(truncated && { truncated: true }),
-        };
+        return await handleAuditListBackups(backupManager, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_audit_list_backups",
@@ -141,8 +154,305 @@ export function createAuditListBackupsTool(
   };
 }
 
+function skipLeadingWsAndComments(sql: string, start: number): number {
+  let i = start;
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    const next = sql[i + 1] ?? "";
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") {
+      i++;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      const nl = sql.indexOf("\n", i + 2);
+      i = nl === -1 ? sql.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+const ASCII_WORD_CHAR_RE = /[A-Za-z0-9_$]/;
+
+function readAsciiWord(
+  sql: string,
+  start: number,
+): { word: string; end: number } | null {
+  const i = skipLeadingWsAndComments(sql, start);
+  let end = i;
+  while (end < sql.length && ASCII_WORD_CHAR_RE.test(sql[end] ?? "")) {
+    end++;
+  }
+  if (end === i) return null;
+  return { word: sql.slice(i, end).toUpperCase(), end };
+}
+
+function rewriteStatementCreateSequence(stmt: string): string {
+  const t1 = readAsciiWord(stmt, 0);
+  if (t1?.word !== "CREATE") return stmt;
+  const t2 = readAsciiWord(stmt, t1.end);
+  if (t2?.word !== "SEQUENCE") return stmt;
+  const t3 = readAsciiWord(stmt, t2.end);
+  if (t3?.word === "IF") {
+    const t4 = readAsciiWord(stmt, t3.end);
+    const t5 = t4 !== null ? readAsciiWord(stmt, t4.end) : null;
+    if (t4?.word === "NOT" && t5?.word === "EXISTS") return stmt;
+  }
+  return `${stmt.slice(0, t2.end)} IF NOT EXISTS${stmt.slice(t2.end)}`;
+}
+
+function rewriteCreateSequenceIfNotExists(sql: string): string {
+  return splitSqlStatements(sql)
+    .map((stmt) => {
+      const rewritten = rewriteStatementCreateSequence(stmt);
+      return rewritten.endsWith(";") ? rewritten : `${rewritten};`;
+    })
+    .join("\n");
+}
+
+function prepareRestoreSql(
+  snapshotDdl: string,
+  snapshotData: string | undefined,
+  originalSchema: string,
+  originalTarget: string,
+  restoreAs: string | undefined,
+): { ddl: string; dataStatements: string | undefined } {
+  validateIdentifier(originalSchema);
+  validateIdentifier(originalTarget);
+  const originalQualified = `"${originalSchema}"."${originalTarget}"`;
+
+  if (restoreAs !== undefined) {
+    validateIdentifier(restoreAs);
+    const restoreQualified = `"${originalSchema}"."${restoreAs}"`;
+    let ddl = snapshotDdl.replaceAll(originalQualified, restoreQualified);
+    const safeOriginalTarget = originalTarget.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&",
+    );
+    const seqPattern1 = new RegExp(`(?<=")${safeOriginalTarget}_id_seq([0-9]*)(?=")`, "g");
+    const seqPattern2 = new RegExp(`(?<=")${safeOriginalTarget}_seq([0-9]*)(?=")`, "g");
+    ddl = ddl.replace(
+      seqPattern1,
+      (_m, suffix: string) => `${restoreAs}_id_seq${suffix}`,
+    );
+    ddl = ddl.replace(
+      seqPattern2,
+      (_m, suffix: string) => `${restoreAs}_seq${suffix}`,
+    );
+
+    const dataStatements = snapshotData?.replaceAll(
+      originalQualified,
+      restoreQualified,
+    );
+    return { ddl, dataStatements };
+  }
+
+  const rewrittenSnapshotDdl = rewriteCreateSequenceIfNotExists(snapshotDdl);
+  const ddl =
+    `DROP TABLE IF EXISTS ${originalQualified} CASCADE;\n` +
+    `DROP VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
+    `DROP MATERIALIZED VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
+    `DROP SEQUENCE IF EXISTS ${originalQualified} CASCADE;\n` +
+    `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_id_seq" CASCADE;\n` +
+    `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_seq" CASCADE;\n` +
+    rewrittenSnapshotDdl;
+  return { ddl, dataStatements: snapshotData };
+}
+
+async function executeRestoreStatements(
+  adapter: PostgresAdapter,
+  client: NonNullable<ReturnType<PostgresAdapter["getTransactionConnection"]>>,
+  statements: readonly string[],
+  progress: ReturnType<typeof buildProgressContext>,
+): Promise<void> {
+  if (statements.length === 0) return;
+  await sendProgress(progress, 2, 4, "Restoring data...");
+  let executed = 0;
+  await runSequential(statements, async (stmt) => {
+    if (progress?.signal?.aborted === true) {
+      throw new ValidationError("Restore cancelled by client");
+    }
+    await adapter.executeOnConnection(client, stmt);
+    executed += 1;
+    if (statements.length > 10 && executed % 10 === 0) {
+      await sendProgress(
+        progress,
+        2,
+        4,
+        `Restoring data (${String(executed)}/${String(statements.length)} statements)...`,
+      );
+    }
+  });
+}
+
+async function executeRestoreTransaction(
+  adapter: PostgresAdapter,
+  context: RequestContext,
+  ddl: string,
+  dataStatements: string | undefined,
+  metadata: SnapshotMetadata,
+  restoreAs: string | undefined,
+): Promise<Record<string, unknown>> {
+  const originalSchema = metadata.schema;
+  const txId = await adapter.beginTransaction();
+  const client = adapter.getTransactionConnection(txId);
+  if (!client) {
+    await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
+      logger.debug("Rollback failed after missing restore connection", {
+        error: sanitizeLogText(
+          rollbackErr instanceof Error
+            ? rollbackErr.message
+            : String(rollbackErr),
+        ),
+      });
+    });
+    throw new ValidationError(
+      "Restore failed: unable to acquire dedicated transaction connection",
+    );
+  }
+  let commitAttempted = false;
+  try {
+    const progress = buildProgressContext(context);
+    await sendProgress(progress, 1, 4, "Restoring schema...");
+    await adapter.executeOnConnection(client, ddl);
+
+    const statements = dataStatements ? splitSqlStatements(dataStatements) : [];
+    await executeRestoreStatements(adapter, client, statements, progress);
+
+    await sendProgress(progress, 3, 4, "Committing transaction...");
+    commitAttempted = true;
+    await adapter.commitTransaction(txId);
+    await sendProgress(progress, 4, 4, "Restore complete");
+
+    adapter.invalidateTableCache(restoreAs ?? metadata.target, originalSchema);
+
+    return {
+      success: true,
+      restored: true,
+      metadata,
+      ddlExecuted: true,
+      dataRowsInserted: statements.length,
+      ...(restoreAs !== undefined && {
+        restoreAs,
+        hint:
+          `Restored as "${originalSchema}"."${restoreAs}". ` +
+          "Use pg_read_query to compare with the live table, then merge needed rows.",
+      }),
+    };
+  } catch (restoreErr: unknown) {
+    if (!commitAttempted) {
+      try {
+        await adapter.rollbackTransaction(txId);
+      } catch (rollbackErr: unknown) {
+        logger.debug("Rollback failed during restore error recovery", {
+          error: sanitizeLogText(
+            rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+          ),
+        });
+      }
+    }
+    const msg = formatPostgresError(restoreErr, {
+      tool: "pg_audit_restore_backup",
+    });
+    const sqlState = getPgSqlState(restoreErr);
+    if (sqlState === "42P07" || sqlState === "42710") {
+      const err = new ValidationError(
+        `Restore failed: Table '${restoreAs ?? metadata.target}' already exists.`,
+      );
+      Object.assign(err, { code: "OBJECT_ALREADY_EXISTS" });
+      throw err;
+    }
+    throw new ValidationError(`Restore failed: ${msg}`);
+  }
+}
+
+async function handleAuditRestoreBackup(
+  adapter: PostgresAdapter,
+  backupManager: BackupManager | null,
+  params: unknown,
+  context: RequestContext,
+): Promise<Record<string, unknown>> {
+  if (!backupManager) {
+    throw new ValidationError(
+      "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
+    );
+  }
+
+  const parsed = AuditRestoreBackupSchema.parse(params);
+  if (!parsed.filename) {
+    throw new ValidationError("filename parameter is required");
+  }
+  if (!parsed.dryRun && !parsed.restoreAs && !parsed.confirm) {
+    throw new ValidationError(
+      "confirm: true is required for in-place destructive restores",
+    );
+  }
+
+  const snapshot = await backupManager.getSnapshot(parsed.filename);
+  if (!snapshot) {
+    const err = new QueryError(
+      `Snapshot not found: ${sanitizeLogText(parsed.filename)}`,
+    );
+    Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
+    throw err;
+  }
+
+  const { ddl, dataStatements } = prepareRestoreSql(
+    snapshot.ddl,
+    snapshot.data,
+    snapshot.metadata.schema,
+    snapshot.metadata.target,
+    parsed.restoreAs,
+  );
+
+  if (parsed.dryRun === true) {
+    const nonce = createResponseFenceNonce();
+    const redactedDdl = stripUnsafeControlChars(
+      redactInlineSecrets(redactPgSqlLiterals(ddl.slice(0, 100_000 + 512))),
+      true,
+    );
+    const safeDdl = fenceUntrustedContent(redactedDdl, 100_000, nonce);
+    return {
+      success: true,
+      dryRun: true,
+      metadata: snapshot.metadata,
+      ddl: safeDdl,
+      ...(dataStatements !== undefined && {
+        dataStatements: splitSqlStatements(dataStatements).length,
+      }),
+      ...(parsed.restoreAs !== undefined && { restoreAs: parsed.restoreAs }),
+    };
+  }
+
+  return executeRestoreTransaction(
+    adapter,
+    context,
+    ddl,
+    dataStatements,
+    snapshot.metadata,
+    parsed.restoreAs,
+  );
+}
+
 /**
- * Create pg_audit_restore_backup tool — restores DDL from a snapshot.
+ * Create pg_audit_restore_backup tool — restores DDL and optional data INSERTs from a snapshot.
  */
 export function createAuditRestoreBackupTool(
   adapter: PostgresAdapter,
@@ -155,486 +465,19 @@ export function createAuditRestoreBackupTool(
     group: "backup",
     inputSchema: AuditRestoreBackupSchema,
     outputSchema: AuditRestoreBackupOutputSchema,
-    annotations: admin("Audit Restore Backup"),
-    icons: getToolIcons("backup", admin("Audit Restore Backup")),
-    handler: async (params: unknown, _context: RequestContext) => {
+    annotations: destructive("Audit Restore Backup"),
+    icons: getToolIcons("backup", destructive("Audit Restore Backup")),
+    handler: async (params: unknown, context: RequestContext) => {
       try {
-        if (!backupManager) {
-          throw new ValidationError(
-            "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
-          );
-        }
-
-        const parsed = AuditRestoreBackupSchema.parse(params);
-        if (!parsed.filename) {
-          throw new ValidationError("filename parameter is required");
-        }
-
-        if (!parsed.dryRun && !parsed.restoreAs && !parsed.confirm) {
-          throw new ValidationError(
-            "confirm: true is required for in-place destructive restores",
-          );
-        }
-
-        const snapshot = await backupManager.getSnapshot(parsed.filename);
-        if (!snapshot) {
-          const err = new QueryError(`Snapshot not found: ${parsed.filename}`);
-          Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
-          throw err;
-        }
-
-        // §2: Rewrite DDL/data for restoreAs (side-by-side restore)
-        let ddl = snapshot.ddl;
-        let dataStatements = snapshot.data;
-        const originalTarget = snapshot.metadata.target;
-        const originalSchema = snapshot.metadata.schema;
-        const originalQualified = `"${originalSchema}"."${originalTarget}"`;
-
-        if (parsed.restoreAs) {
-          const restoreName = parsed.restoreAs;
-          const restoreQualified = `"${originalSchema}"."${restoreName}"`;
-          // Rewrite DDL: replace table name in CREATE TABLE statement
-          ddl = ddl.replaceAll(originalQualified, restoreQualified);
-
-          // Prevent sequence collisions on side-by-side restores by rewriting sequence names
-          const safeOriginalTarget = originalTarget.replace(
-            /[.*+?^${}()|[\]\\]/g,
-            "\\$&",
-          );
-          const seqPattern1 = new RegExp(
-            `${safeOriginalTarget}_id_seq([0-9]*)`,
-            "g",
-          );
-          const seqPattern2 = new RegExp(
-            `${safeOriginalTarget}_seq([0-9]*)`,
-            "g",
-          );
-          ddl = ddl.replace(seqPattern1, `${restoreName}_id_seq$1`);
-          ddl = ddl.replace(seqPattern2, `${restoreName}_seq$1`);
-
-          // Rewrite data INSERT statements if present
-          if (dataStatements) {
-            dataStatements = dataStatements.replaceAll(
-              originalQualified,
-              restoreQualified,
-            );
-          }
-        } else {
-          // If we are doing in-place restore (no restoreAs)
-          // The target object could be a TABLE, VIEW, MATERIALIZED VIEW, or SEQUENCE.
-          // Since we might not know exactly which one, generate conditional drops for all possibilities.
-          ddl =
-            `DROP TABLE IF EXISTS ${originalQualified} CASCADE;\n` +
-            `DROP VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
-            `DROP MATERIALIZED VIEW IF EXISTS ${originalQualified} CASCADE;\n` +
-            `DROP SEQUENCE IF EXISTS ${originalQualified} CASCADE;\n` +
-            `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_id_seq" CASCADE;\n` +
-            `DROP SEQUENCE IF EXISTS "${originalSchema}"."${originalTarget}_seq" CASCADE;\n` +
-            ddl;
-
-          // Inject IF NOT EXISTS into sequence creation to prevent crashes on orphaned sequences
-          ddl = ddl.replace(
-            /CREATE SEQUENCE (?!IF NOT EXISTS)/gi,
-            "CREATE SEQUENCE IF NOT EXISTS ",
-          );
-        }
-
-        // Dry run: return DDL without executing
-        if (parsed.dryRun === true) {
-          return {
-            success: true,
-            dryRun: true,
-            metadata: snapshot.metadata,
-            ddl,
-            ...(dataStatements && {
-              dataStatements: dataStatements.split("\n").length,
-            }),
-            ...(parsed.restoreAs && { restoreAs: parsed.restoreAs }),
-          };
-        }
-
-        // Execute restore in a transaction
-        await adapter.executeQuery("BEGIN");
-        try {
-          // Execute DDL
-          await adapter.executeQuery(ddl);
-
-          // Execute data INSERTs if present
-          if (dataStatements) {
-            const statements = dataStatements
-              .split("\n")
-              .filter((s) => s.trim());
-            for (const stmt of statements) {
-              await adapter.executeQuery(stmt);
-            }
-          }
-
-          await adapter.executeQuery("COMMIT");
-
-          // Invalidate cache since we modified table schema/data
-          if (parsed.restoreAs) {
-            adapter.invalidateTableCache(
-              parsed.restoreAs,
-              snapshot.metadata.schema,
-            );
-          } else {
-            adapter.invalidateTableCache(
-              snapshot.metadata.target,
-              snapshot.metadata.schema,
-            );
-          }
-
-          return {
-            success: true,
-            restored: true,
-            metadata: snapshot.metadata,
-            ddlExecuted: true,
-            dataRowsInserted: dataStatements
-              ? dataStatements.split("\n").filter((s) => s.trim()).length
-              : 0,
-            ...(parsed.restoreAs && {
-              restoreAs: parsed.restoreAs,
-              hint:
-                `Restored as "${originalSchema}"."${parsed.restoreAs}". ` +
-                "Use pg_read_query to compare with the live table, then merge needed rows.",
-            }),
-          };
-        } catch (restoreErr) {
-          // Rollback on error
-          try {
-            await adapter.executeQuery("ROLLBACK");
-          } catch {
-            // Rollback failure is secondary
-          }
-          const msg = formatPostgresError(restoreErr, {
-            tool: "pg_audit_restore_backup",
-          });
-
-          const errStr =
-            restoreErr instanceof Error
-              ? restoreErr.message
-              : String(restoreErr);
-          if (
-            msg.includes("already exists") ||
-            msg.includes("duplicate") ||
-            errStr.includes("already exists")
-          ) {
-            const err = new ValidationError(
-              `Restore failed: Table '${parsed.restoreAs ?? snapshot.metadata.target}' already exists.`,
-            );
-            Object.assign(err, { code: "OBJECT_ALREADY_EXISTS" });
-            throw err;
-          }
-          throw new ValidationError(`Restore failed: ${msg}`);
-        }
+        return await handleAuditRestoreBackup(
+          adapter,
+          backupManager,
+          params,
+          context,
+        );
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_audit_restore_backup",
-        });
-      }
-    },
-  };
-}
-
-/**
- * Create pg_audit_diff_backup tool — compares snapshot DDL against live schema.
- */
-export function createAuditDiffBackupTool(
-  adapter: PostgresAdapter,
-  backupManager: BackupManager | null,
-): ToolDefinition {
-  return {
-    name: "pg_audit_diff_backup",
-    description:
-      "Compare a backup snapshot's DDL against the current live schema to show drift since the snapshot was taken.",
-    group: "backup",
-    inputSchema: AuditDiffBackupSchemaBase,
-    outputSchema: AuditDiffBackupOutputSchema,
-    annotations: readOnly("Audit Diff Backup"),
-    icons: getToolIcons("backup", readOnly("Audit Diff Backup")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        if (!backupManager) {
-          throw new ValidationError(
-            "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
-          );
-        }
-
-        const parsed = AuditDiffBackupSchema.parse(params);
-        if (!parsed.filename) {
-          throw new ValidationError("filename parameter is required");
-        }
-
-        const snapshot = await backupManager.getSnapshot(parsed.filename);
-        if (!snapshot) {
-          const err = new QueryError(`Snapshot not found: ${parsed.filename}`);
-          Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
-          throw err;
-        }
-
-        // Get current live schema for the target object
-        const target = snapshot.metadata.target;
-        const schema = snapshot.metadata.schema;
-
-        let currentDdl: string;
-        let objectExists = true;
-
-        try {
-          // Force invalidate cache to ensure we get the live schema for an accurate diff
-          adapter.invalidateTableCache(target, schema);
-          // Use adapter's describeTable to get current state
-          const tableInfo = await adapter.describeTable(target, schema);
-          const columns = tableInfo.columns ?? [];
-
-          if (columns.length === 0) {
-            objectExists = false;
-            currentDdl = `-- Object "${schema}"."${target}" does not exist (dropped?)`;
-          } else {
-            // Let's use getTableDDL of adapter for accurate DDL matching
-            const ddlInfo = await adapter.executeQuery(
-              `SELECT
-                 pg_catalog.pg_get_indexdef(i.indexrelid, 0, true) AS ddl
-               FROM pg_catalog.pg_class c
-               JOIN pg_catalog.pg_index i ON c.oid = i.indrelid
-               JOIN pg_catalog.pg_class c2 ON i.indexrelid = c2.oid
-               WHERE c.relname = $1 AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2) AND i.indisprimary = true`,
-              [target, schema],
-            );
-
-            const ddlLines = columns.map((col) => {
-              let line = `    "${col.name}" ${col.type}`;
-              if (col.defaultValue !== undefined && col.defaultValue !== null) {
-                const defVal =
-                  typeof col.defaultValue === "string"
-                    ? col.defaultValue
-                    : JSON.stringify(col.defaultValue);
-                line += ` DEFAULT ${defVal}`;
-              }
-              if (!col.nullable) line += " NOT NULL";
-              return line;
-            });
-
-            // To prevent false positive drift: The snapshot diff might have `PRIMARY KEY` inline or as index.
-            // If the snapshot uses inline PRIMARY KEY, we should include it too.
-            // Actually, we'll just check if snapshot DDL has PRIMARY KEY inline.
-            const currLines = [...ddlLines];
-
-            const pkRow = ddlInfo.rows?.[0];
-            const pkDdlRaw = pkRow?.["ddl"];
-            const pkSql = typeof pkDdlRaw === "string" ? pkDdlRaw : undefined;
-            if (pkSql !== undefined && snapshot.ddl.includes("PRIMARY KEY")) {
-              // extract keys
-              const match = /USING btree \((.+?)\)/i.exec(pkSql);
-              const pkCols = match !== null ? match[1] : undefined;
-              if (pkCols !== undefined) {
-                // pg_get_indexdef might not quote column names, whereas pg_dump always does.
-                // We quote them here to perfectly match the snapshot's DDL and avoid false positive drift.
-                const quotedCols = pkCols
-                  .split(",")
-                  .map((c) =>
-                    c.trim().startsWith('"') ? c.trim() : `"${c.trim()}"`,
-                  )
-                  .join(", ");
-                currLines.push(`    PRIMARY KEY (${quotedCols})`);
-              }
-            }
-
-            currentDdl = `CREATE TABLE "${schema}"."${target}" (\n${currLines.join(",\n")}\n);`;
-
-            // Re-add CREATE SEQUENCE if snapshot had it so it aligns perfectly
-            if (snapshot.ddl.includes("CREATE SEQUENCE")) {
-              const seqRegex =
-                /CREATE SEQUENCE IF NOT EXISTS "([^"]+)"\."([^"]+)"/i;
-              const seqMatch = seqRegex.exec(snapshot.ddl);
-              const seqSchema = seqMatch?.[1];
-              const seqName = seqMatch?.[2];
-              if (seqSchema !== undefined && seqName !== undefined) {
-                currentDdl =
-                  `CREATE SEQUENCE IF NOT EXISTS "${seqSchema}"."${seqName}";\n` +
-                  currentDdl;
-              } else {
-                currentDdl =
-                  `CREATE SEQUENCE IF NOT EXISTS "${schema}"."${target}_id_seq";\n` +
-                  currentDdl;
-              }
-            }
-          }
-        } catch {
-          objectExists = false;
-          currentDdl = `-- Object "${schema}"."${target}" does not exist or cannot be described`;
-        }
-
-        // Simple line-based diff
-        const snapshotLines = snapshot.ddl.split("\n");
-        const currentLines = currentDdl.split("\n");
-
-        const additions: string[] = [];
-        const removals: string[] = [];
-
-        // Find lines in current that aren't in snapshot (additions)
-        for (const line of currentLines) {
-          if (!snapshotLines.includes(line)) {
-            additions.push(line.trim());
-          }
-        }
-
-        // Find lines in snapshot that aren't in current (removals)
-        for (const line of snapshotLines) {
-          if (!currentLines.includes(line)) {
-            removals.push(line.trim());
-          }
-        }
-
-        const schemaDrift = additions.length > 0 || removals.length > 0;
-
-        // §3: Volume drift analysis — compare snapshot metadata against current pg_class stats
-        let volumeDrift:
-          | {
-              rowCountSnapshot?: number;
-              rowCountCurrent?: number;
-              sizeBytesSnapshot?: number;
-              sizeBytesCurrent?: number;
-              summary: string;
-            }
-          | undefined;
-
-        if (
-          objectExists &&
-          (snapshot.metadata.rowCount !== undefined ||
-            snapshot.metadata.totalSizeBytes !== undefined)
-        ) {
-          try {
-            const sizeResult = await adapter.executeQuery(
-              `SELECT reltuples::bigint AS row_count,
-                      relpages * current_setting('block_size')::int AS total_size_bytes
-               FROM pg_class c
-               JOIN pg_namespace n ON n.oid = c.relnamespace
-               WHERE c.relname = $1 AND n.nspname = $2`,
-              [target, schema],
-            );
-            const currentStats = sizeResult.rows?.[0] as
-              | { row_count?: number | string; total_size_bytes?: number }
-              | undefined;
-
-            if (currentStats) {
-              const rowSnapRaw = snapshot.metadata.rowCount;
-              const rowSnap = rowSnapRaw === -1 ? undefined : rowSnapRaw;
-              let countRaw: number | undefined;
-              if (
-                currentStats.row_count === "-1" ||
-                String(currentStats.row_count) === "-1"
-              ) {
-                try {
-                  const countRes = await adapter.executeQuery(
-                    `SELECT count(*)::int as exact_count FROM "${schema}"."${target}"`,
-                  );
-                  const cVal = countRes.rows?.[0]?.["exact_count"];
-                  countRaw =
-                    typeof cVal === "number" || typeof cVal === "string"
-                      ? parseInt(String(cVal), 10)
-                      : undefined;
-                } catch {
-                  // Fallback count is best-effort
-                }
-              }
-              const rowCurrRaw =
-                countRaw ??
-                (currentStats.row_count !== undefined
-                  ? parseInt(String(currentStats.row_count), 10)
-                  : undefined);
-              const rowCurr = rowCurrRaw === -1 ? undefined : rowCurrRaw;
-              const sizeSnap = snapshot.metadata.totalSizeBytes;
-              const sizeCurr =
-                typeof currentStats.total_size_bytes === "number"
-                  ? currentStats.total_size_bytes
-                  : undefined;
-
-              // Generate human-readable summary
-              const parts: string[] = [];
-              if (rowSnap !== undefined && rowCurr !== undefined) {
-                if (rowCurr === 0 && rowSnap > 0) {
-                  parts.push(`Row count dropped from ${String(rowSnap)} → 0`);
-                } else if (rowCurr !== rowSnap) {
-                  parts.push(
-                    `Row count changed from ${String(rowSnap)} → ${String(rowCurr)}`,
-                  );
-                }
-              }
-              if (
-                sizeSnap !== undefined &&
-                sizeCurr !== undefined &&
-                sizeCurr !== sizeSnap
-              ) {
-                const snapMB = (sizeSnap / (1024 * 1024)).toFixed(1);
-                const currMB = (sizeCurr / (1024 * 1024)).toFixed(1);
-                parts.push(`Size changed from ${snapMB}MB → ${currMB}MB`);
-              }
-
-              volumeDrift = {
-                ...(rowSnap !== undefined && { rowCountSnapshot: rowSnap }),
-                ...(rowCurr !== undefined && { rowCountCurrent: rowCurr }),
-                ...(sizeSnap !== undefined && { sizeBytesSnapshot: sizeSnap }),
-                ...(sizeCurr !== undefined && { sizeBytesCurrent: sizeCurr }),
-                summary:
-                  parts.length > 0
-                    ? parts.join("; ")
-                    : "No volume change detected",
-              };
-            }
-          } catch {
-            // Volume drift is best-effort
-          }
-        }
-
-        let hasDrift = schemaDrift;
-        if (
-          volumeDrift &&
-          ((volumeDrift.rowCountCurrent !== undefined &&
-            volumeDrift.rowCountSnapshot !== undefined &&
-            volumeDrift.rowCountCurrent !== volumeDrift.rowCountSnapshot) ||
-            (volumeDrift.sizeBytesCurrent !== undefined &&
-              volumeDrift.sizeBytesSnapshot !== undefined &&
-              volumeDrift.sizeBytesCurrent !== volumeDrift.sizeBytesSnapshot))
-        ) {
-          hasDrift = true;
-        }
-
-        return {
-          success: true,
-          metadata: snapshot.metadata,
-          objectExists,
-          hasDrift,
-          ...(schemaDrift && {
-            diff: {
-              ...(additions.length > 0 && {
-                additions:
-                  parsed.compact && additions.length > 50
-                    ? [
-                        ...additions.slice(0, 50),
-                        `... and ${String(additions.length - 50)} more`,
-                      ]
-                    : additions,
-              }),
-              ...(removals.length > 0 && {
-                removals:
-                  parsed.compact && removals.length > 50
-                    ? [
-                        ...removals.slice(0, 50),
-                        `... and ${String(removals.length - 50)} more`,
-                      ]
-                    : removals,
-              }),
-            },
-          }),
-          ...(volumeDrift && { volumeDrift }),
-          ...(!parsed.compact && {
-            snapshotDdl: snapshot.ddl,
-            currentDdl,
-          }),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_audit_diff_backup",
         });
       }
     },

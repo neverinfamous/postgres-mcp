@@ -122,11 +122,38 @@ export function createMockHealthStatus(connected = true): HealthStatus {
   };
 }
 
-/**
- * Create a mock PostgresAdapter
- */
-export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
-  executeQuery: ReturnType<typeof vi.fn>;
+const DEFAULT_MOCK_CAPABILITIES = {
+  json: true,
+  fullTextSearch: true,
+  vector: true,
+  geospatial: true,
+  transactions: true,
+  preparedStatements: true,
+  connectionPooling: true,
+  partitioning: true,
+  ltree: true,
+  cron: true,
+};
+
+const DEFAULT_MOCK_GROUPS = [
+  "core",
+  "transactions",
+  "jsonb",
+  "text",
+  "fulltext",
+  "performance",
+  "admin",
+  "monitoring",
+  "backup",
+  "vector",
+  "postgis",
+  "partitioning",
+];
+
+interface MockAdapterOverrides {
+  executeQuery: ReturnType<
+    typeof vi.fn<(sql: string, params?: unknown[]) => Promise<QueryResult>>
+  >;
   executeReadQuery: ReturnType<typeof vi.fn>;
   executeWriteQuery: ReturnType<typeof vi.fn>;
   getTableIndexes: ReturnType<typeof vi.fn>;
@@ -137,27 +164,37 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
   getSchema: ReturnType<typeof vi.fn>;
   executeOnConnection: ReturnType<typeof vi.fn>;
   invalidateTableCache: ReturnType<typeof vi.fn>;
-} {
-  const mockQueryResult = createMockQueryResult([{ id: 1, name: "test" }]);
+  getHealth: ReturnType<typeof vi.fn>;
+  getTransactionConnection: ReturnType<typeof vi.fn>;
+}
 
-  const executeQueryMock = vi.fn().mockResolvedValue(mockQueryResult);
+/**
+ * Create a mock PostgresAdapter
+ */
+export function createMockPostgresAdapter(): Partial<PostgresAdapter> &
+  MockAdapterOverrides {
+  const mockQueryResult = createMockQueryResult([{ id: 1, name: "test" }]);
+  const executeQueryMock = vi
+    .fn<(sql: string, params?: unknown[]) => Promise<QueryResult>>()
+    .mockResolvedValue(mockQueryResult);
 
   return {
     type: "postgresql" as const,
     name: "PostgreSQL Adapter",
     version: VERSION,
-
-    // Connection methods
     connect: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn().mockResolvedValue(undefined),
     getHealth: vi.fn().mockResolvedValue(createMockHealthStatus()),
-
-    // Query execution
     executeQuery: executeQueryMock,
     executeReadQuery: vi.fn().mockResolvedValue(mockQueryResult),
+    executeReadOnlyPoolQuery: vi
+      .fn()
+      .mockImplementation((sql: string, params?: unknown[]) =>
+        params !== undefined
+          ? executeQueryMock(sql, params)
+          : executeQueryMock(sql),
+      ),
     executeWriteQuery: vi.fn().mockResolvedValue(mockQueryResult),
-
-    // Transaction methods
     beginTransaction: vi.fn().mockResolvedValue("txn-123"),
     commitTransaction: vi.fn().mockResolvedValue(undefined),
     rollbackTransaction: vi.fn().mockResolvedValue(undefined),
@@ -165,15 +202,18 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
     releaseSavepoint: vi.fn().mockResolvedValue(undefined),
     rollbackToSavepoint: vi.fn().mockResolvedValue(undefined),
     getTransactionConnection: vi.fn().mockReturnValue({}),
-    executeOnConnection: vi.fn().mockImplementation((_client, sql, params) => {
-      return executeQueryMock(sql, params) as Promise<QueryResult>;
-    }),
+    executeOnConnection: vi
+      .fn()
+      .mockImplementation((_client: unknown, sql: unknown, params: unknown) =>
+        executeQueryMock(
+          typeof sql === "string" ? sql : "",
+          Array.isArray(params) ? params : undefined,
+        ),
+      ),
     invalidateSchemaCache: vi.fn(),
     invalidateTableCache: vi.fn(
       (_tableName: string, _schemaName?: string) => undefined,
     ),
-
-    // Schema methods
     getSchema: vi.fn().mockResolvedValue(createMockSchemaInfo()),
     listTables: vi.fn().mockResolvedValue([createMockTableInfo("users")]),
     describeTable: vi.fn().mockResolvedValue(createMockTableInfo("users")),
@@ -184,44 +224,17 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
     getAllIndexes: vi
       .fn()
       .mockResolvedValue([createMockIndexInfo("users", "users_pkey")]),
-
-    // Capabilities
-    getCapabilities: vi.fn().mockReturnValue({
-      json: true,
-      fullTextSearch: true,
-      vector: true,
-      geospatial: true,
-      transactions: true,
-      preparedStatements: true,
-      connectionPooling: true,
-      partitioning: true,
-      ltree: true,
-      cron: true,
-    }),
-    getSupportedToolGroups: vi
-      .fn()
-      .mockReturnValue([
-        "core",
-        "transactions",
-        "jsonb",
-        "text",
-        "fulltext",
-        "performance",
-        "admin",
-        "monitoring",
-        "backup",
-        "vector",
-        "postgis",
-        "partitioning",
-      ]),
-
-    // Definition getters
+    getCapabilities: vi.fn().mockReturnValue(DEFAULT_MOCK_CAPABILITIES),
+    getSupportedToolGroups: vi.fn().mockReturnValue(DEFAULT_MOCK_GROUPS),
     getToolDefinitions: vi.fn().mockReturnValue([]),
     getResourceDefinitions: vi.fn().mockReturnValue([]),
     getPromptDefinitions: vi.fn(),
-
-    // Pool access
     getPool: vi.fn().mockReturnValue(null),
+    getEnabledToolNames: vi.fn().mockReturnValue(null),
+    setToolFilterPolicy: vi.fn(),
+    isCodeModeForcedReadonly: vi.fn().mockReturnValue(false),
+    getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
+    getAllowedIoRoots: vi.fn().mockReturnValue(undefined),
   };
 }
 
@@ -246,22 +259,17 @@ export function configureMockAdapterQuery(
   pattern: string,
   result: QueryResult,
 ): void {
-  const originalImpl = adapter.executeQuery.getMockImplementation() as
-    | ((sql: string) => Promise<QueryResult>)
-    | undefined;
+  const originalImpl = adapter.executeQuery.getMockImplementation();
 
-  const impl = (sql: string): Promise<QueryResult> => {
+  adapter.executeQuery.mockImplementation((sql: string, params?: unknown[]) => {
     if (sql.includes(pattern)) {
       return Promise.resolve(result);
     }
     if (typeof originalImpl === "function") {
-      return originalImpl(sql);
+      return originalImpl(sql, params);
     }
     return Promise.resolve(createMockQueryResult());
-  };
-  adapter.executeQuery.mockImplementation(
-    impl as (...args: unknown[]) => unknown,
-  );
+  });
 }
 
 /**
@@ -296,9 +304,7 @@ export function createMockPostgresAdapterWithError(
   adapter.executeQuery.mockRejectedValue(dbError);
   adapter.executeReadQuery.mockRejectedValue(dbError);
   adapter.executeWriteQuery.mockRejectedValue(dbError);
-  (adapter.getHealth as ReturnType<typeof vi.fn>).mockResolvedValue(
-    createMockHealthStatus(false),
-  );
+  adapter.getHealth.mockResolvedValue(createMockHealthStatus(false));
 
   return adapter;
 }
@@ -321,9 +327,7 @@ export function createMockPostgresAdapterWithTransaction(): ReturnType<
     release: vi.fn(),
   };
 
-  (
-    adapter.getTransactionConnection as ReturnType<typeof vi.fn>
-  ).mockReturnValue(mockConnection);
+  adapter.getTransactionConnection.mockReturnValue(mockConnection);
 
   return { ...adapter, mockConnection };
 }

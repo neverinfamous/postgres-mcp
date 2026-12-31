@@ -1,15 +1,31 @@
 /**
  * postgres-mcp - pgcrypto Extension Schemas
  *
- * Input validation and output schemas for pgcrypto tools.
+ * Input validation schemas for pgcrypto tools (output schemas re-exported from `./pgcrypto-output.ts`).
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { normalizeOptionalParams } from "./shared.js";
+import {
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  MAX_SHA_CRYPT_ROUNDS,
+  MAX_PGP_S2K_COUNT,
+  assertBoundedCryptSaltCost,
+  assertSafePgpEncryptOptions,
+} from "./pgcrypto-bounds.js";
 
-// =============================================================================
+export {
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  MAX_SHA_CRYPT_ROUNDS,
+  MAX_PGP_S2K_COUNT,
+  assertBoundedCryptSaltCost,
+  assertSafePgpEncryptOptions,
+};
+
 // Input Schemas
-// =============================================================================
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -24,12 +40,15 @@ export const PgcryptoCreateExtensionSchemaBase = z.object({
 /**
  * Schema for creating the pgcrypto extension.
  */
-export const PgcryptoCreateExtensionSchema = z.object({
-  schema: z
-    .string()
-    .optional()
-    .describe("Schema to install extension in (default: public)"),
-});
+export const PgcryptoCreateExtensionSchema = z.preprocess(
+  normalizeOptionalParams,
+  z.object({
+    schema: z
+      .string()
+      .optional()
+      .describe("Schema to install extension in (default: public)"),
+  }),
+);
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -104,7 +123,6 @@ export const PgcryptoEncryptSchemaBase = z.object({
 
 export const PgcryptoEncryptSchema = PgcryptoEncryptSchemaBase.transform(
   (data) => {
-    // Handle alias: key -> password
     const resolvedPassword = data.password ?? data.key;
     return {
       ...data,
@@ -113,10 +131,21 @@ export const PgcryptoEncryptSchema = PgcryptoEncryptSchemaBase.transform(
   },
 )
   .refine((data) => data.data !== undefined, {
-    message: "data is required",
+    error: "data is required",
   })
   .refine((data) => data.password !== undefined, {
-    message: "password (or key alias) is required",
+    error: "password (or key alias) is required",
+  })
+  .superRefine((data, ctx) => {
+    if (data.options === undefined) return;
+    const err = assertSafePgpEncryptOptions(data.options);
+    if (err !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options"],
+        message: err,
+      });
+    }
   });
 
 /**
@@ -134,7 +163,6 @@ export const PgcryptoDecryptSchemaBase = z.object({
 
 export const PgcryptoDecryptSchema = PgcryptoDecryptSchemaBase.transform(
   (payload) => {
-    // Handle aliases
     const resolvedData = payload.data ?? payload.encryptedData;
     const resolvedPassword = payload.password ?? payload.key;
     return {
@@ -144,10 +172,10 @@ export const PgcryptoDecryptSchema = PgcryptoDecryptSchemaBase.transform(
   },
 )
   .refine((payload) => payload.data !== undefined, {
-    message: "data (or encryptedData alias) is required",
+    error: "data (or encryptedData alias) is required",
   })
   .refine((payload) => payload.password !== undefined, {
-    message: "password (or key alias) is required",
+    error: "password (or key alias) is required",
   });
 
 /**
@@ -155,7 +183,7 @@ export const PgcryptoDecryptSchema = PgcryptoDecryptSchemaBase.transform(
  */
 export const PgcryptoGenRandomUuidSchemaBase = z.object({
   count: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Number of UUIDs to generate (default: 1, max: 100)"),
 });
@@ -166,25 +194,28 @@ export const PgcryptoGenRandomUuidSchemaBase = z.object({
 export const PgcryptoGenRandomUuidSchema = z
   .object({
     count: z
-      .preprocess(coerceNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "Number of UUIDs must be an integer" })
+          .min(1, { error: "Number of UUIDs must be between 1 and 100" })
+          .max(100, { error: "Number of UUIDs must be between 1 and 100" })
+          .refine(Number.isSafeInteger, {
+            error: "Number of UUIDs must be a safe integer between 1 and 100",
+          })
+          .optional(),
+      )
       .describe("Number of UUIDs to generate (default: 1, max: 100)"),
   })
-  .default({})
-  .refine(
-    (data) =>
-      data.count === undefined || (data.count >= 1 && data.count <= 100),
-    {
-      message: "Number of UUIDs must be between 1 and 100",
-      path: ["count"],
-    },
-  );
+  .default({});
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
  */
 export const PgcryptoRandomBytesSchemaBase = z.object({
   length: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Number of random bytes to generate (1-1024)"),
   encoding: z.string().optional().describe("Output encoding (default: hex)"),
@@ -196,7 +227,21 @@ export const PgcryptoRandomBytesSchemaBase = z.object({
 export const PgcryptoRandomBytesSchema = z
   .object({
     length: z
-      .preprocess(coerceNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "Number of random bytes must be an integer" })
+          .min(1, { error: "Number of random bytes must be between 1 and 1024" })
+          .max(1024, {
+            error: "Number of random bytes must be between 1 and 1024",
+          })
+          .refine(Number.isSafeInteger, {
+            error:
+              "Number of random bytes must be a safe integer between 1 and 1024",
+          })
+          .optional(),
+      )
       .describe("Number of random bytes to generate (1-1024)"),
     encoding: z
       .enum(["hex", "base64", "raw"])
@@ -204,17 +249,9 @@ export const PgcryptoRandomBytesSchema = z
       .describe("Output encoding (default: hex)"),
   })
   .refine((data) => data.length !== undefined, {
-    message: "length is required",
+    error: "length is required",
     path: ["length"],
-  })
-  .refine(
-    (data) =>
-      data.length === undefined || (data.length >= 1 && data.length <= 1024),
-    {
-      message: "Number of random bytes must be between 1 and 1024",
-      path: ["length"],
-    },
-  );
+  });
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -225,22 +262,67 @@ export const PgcryptoGenSaltSchemaBase = z.object({
     .optional()
     .describe("Salt type: bf (bcrypt, recommended), md5, xdes, or des"),
   iterations: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
+    .describe(
+      `Iteration count (for bf: 4-${String(MAX_BF_ITERATIONS)}, for xdes: odd 1-${String(MAX_XDES_ITERATIONS)})`,
+    ),
 });
 
 /**
  * Schema for generating password salt.
  */
-export const PgcryptoGenSaltSchema = z.object({
-  type: z
-    .enum(["bf", "md5", "xdes", "des"])
-    .describe("Salt type: bf (bcrypt, recommended), md5, xdes, or des"),
-  iterations: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
-});
+export const PgcryptoGenSaltSchema = z
+  .object({
+    type: z
+      .enum(["bf", "md5", "xdes", "des"])
+      .describe("Salt type: bf (bcrypt, recommended), md5, xdes, or des"),
+    iterations: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "iterations must be an integer" })
+          .min(1, {
+            error: `iterations must be between 1 and ${String(MAX_XDES_ITERATIONS)}`,
+          })
+          .max(MAX_XDES_ITERATIONS, {
+            error: `iterations must be between 1 and ${String(MAX_XDES_ITERATIONS)}`,
+          })
+          .refine(Number.isSafeInteger, {
+            error: `iterations must be a safe integer between 1 and ${String(MAX_XDES_ITERATIONS)}`,
+          })
+          .optional(),
+      )
+      .describe(
+        `Iteration count (for bf: 4-${String(MAX_BF_ITERATIONS)}, for xdes: odd 1-${String(MAX_XDES_ITERATIONS)})`,
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (data.iterations === undefined) return;
+    if (
+      data.type === "bf" &&
+      (data.iterations < 4 || data.iterations > MAX_BF_ITERATIONS)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["iterations"],
+        message: `Blowfish (bf) iterations must be between 4 and ${String(MAX_BF_ITERATIONS)}`,
+      });
+    } else if (data.type === "xdes" && data.iterations % 2 === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["iterations"],
+        message: `Extended DES (xdes) iterations must be an odd integer between 1 and ${String(MAX_XDES_ITERATIONS)}`,
+      });
+    } else if (data.type === "md5" || data.type === "des") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["iterations"],
+        message: `iterations is not supported for salt type "${data.type}" (supported only for "bf" and "xdes")`,
+      });
+    }
+  });
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -266,130 +348,22 @@ export const PgcryptoCryptSchema = PgcryptoCryptSchemaBase.transform(
   },
 )
   .refine((data) => data.password !== undefined, {
-    message: "password (or data alias) is required",
+    error: "password (or data alias) is required",
   })
   .refine((data) => data.salt !== undefined, {
-    message: "salt is required",
+    error: "salt is required",
+  })
+  .superRefine((data, ctx) => {
+    if (data.salt !== undefined) {
+      const costError = assertBoundedCryptSaltCost(data.salt);
+      if (costError !== null) {
+        ctx.addIssue({
+          code: "custom",
+          message: costError,
+          path: ["salt"],
+        });
+      }
+    }
   });
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
-
-/**
- * Output schema for pg_pgcrypto_create_extension
- */
-export const PgcryptoCreateExtensionOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether extension was enabled"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("pgcrypto extension creation result");
-
-/**
- * Output schema for pg_pgcrypto_hash
- */
-export const PgcryptoHashOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether hash succeeded"),
-    algorithm: z.string().optional().describe("Hash algorithm used"),
-    encoding: z.string().optional().describe("Output encoding"),
-    hash: z.string().optional().describe("Hash result"),
-    inputLength: z.number().optional().describe("Input data length"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Hash result");
-
-/**
- * Output schema for pg_pgcrypto_hmac
- */
-export const PgcryptoHmacOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether HMAC succeeded"),
-    algorithm: z.string().optional().describe("HMAC algorithm used"),
-    encoding: z.string().optional().describe("Output encoding"),
-    hmac: z.string().optional().describe("HMAC result"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("HMAC result");
-
-/**
- * Output schema for pg_pgcrypto_encrypt
- */
-export const PgcryptoEncryptOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether encryption succeeded"),
-    encryptedData: z.string().optional().describe("Encrypted data"),
-    encoding: z.string().optional().describe("Output encoding"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Encryption result");
-
-/**
- * Output schema for pg_pgcrypto_decrypt
- */
-export const PgcryptoDecryptOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether decryption succeeded"),
-    decrypted: z.string().optional().describe("Decrypted data"),
-    verified: z.boolean().optional().describe("Whether decryption verified"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Decryption result");
-
-/**
- * Output schema for pg_pgcrypto_gen_random_uuid
- */
-export const PgcryptoGenRandomUuidOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether generation succeeded"),
-    uuids: z.array(z.string()).optional().describe("Generated UUIDs"),
-    count: z.number().optional().describe("Number of UUIDs generated"),
-    uuid: z.string().optional().describe("First UUID (for single requests)"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("UUID generation result");
-
-/**
- * Output schema for pg_pgcrypto_gen_random_bytes
- */
-export const PgcryptoGenRandomBytesOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether generation succeeded"),
-    randomBytes: z.string().optional().describe("Random bytes"),
-    length: z.number().optional().describe("Number of bytes"),
-    encoding: z.string().optional().describe("Output encoding"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Random bytes generation result");
-
-/**
- * Output schema for pg_pgcrypto_gen_salt
- */
-export const PgcryptoGenSaltOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("Whether salt generation succeeded"),
-    salt: z.string().optional().describe("Generated salt"),
-    type: z.string().optional().describe("Salt type"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Salt generation result");
-
-/**
- * Output schema for pg_pgcrypto_crypt
- */
-export const PgcryptoCryptOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("Whether password hashing succeeded"),
-    hash: z.string().optional().describe("Password hash"),
-    algorithm: z.string().optional().describe("Detected algorithm"),
-    error: z.string().optional().describe("Error message"),
-  })
-  .describe("Password crypt result");
+export * from "./pgcrypto-output.js";

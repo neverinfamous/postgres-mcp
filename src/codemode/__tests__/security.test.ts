@@ -7,6 +7,14 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CodeModeSecurityManager } from "../security.js";
+import { redactPreviewSecrets } from "../security-preview.js";
+import { CodeModeSandbox } from "../sandbox.js";
+import { validateAstOrError } from "../ast-validator.js";
+import {
+  MAX_ISOLATE_JSON_DEPTH,
+  parseIsolateResultWithBytes,
+  parseRevivedRpcArgs,
+} from "../sandbox-ivm-runner.js";
 import type { SandboxResult } from "../types.js";
 
 describe("CodeModeSecurityManager", () => {
@@ -144,17 +152,6 @@ describe("CodeModeSecurityManager", () => {
         security.checkRateLimit(clientId);
       }
       expect(security.getRateLimitRemaining(clientId)).toBe(0);
-    });
-  });
-
-  describe("cleanupRateLimits()", () => {
-    it("should remove expired entries", () => {
-      // This just verifies the method runs without error
-      // Actual cleanup depends on timing
-      security.checkRateLimit("cleanup-client");
-      security.cleanupRateLimits();
-      // Method should complete without error
-      expect(true).toBe(true);
     });
   });
 
@@ -306,6 +303,260 @@ describe("CodeModeSecurityManager", () => {
       );
       security.auditLog(record);
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe("security audit regressions", () => {
+    it("should redact secrets and strip control characters in isolate-truncated previews", () => {
+      const rawPreview =
+        'ssl_passphrase=TopSecret123 pg_dump --password CliSecret456 {"db.password":"DotSecret789"}\x1b[31m';
+      const sanitized = security.sanitizeResult(
+        {
+          truncated: true,
+          originalSize: 110_000,
+          maxSize: 100_000,
+          preview: rawPreview,
+        },
+        rawPreview.length,
+      ) as { truncated: boolean; preview: string };
+      expect(sanitized.truncated).toBe(true);
+      expect(sanitized.preview).not.toContain("TopSecret123");
+      expect(sanitized.preview).not.toContain("CliSecret456");
+      expect(sanitized.preview).not.toContain("DotSecret789");
+      expect(sanitized.preview).not.toContain("\x1b");
+      expect(sanitized.preview).toContain("[REDACTED]");
+
+      // Spoofed/extra-key objects or oversized previews must not bypass envelope bounds
+      const spoofed = {
+        truncated: true,
+        originalSize: 1,
+        maxSize: 1,
+        preview: "a".repeat(5000),
+        extra: "keep-out",
+      };
+      expect(security.sanitizeResult(spoofed)).toBe(spoofed);
+    });
+
+    it("should redact JSON-quoted secrets in codePreview", () => {
+      const successResult: SandboxResult = {
+        success: true,
+        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 1 },
+      };
+      const record = security.createExecutionRecord(
+        'const cfg = {"password":"SuperSecret123"}; return 1;',
+        successResult,
+        true,
+        "client-redaction",
+      );
+      expect(record.codePreview).not.toContain("SuperSecret123");
+      expect(record.codePreview).toContain("[REDACTED]");
+    });
+
+    it("should reject malformed wrapper-breaking code in validateAstOrError", () => {
+      const result = validateAstOrError("}\n+ {\n");
+      expect(result).not.toBeNull();
+      expect(result?.success).toBe(false);
+    });
+
+    it("should propagate = and += static strings and restore block/loop-scoped undo in AST validation", () => {
+      const payloads = [
+        'let k; k = "constructor"; return (() => {})[k];',
+        'let k = "con"; k += "structor"; return (() => {})[k];',
+        'let k = "constructor"; if (false) { k = "safe"; } return (() => {})[k];',
+        'let k = "constructor"; if (false) k = "safe"; return ({})[k];',
+        'let k = "constructor"; for (k of []) {} return (() => {})[k];',
+        'for (let k = "constructor"; k === "constructor"; k = "safe") { ({})[k]; }',
+        'let k = "constructor"; const x = 1; return x ? (k = "safe") : ({})[k];',
+        'let k = "constructor"; const x = 1; (x ? (k = "safe") : 0); return ({})[k];',
+        'let k = "constructor"; const x = 2; switch (x) { case 1: k = "safe"; break; case 2: ({})[k]; }',
+        'var k = "constructor"; if (false) var k = "safe"; return ({})[k];',
+        'var k = "constructor"; switch (2) { case 1: var k = "safe"; break; case 2: ({})[k]; }',
+        'let k = "a"; if (true) { k = "constructor"; } const { [k]: c } = ({}); return c;',
+        'let k = "a"; function g() { k = "constructor"; } g(); const { [k]: c } = ({}); return c;',
+      ];
+      for (const code of payloads) {
+        const result = validateAstOrError(code);
+        expect(result, `Expected block for: ${code}`).not.toBeNull();
+        expect(result?.success).toBe(false);
+      }
+
+      const safeControlFlow = [
+        'let total = 0; for (let i = 0; i < 3; i = i + 1) { total += i; } return total;',
+        'let k = "name"; if (false) k = "id"; return ({ name: 1, id: 2 })[k];',
+        'const x = 1; let k = "name"; switch (x) { case 1: k = "id"; break; default: break; } return ({ id: 1 })[k];',
+      ];
+      for (const code of safeControlFlow) {
+        expect(validateAstOrError(code), `Expected allow for: ${code}`).toBeNull();
+      }
+
+      // Exponential string doubling via += must stay bounded and never throw RangeError
+      const doubling = `let s = "a"; ${"s += s; ".repeat(35)}return s.length;`;
+      expect(() => validateAstOrError(doubling)).not.toThrow();
+      expect(validateAstOrError(doubling)).toBeNull();
+    });
+
+    it("should serialize Date instances as ISO strings in truncated array previews", () => {
+      const rows = Array.from({ length: 501 }, () => ({
+        ts: new Date("2026-01-01T00:00:00.000Z"),
+      }));
+      const sanitized = security.sanitizeResult(rows) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(sanitized.truncated).toBe(true);
+      expect(sanitized.preview).toContain('"ts":"2026-01-01T00:00:00.000Z"');
+    });
+
+    it("should strip unsafe C1/BiDi control characters from all truncation preview branches", () => {
+      const payload = `ok\u202e\u0085${"x".repeat(120_000)}`;
+      const strTrunc = security.sanitizeResult(payload) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(strTrunc.truncated).toBe(true);
+      expect(strTrunc.preview).not.toContain("\u202e");
+      expect(strTrunc.preview).not.toContain("\u0085");
+
+      const arrRows = Array.from({ length: 501 }, () => ({
+        note: "a\u202e\u0085b",
+      }));
+      const arrTrunc = security.sanitizeResult(arrRows) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(arrTrunc.truncated).toBe(true);
+      expect(arrTrunc.preview).not.toContain("\u202e");
+      expect(arrTrunc.preview).not.toContain("\u0085");
+
+      const bigObj = { data: `v\u202e\u0085${"y".repeat(120_000)}` };
+      const objTrunc = security.sanitizeResult(bigObj) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(objTrunc.truncated).toBe(true);
+      expect(objTrunc.preview).not.toContain("\u202e");
+      expect(objTrunc.preview).not.toContain("\u0085");
+    });
+
+    it("should reject over-deep JSON payloads on isolate IPC boundaries", () => {
+      const deep =
+        "[".repeat(MAX_ISOLATE_JSON_DEPTH + 1) +
+        "1" +
+        "]".repeat(MAX_ISOLATE_JSON_DEPTH + 1);
+      expect(() => parseRevivedRpcArgs(deep)).toThrow(
+        /maximum JSON nesting depth/i,
+      );
+      expect(() =>
+        parseIsolateResultWithBytes({
+          __isIsolateSuccess: true,
+          dataJson: deep,
+        }),
+      ).toThrow(/maximum JSON nesting depth/i);
+
+      const exactBoundary =
+        "[".repeat(MAX_ISOLATE_JSON_DEPTH) +
+        "1" +
+        "]".repeat(MAX_ISOLATE_JSON_DEPTH);
+      const expected: unknown = JSON.parse(exactBoundary);
+      expect(parseRevivedRpcArgs(exactBoundary)).toEqual(expected);
+      expect(
+        parseIsolateResultWithBytes({
+          __isIsolateSuccess: true,
+          dataJson: exactBoundary,
+        }).value,
+      ).toEqual(expected);
+    });
+
+    it("should isolate conditional branch scopes for LogicalExpression, WhileStatement, and logical assignments", () => {
+      const blocked = [
+        'let k = "constructor"; false && (k = "safe"); ({})[k];',
+        'let k = "constructor"; false && (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; true || (k = "safe"); ({})[k];',
+        'let k = "constructor"; true || (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; 1 ?? (k = "safe"); ({})[k];',
+        'let k = "constructor"; 1 ?? (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; while (false) k = "safe"; ({})[k];',
+        'let k = "constructor"; while (false) k = "safe"; const { [k]: c } = {};',
+        'let k = "constructor"; let x = true; x ||= (k = "safe"); const { [k]: c } = {};',
+        'let k = "constructor"; k ||= "safe"; ({})[k];',
+        'var p = "constructor"; if (false) { var [p] = ["safe"]; } ({})[p];',
+        'var p = "constructor"; while (false) { var { p } = { p: "safe" }; } ({})[p];',
+        'var p = "constructor"; if (false) var { p } = { p: "safe" }; ({})[p];',
+      ];
+      for (const snippet of blocked) {
+        const res = validateAstOrError(snippet);
+        expect(res?.success, snippet).toBe(false);
+        expect(res?.error, snippet).toMatch(/constructor/i);
+      }
+
+      const deepParam = `function f(${"[".repeat(260)}a${"]".repeat(260)}) {}`;
+      const deepRes = validateAstOrError(deepParam);
+      expect(deepRes?.success).toBe(false);
+      expect(deepRes?.error).toMatch(/maximum pattern nesting depth/i);
+
+      expect(
+        validateAstOrError(
+          'const k = "safe"; const flag = false; flag && (flag); const { [k]: c } = { safe: 1 };',
+        ),
+      ).toBeNull();
+      expect(
+        validateAstOrError(
+          'let k = "safe"; false && (k = "other"); ({})[k];',
+        ),
+      ).toBeNull();
+    });
+
+    it("should preserve forbidden var bindings across bare re-declarations without an initializer", () => {
+      const blocked = [
+        'var k = "constructor"; var k; ({})[k];',
+        'var k = "constructor"; { var k; ({})[k]; }',
+      ];
+      for (const snippet of blocked) {
+        const res = validateAstOrError(snippet);
+        expect(res?.success, snippet).toBe(false);
+        expect(res?.error, snippet).toMatch(/constructor/i);
+      }
+
+      expect(
+        validateAstOrError('var k = "constructor"; var k = "safe"; ({})[k];'),
+      ).toBeNull();
+    });
+  });
+
+  describe("escaped-quote preview redaction parity", () => {
+    it("redacts JSON-escaped KV secrets and CLI flags on host previews including inputs without colons", () => {
+      const kvNoColon = redactPreviewSecrets('password=\\"supersecret\\"');
+      expect(kvNoColon).not.toContain("supersecret");
+      expect(kvNoColon).toContain('password=\\"[REDACTED]\\"');
+
+      const kvJson = redactPreviewSecrets(
+        '[{"msg":"password=\\"supersecret\\""}]',
+      );
+      expect(kvJson).not.toContain("supersecret");
+      expect(kvJson).toContain("[REDACTED]");
+
+      const cliJson = redactPreviewSecrets(
+        '[{"cmd":"psql --password \\"supersecret\\""}]',
+      );
+      expect(cliJson).not.toContain("supersecret");
+      expect(cliJson).toContain("[REDACTED]");
+    });
+
+    it("redacts JSON-escaped KV secrets and CLI flags inside isolate truncated previews", async () => {
+      const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
+      try {
+        const res = await sandbox.execute(
+          `const pad = "x".repeat(120000); return { cmd: 'psql --password "supersecret"', kv: 'password="othersecret"', pad };`,
+          {},
+        );
+        expect(res.success).toBe(true);
+        const serialized = JSON.stringify(res.result);
+        expect(serialized).not.toContain("supersecret");
+        expect(serialized).not.toContain("othersecret");
+        expect(serialized).toContain("[REDACTED]");
+      } finally {
+        sandbox.dispose();
+      }
     });
   });
 });

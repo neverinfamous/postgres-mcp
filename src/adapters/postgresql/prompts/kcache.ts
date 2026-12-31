@@ -6,27 +6,9 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupKcachePrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_kcache",
-    description:
-      "Complete guide for setting up OS-level CPU and I/O performance monitoring with pg_stat_kcache.",
-    arguments: [
-      {
-        name: "focus",
-        description: "Analysis focus: cpu, io, memory, all",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const focus = args["focus"] ?? "all";
+const ALLOWED_FOCUS = new Set(["all", "cpu", "io", "memory"]);
 
-      return Promise.resolve(`# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis
-
-## pg_stat_kcache Overview
+const KCACHE_INTRO = `## pg_stat_kcache Overview
 
 pg_stat_kcache extends pg_stat_statements with OS-level metrics:
 - **CPU time** (user + system)
@@ -70,88 +52,81 @@ SELECT * FROM pg_extension WHERE extname IN ('pg_stat_statements', 'pg_stat_kcac
 
 ### 3. Understanding the Metrics
 
+> **Compatibility:** \`pg_stat_kcache >= 2.2\` (PostgreSQL 13+) uses the \`exec_*\` column names below (older \`< 2.2\` versions omitted the \`exec_\` prefix).
+
 | Metric | Description | Unit |
 |--------|-------------|------|
-| \`user_time\` | CPU time in user mode | seconds |
-| \`system_time\` | CPU time in kernel mode | seconds |
-| \`reads\` | Bytes read from disk | bytes |
-| \`writes\` | Bytes written to disk | bytes |
-| \`minflts\` | Minor page faults (soft) | count |
-| \`majflts\` | Major page faults (hard) | count |
+| \`exec_user_time\` | CPU time in user mode | seconds |
+| \`exec_system_time\` | CPU time in kernel mode | seconds |
+| \`exec_reads\` | Bytes read from disk | bytes |
+| \`exec_writes\` | Bytes written to disk | bytes |
+| \`exec_minflts\` | Minor page faults (soft) | count |
+| \`exec_majflts\` | Major page faults (hard) | count |
+`;
 
-${
-  focus === "cpu" || focus === "all"
-    ? `
-### 4. CPU Analysis
+const KCACHE_CPU_SECTION = `
+### CPU Analysis
 
 **Find CPU-intensive queries:**
 \`\`\`sql
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    round((user_time + system_time)::numeric, 3) as total_cpu_sec,
-    round(((user_time + system_time) / calls)::numeric, 6) as cpu_per_call
+    round((exec_user_time + exec_system_time)::numeric, 3) as total_cpu_sec,
+    round(((exec_user_time + exec_system_time) / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY (user_time + system_time) DESC
+ORDER BY (exec_user_time + exec_system_time) DESC
 LIMIT 10;
 \`\`\`
 
 Or use: \`pg_kcache_top_cpu\`
 
 **CPU-bound indicators:**
-- High user_time + system_time
-- Low reads/writes relative to CPU
+- High \`exec_user_time + exec_system_time\`
+- Low \`exec_reads\`/\`exec_writes\` relative to CPU
 - Common causes: complex calculations, string operations, JSON processing
-`
-    : ""
-}
+`;
 
-${
-  focus === "io" || focus === "all"
-    ? `
-### 5. I/O Analysis
+const KCACHE_IO_SECTION = `
+### I/O Analysis
 
 **Find I/O-intensive queries:**
 \`\`\`sql
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    pg_size_pretty(reads::bigint) as total_reads,
-    pg_size_pretty(writes::bigint) as total_writes,
-    pg_size_pretty((reads / NULLIF(calls, 0))::bigint) as reads_per_call
+    pg_size_pretty(exec_reads::bigint) as total_reads,
+    pg_size_pretty(exec_writes::bigint) as total_writes,
+    pg_size_pretty((exec_reads / NULLIF(calls, 0))::bigint) as reads_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY reads DESC
+ORDER BY exec_reads DESC
 LIMIT 10;
 \`\`\`
 
 Or use: \`pg_kcache_top_io\`
 
 **I/O-bound indicators:**
-- High reads/writes
+- High \`exec_reads\`/\`exec_writes\`
 - Lower CPU time relative to I/O
 - Common causes: sequential scans, missing indexes, large result sets
-`
-    : ""
-}
+`;
 
-${
-  focus === "memory" || focus === "all"
-    ? `
-### 6. Memory Analysis
+const KCACHE_MEMORY_SECTION = `
+### Memory Analysis
 
 **Find queries with memory pressure:**
 \`\`\`sql
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    minflts as minor_page_faults,
-    majflts as major_page_faults,
-    minflts / NULLIF(calls, 0) as minflts_per_call
+    exec_minflts as minor_page_faults,
+    exec_majflts as major_page_faults,
+    exec_minflts / NULLIF(calls, 0) as minflts_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY majflts DESC
+ORDER BY exec_majflts DESC
 LIMIT 10;
 \`\`\`
 
@@ -159,11 +134,10 @@ LIMIT 10;
 - High major page faults (disk access for memory)
 - High minor faults relative to data size
 - Common causes: insufficient shared_buffers, work_mem too low
-`
-    : ""
-}
+`;
 
-### 7. Resource Classification
+const KCACHE_FOOTER = `
+### Resource Classification
 
 Use \`pg_kcache_resource_analysis\` to automatically classify queries:
 
@@ -172,13 +146,13 @@ Use \`pg_kcache_resource_analysis\` to automatically classify queries:
 WITH metrics AS (
     SELECT 
         queryid,
-        (user_time + system_time) as cpu_time,
-        reads + writes as io_bytes
+        (exec_user_time + exec_system_time) as cpu_time,
+        exec_reads + exec_writes as io_bytes
     FROM pg_stat_kcache
 )
 SELECT 
     CASE 
-        WHEN cpu_time > io_bytes / 1000000 THEN 'CPU-bound'
+        WHEN cpu_time > io_bytes / 1000000.0 THEN 'CPU-bound'
         ELSE 'I/O-bound'
     END as classification,
     COUNT(*) as query_count
@@ -233,7 +207,39 @@ GROUP BY 1;
 - ❌ Analyzing stale statistics
 - ❌ Ignoring the difference between user and system CPU
 
-**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!`);
+**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!
+
+Inspect live CPU/I/O metrics with \`postgres://kcache\`.`;
+
+export function createSetupKcachePrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_kcache",
+    description:
+      "Complete guide for setting up OS-level CPU and I/O performance monitoring with pg_stat_kcache.",
+    arguments: [
+      {
+        name: "focus",
+        description: "Analysis focus: cpu, io, memory, all",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const rawFocus = args["focus"] ?? "all";
+      const focus = ALLOWED_FOCUS.has(rawFocus) ? rawFocus : "all";
+      const cpu = focus === "cpu" || focus === "all" ? KCACHE_CPU_SECTION : "";
+      const io = focus === "io" || focus === "all" ? KCACHE_IO_SECTION : "";
+      const memory =
+        focus === "memory" || focus === "all" ? KCACHE_MEMORY_SECTION : "";
+      const sections = [KCACHE_INTRO, cpu, io, memory, KCACHE_FOOTER]
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      return Promise.resolve(
+        `# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis\n\n${sections.join("\n\n")}`,
+      );
     },
   };
 }

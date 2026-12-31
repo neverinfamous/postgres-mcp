@@ -7,6 +7,11 @@
  */
 
 import { z } from "zod";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+} from "../../../schemas/core/queries.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -16,22 +21,24 @@ const defaultToEmpty = (val: unknown): unknown => val ?? {};
  */
 function preprocessListObjectsParams(input: unknown): unknown {
   if (input === undefined || input === null) return {};
-  if (typeof input !== "object") return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Handle 'type' as alias for 'types' (support singular form)
   if (result["types"] === undefined && result["type"] !== undefined) {
     const typeValue = result["type"];
-    // Convert single string to array
     if (typeof typeValue === "string") {
       result["types"] = [typeValue];
+      delete result["type"];
     } else if (Array.isArray(typeValue)) {
       result["types"] = typeValue;
+      delete result["type"];
+    } else {
+      // Preserve invalid non-string/non-array values so Zod rejects them
+      result["types"] = typeValue;
     }
-    delete result["type"];
   }
 
-  // If types is a single string, wrap in array
   if (typeof result["types"] === "string") {
     result["types"] = [result["types"]];
   }
@@ -39,8 +46,6 @@ function preprocessListObjectsParams(input: unknown): unknown {
   return result;
 }
 
-// Base schema for MCP visibility - exposes all parameters without transform
-// Valid object types for ListObjects
 export const VALID_OBJECT_TYPES = [
   "table",
   "view",
@@ -52,12 +57,16 @@ export const VALID_OBJECT_TYPES = [
   "trigger",
 ] as const;
 
+// Base schema for MCP visibility - exposes all parameters without transform
 export const ListObjectsSchemaBase = z.object({
   schema: z
     .string()
     .optional()
     .describe("Schema name (default: all user schemas)"),
-  types: z.array(z.string()).optional().describe("Object types to include"),
+  types: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .describe("Object types to include"),
   type: z
     .union([z.string(), z.array(z.string())])
     .optional()
@@ -73,7 +82,7 @@ const ListObjectsParseSchema = z.object({
   schema: z.string().optional(),
   types: z.array(z.string()).optional(),
   type: z.union([z.string(), z.array(z.string())]).optional(),
-  limit: z.number().optional(),
+  limit: z.number().int().min(0).max(10_000).optional(),
   exclude: z.array(z.string()).optional(),
 });
 
@@ -83,8 +92,6 @@ export const ListObjectsSchema = z.preprocess(
   ListObjectsParseSchema,
 );
 
-// Inner schema for ObjectDetails (used by preprocess and as base for MCP visibility)
-// Valid object types for ObjectDetails
 export const VALID_OBJECT_DETAIL_TYPES = [
   "table",
   "view",
@@ -95,6 +102,7 @@ export const VALID_OBJECT_DETAIL_TYPES = [
   "index",
 ] as const;
 
+// Inner schema for ObjectDetails (used by preprocess and as base for MCP visibility)
 const ObjectDetailsInnerSchema = z.object({
   name: z
     .string()
@@ -108,28 +116,27 @@ const ObjectDetailsInnerSchema = z.object({
   objectType: z.string().optional().describe("Alias for type"),
 });
 
-// Preprocess function for ObjectDetails
 function preprocessObjectDetailsParams(val: unknown): unknown {
-  const obj = (val ?? {}) as Record<string, unknown>;
+  if (val !== undefined && val !== null && !isRecord(val)) return val;
+  const obj: Record<string, unknown> = isRecord(val) ? { ...val } : {};
   // Support 'table', 'object', and 'objectName' as aliases for 'name'
   if (obj["name"] === undefined) {
     if (obj["table"] !== undefined) obj["name"] = obj["table"];
     else if (obj["object"] !== undefined) obj["name"] = obj["object"];
     else if (obj["objectName"] !== undefined) obj["name"] = obj["objectName"];
   }
-  // Parse schema.name format if schema not explicitly provided
-  if (
-    typeof obj["name"] === "string" &&
-    obj["name"].includes(".") &&
-    obj["schema"] === undefined
-  ) {
+  // Parse schema.name format
+  if (typeof obj["name"] === "string" && obj["name"].includes(".")) {
     const parts = obj["name"].split(".");
-    if (parts.length === 2) {
-      obj["schema"] = parts[0];
-      obj["name"] = parts[1];
+    if (parts.length === 2 && parts[0] && parts[1]) {
+      if (obj["schema"] === undefined) {
+        obj["schema"] = parts[0];
+        obj["name"] = parts[1];
+      } else if (obj["schema"] === parts[0]) {
+        obj["name"] = parts[1];
+      }
     }
   }
-  // Normalize 'type' and 'objectType' to lowercase for case-insensitivity
   if (typeof obj["type"] === "string") {
     obj["type"] = obj["type"].toLowerCase();
   }
@@ -141,18 +148,7 @@ function preprocessObjectDetailsParams(val: unknown): unknown {
 
 // Base schema for MCP visibility - exported directly without preprocess wrapper
 // so MCP clients can see all input parameters
-export const ObjectDetailsSchemaBase = z.object({
-  name: z
-    .string()
-    .optional()
-    .describe("Object name (supports schema.name format)"),
-  object: z.string().optional().describe("Alias for name"),
-  objectName: z.string().optional().describe("Alias for name (Code Mode API)"),
-  table: z.string().optional().describe("Alias for name"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  type: z.string().optional().describe("Object type hint (case-insensitive)"),
-  objectType: z.string().optional().describe("Alias for type"),
-});
+export const ObjectDetailsSchemaBase = ObjectDetailsInnerSchema;
 
 // Full schema with transform for handler parsing
 export const ObjectDetailsSchema = z
@@ -163,7 +159,10 @@ export const ObjectDetailsSchema = z
     type: data.type ?? data.objectType,
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or object/objectName/table alias) is required",
+    error: "name (or object/objectName/table alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.name), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 export const AnalyzeDbHealthSchemaBase = z.object({
@@ -202,14 +201,14 @@ export const AnalyzeWorkloadIndexesSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum characters for query preview (default: 200). Truncated queries end with '…'",
+      "Maximum characters for query preview (default: 200, max: 1024). Truncated queries end with '…'",
     ),
 });
 
 const AnalyzeWorkloadIndexesParseSchema = z.object({
-  topQueries: z.number().optional(),
-  minCalls: z.number().optional(),
-  queryPreviewLength: z.number().optional(),
+  topQueries: z.number().int().min(1).max(1000).optional(),
+  minCalls: z.number().int().min(1).max(1_000_000_000).optional(),
+  queryPreviewLength: z.number().int().min(1).max(1024).optional(),
 });
 
 export const AnalyzeWorkloadIndexesSchema = z.preprocess(
@@ -247,5 +246,5 @@ export const AnalyzeQueryIndexesSchema =
     params: data.params,
     verbosity: data.verbosity ?? "summary",
   })).refine((data) => data.sql !== "", {
-    message: "sql (or query alias) is required",
+    error: "sql (or query alias) is required",
   });

@@ -2,34 +2,182 @@
  * PostgreSQL Security - Data Protection Tools
  *
  * Tools for data masking, privilege management, and sensitive data identification.
- * 3 tools total.
+ * 3 tools total (re-exports pg_security_user_privileges from ./user-privileges.js).
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+  fenceMetadataType,
+} from "../../metadata-fencing.js";
+import { asString } from "../../../../utils/type-guards.js";
 import {
   MaskDataSchemaBase,
   MaskDataSchema,
-  UserPrivilegesSchemaBase,
-  UserPrivilegesSchema,
   SensitiveTablesSchemaBase,
   SensitiveTablesSchema,
-  // Output schemas
   MaskDataOutputSchema,
-  UserPrivilegesOutputSchema,
   SensitiveTablesOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_security_mask_data
-// =============================================================================
+export { createSecurityUserPrivilegesTool } from "./user-privileges.js";
+
+const VALID_MASK_TYPES: readonly string[] = [
+  "email",
+  "phone",
+  "ssn",
+  "credit_card",
+  "partial",
+];
+
+function computeMaskedValue(
+  value: string,
+  type: string,
+  keepFirst: number,
+  keepLast: number,
+  maskChar: string,
+): { masked: string; warning?: string } {
+  switch (type) {
+    case "email": {
+      const atIndex = value.indexOf("@");
+      if (atIndex <= 0) return { masked: maskChar.repeat(value.length) };
+      const localPart = value.substring(0, atIndex);
+      const domain = value.substring(atIndex);
+      const maskedLocal =
+        localPart.length > 2
+          ? (localPart[0] ?? "") +
+            maskChar.repeat(localPart.length - 2) +
+            (localPart[localPart.length - 1] ?? "")
+          : maskChar.repeat(localPart.length);
+      return { masked: maskedLocal + domain };
+    }
+    case "phone": {
+      const digits = value.replace(/\D/g, "");
+      return {
+        masked:
+          maskChar.repeat(Math.max(0, digits.length - 4)) + digits.slice(-4),
+      };
+    }
+    case "ssn": {
+      const ssnDigits = value.replace(/\D/g, "");
+      return {
+        masked: `${maskChar}${maskChar}${maskChar}-${maskChar}${maskChar}-${ssnDigits.slice(-4)}`,
+      };
+    }
+    case "credit_card": {
+      const ccDigits = value.replace(/\D/g, "");
+      if (ccDigits.length <= 8) {
+        return {
+          masked: maskChar.repeat(value.length),
+          warning:
+            "Value too short for credit_card format (expected more than 8 digits); fully masked instead",
+        };
+      }
+      return {
+        masked:
+          ccDigits.slice(0, 4) +
+          maskChar.repeat(Math.max(0, ccDigits.length - 8)) +
+          ccDigits.slice(-4),
+      };
+    }
+    case "partial": {
+      if (keepFirst + keepLast >= value.length) {
+        return {
+          masked: value,
+          warning:
+            "Masking ineffective: keepFirst + keepLast covers entire value length; returned unchanged",
+        };
+      }
+      const maskLength = value.length - keepFirst - keepLast;
+      return {
+        masked:
+          value.slice(0, keepFirst) +
+          maskChar.repeat(maskLength) +
+          (keepLast > 0 ? value.slice(-keepLast) : ""),
+      };
+    }
+    default:
+      return { masked: maskChar.repeat(value.length) };
+  }
+}
+
+function handleMaskData(params: unknown): Promise<unknown> {
+  try {
+    const { value, type, keepFirst, keepLast, maskChar } =
+      MaskDataSchema.parse(params);
+
+    if (!Number.isSafeInteger(keepFirst) || keepFirst < 0) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: keepFirst must be a non-negative safe integer",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+    if (!Number.isSafeInteger(keepLast) || keepLast < 0) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: keepLast must be a non-negative safe integer",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+    if (maskChar.length < 1 || maskChar.length > 4) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: maskChar must be between 1 and 4 characters",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+
+    if (!VALID_MASK_TYPES.includes(type)) {
+      return Promise.resolve({
+        success: false,
+        error: `Invalid type: '${sanitizeLogText(type)}' — expected one of: ${VALID_MASK_TYPES.join(", ")}`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+
+    const { masked, warning } = computeMaskedValue(
+      value,
+      type,
+      keepFirst,
+      keepLast,
+      maskChar,
+    );
+    return Promise.resolve({
+      success: true,
+      original: value,
+      masked,
+      type,
+      ...(warning !== undefined ? { warning } : {}),
+    });
+  } catch (error) {
+    return Promise.resolve(
+      formatHandlerErrorResponse(error, {
+        tool: "pg_security_mask_data",
+      }),
+    );
+  }
+}
 
 /**
  * Mask sensitive data (pure JS, no database queries)
@@ -46,332 +194,169 @@ export function createSecurityMaskDataTool(
     outputSchema: MaskDataOutputSchema,
     annotations: readOnly("Data Masking"),
     icons: getToolIcons("security", readOnly("Data Masking")),
-    handler: (params: unknown, _context: RequestContext): Promise<unknown> => {
-      try {
-        const { value, type, keepFirst, keepLast, maskChar } =
-          MaskDataSchema.parse(params);
-
-        const validTypes = [
-          "email",
-          "phone",
-          "ssn",
-          "credit_card",
-          "partial",
-        ] as const;
-        if (!validTypes.includes(type as (typeof validTypes)[number])) {
-          return Promise.resolve({
-            success: false,
-            error: `Invalid type: '${type}' — expected one of: ${validTypes.join(", ")}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            recoverable: false,
-          });
-        }
-
-        let maskedValue: string;
-
-        switch (type) {
-          case "email": {
-            const atIndex = value.indexOf("@");
-            if (atIndex > 0) {
-              const localPart = value.substring(0, atIndex);
-              const domain = value.substring(atIndex);
-              const maskedLocal =
-                localPart.length > 2
-                  ? (localPart[0] ?? "") +
-                    maskChar.repeat(localPart.length - 2) +
-                    (localPart[localPart.length - 1] ?? "")
-                  : maskChar.repeat(localPart.length);
-              maskedValue = maskedLocal + domain;
-            } else {
-              maskedValue = maskChar.repeat(value.length);
-            }
-            break;
-          }
-          case "phone": {
-            const digits = value.replace(/\D/g, "");
-            maskedValue =
-              maskChar.repeat(Math.max(0, digits.length - 4)) +
-              digits.slice(-4);
-            break;
-          }
-          case "ssn": {
-            const ssnDigits = value.replace(/\D/g, "");
-            maskedValue = `${maskChar}${maskChar}${maskChar}-${maskChar}${maskChar}-${ssnDigits.slice(-4)}`;
-            break;
-          }
-          case "credit_card": {
-            const ccDigits = value.replace(/\D/g, "");
-            if (ccDigits.length <= 8) {
-              return Promise.resolve({
-                success: true,
-                original: value,
-                masked: maskChar.repeat(value.length),
-                type,
-                warning:
-                  "Value too short for credit_card format (expected more than 8 digits); fully masked instead",
-              });
-            }
-            maskedValue =
-              ccDigits.slice(0, 4) +
-              maskChar.repeat(Math.max(0, ccDigits.length - 8)) +
-              ccDigits.slice(-4);
-            break;
-          }
-          case "partial": {
-            if (keepFirst + keepLast >= value.length) {
-              return Promise.resolve({
-                success: true,
-                original: value,
-                masked: value,
-                type,
-                warning:
-                  "Masking ineffective: keepFirst + keepLast covers entire value length; returned unchanged",
-              });
-            } else {
-              const maskLength = value.length - keepFirst - keepLast;
-              maskedValue =
-                value.slice(0, keepFirst) +
-                maskChar.repeat(maskLength) +
-                (keepLast > 0 ? value.slice(-keepLast) : "");
-            }
-            break;
-          }
-          default:
-            maskedValue = maskChar.repeat(value.length);
-        }
-
-        return Promise.resolve({
-          success: true,
-          original: value,
-          masked: maskedValue,
-          type,
-        });
-      } catch (error) {
-        if (error instanceof ZodError) {
-          return Promise.resolve(
-            formatHandlerErrorResponse(error, {
-              tool: "pg_security_mask_data",
-            }),
-          );
-        }
-        return Promise.resolve(
-          formatHandlerErrorResponse(error, {
-            tool: "pg_security_mask_data",
-          }),
-        );
-      }
-    },
+    handler: (params: unknown, _context: RequestContext): Promise<unknown> =>
+      handleMaskData(params),
   };
 }
 
-// =============================================================================
-// pg_security_user_privileges
-// =============================================================================
-
-/**
- * Get comprehensive user/role privileges
- */
-export function createSecurityUserPrivilegesTool(
-  adapter: PostgresAdapter,
-): ToolDefinition {
+function groupSensitiveColumnsByTable(
+  rows: Record<string, unknown>[],
+  limit: number,
+): {
+  sensitiveTables: Record<string, unknown>[];
+  limited: boolean;
+  totalAvailable: number;
+} {
+  const nonce = createResponseFenceNonce();
+  const tableMap = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const rawTableName = asString(row["table_name"]);
+    let cols = tableMap.get(rawTableName);
+    if (!cols) {
+      cols = [];
+      tableMap.set(rawTableName, cols);
+    }
+    const { _total_columns: _tc, _total_tables: _tt, ...rest } = row;
+    const nextRow: Record<string, unknown> = {
+      ...rest,
+      ...(typeof row["table_name"] === "string"
+        ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+        : {}),
+      ...(typeof row["column_name"] === "string"
+        ? { column_name: fenceMetadataIdentifier(row["column_name"], nonce) }
+        : {}),
+      ...(typeof row["data_type"] === "string"
+        ? { data_type: fenceMetadataType(row["data_type"], nonce) }
+        : {}),
+      ...(typeof row["udt_name"] === "string"
+        ? { udt_name: fenceMetadataIdentifier(row["udt_name"], nonce) }
+        : {}),
+      ...(typeof row["column_default"] === "string"
+        ? { column_default: fenceMetadataSqlExpr(row["column_default"], nonce) }
+        : {}),
+    };
+    cols.push(nextRow);
+  }
+  const allItems = Array.from(tableMap.entries()).map(([table, columns]) => ({
+    table: fenceMetadataIdentifier(table, nonce),
+    sensitiveColumns: columns,
+    columnCount: columns.length,
+  }));
+  const totalAvailable = allItems.length;
+  const limited = totalAvailable > limit;
   return {
-    name: "pg_security_user_privileges",
-    description:
-      "Get comprehensive privilege report for PostgreSQL roles including attributes, membership, and object grants.",
-    group: "security",
-    inputSchema: UserPrivilegesSchemaBase,
-    outputSchema: UserPrivilegesOutputSchema,
-    annotations: admin("User Privileges"),
-    icons: getToolIcons("security", admin("User Privileges")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { user, includeRoles, summary, includeGrants, limit } =
-          UserPrivilegesSchema.parse(params) as {
-            user?: string;
-            includeRoles: boolean;
-            summary: boolean;
-            includeGrants: boolean;
-            limit?: number;
-          };
-
-        const resultLimit = limit ?? 50;
-
-        // P154: Validate role existence when explicitly provided
-        if (user) {
-          const roleCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_roles WHERE rolname = $1`,
-            [user],
-          );
-          if (!roleCheck.rows || roleCheck.rows.length === 0) {
-            return {
-              success: false,
-              error: `Role '${user}' does not exist.`,
-              code: "OBJECT_NOT_FOUND",
-              category: "resource",
-              recoverable: false,
-            };
-          }
-        }
-
-        // Get roles with their attributes
-        let rolesQuery = `
-          SELECT
-            r.rolname as role_name,
-            r.rolsuper as is_superuser,
-            r.rolinherit as inherits,
-            r.rolcreaterole as can_create_role,
-            r.rolcreatedb as can_create_db,
-            r.rolcanlogin as can_login,
-            r.rolreplication as is_replication,
-            r.rolbypassrls as bypass_rls,
-            r.rolconnlimit as connection_limit,
-            r.rolvaliduntil as valid_until
-          FROM pg_roles r
-        `;
-
-        const queryParams: string[] = [];
-        if (user) {
-          rolesQuery += ` WHERE r.rolname = $1`;
-          queryParams.push(user);
-        } else {
-          // Exclude system roles for cleaner output
-          rolesQuery += ` WHERE r.rolname NOT LIKE 'pg_%'`;
-        }
-        rolesQuery += ` ORDER BY r.rolname LIMIT $${String(queryParams.length + 1)}`;
-        queryParams.push(String(resultLimit));
-
-        const rolesResult = await adapter.executeQuery(rolesQuery, queryParams);
-
-        const userPrivileges: Record<string, unknown>[] = [];
-
-        for (const roleRow of rolesResult.rows ?? []) {
-          const r = roleRow;
-          const roleName = r["role_name"] as string;
-
-          let memberOf: string[] = [];
-          if (includeRoles) {
-            try {
-              const memberResult = await adapter.executeQuery(
-                `
-                SELECT b.rolname as granted_role
-                FROM pg_auth_members m
-                JOIN pg_roles a ON m.member = a.oid
-                JOIN pg_roles b ON m.roleid = b.oid
-                WHERE a.rolname = $1
-                ORDER BY b.rolname
-              `,
-                [roleName],
-              );
-
-              memberOf = (memberResult.rows ?? []).map(
-                (row: Record<string, unknown>) => row["granted_role"] as string,
-              );
-            } catch {
-              // Membership info not accessible
-            }
-          }
-
-          if (summary) {
-            // Get grant count for summary mode
-            let grantCount = 0;
-            try {
-              const grantsResult = await adapter.executeQuery(
-                `
-                SELECT count(*) as cnt
-                FROM information_schema.role_table_grants
-                WHERE grantee = $1
-              `,
-                [roleName],
-              );
-              grantCount = Number(grantsResult.rows?.[0]?.["cnt"] ?? 0);
-            } catch {
-              // Grant info not accessible
-            }
-
-            userPrivileges.push({
-              role: roleName,
-              isSuperuser: r["is_superuser"],
-              canLogin: r["can_login"],
-              canCreateDb: r["can_create_db"],
-              canCreateRole: r["can_create_role"],
-              isReplication: r["is_replication"],
-              bypassRls: r["bypass_rls"],
-              grantCount,
-              roleCount: memberOf.length,
-            });
-          } else {
-            let tableGrants: Record<string, unknown>[] = [];
-            if (includeGrants) {
-              try {
-                const grantsResult = await adapter.executeQuery(
-                  `
-                  SELECT
-                    table_schema as schema,
-                    table_name,
-                    privilege_type,
-                    is_grantable
-                  FROM information_schema.role_table_grants
-                  WHERE grantee = $1
-                  ORDER BY table_schema, table_name, privilege_type
-                  LIMIT 100
-                `,
-                  [roleName],
-                );
-                tableGrants = grantsResult.rows ?? [];
-              } catch {
-                // Grant info not accessible
-              }
-            }
-
-            userPrivileges.push({
-              role: roleName,
-              attributes: {
-                isSuperuser: r["is_superuser"],
-                canLogin: r["can_login"],
-                canCreateDb: r["can_create_db"],
-                canCreateRole: r["can_create_role"],
-                isReplication: r["is_replication"],
-                bypassRls: r["bypass_rls"],
-                inherits: r["inherits"],
-                connectionLimit: r["connection_limit"],
-                validUntil: r["valid_until"],
-              },
-              memberOf,
-              ...(includeGrants ? { tableGrants } : {}),
-            });
-          }
-        }
-
-        // Find out total available vs limited
-        let limited = false;
-        if (!user) {
-          const totalCountResult = await adapter.executeQuery(
-            `SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`,
-          );
-          const totalCount = Number(totalCountResult.rows?.[0]?.["cnt"] ?? 0);
-          limited = totalCount > resultLimit;
-        }
-
-        return {
-          success: true,
-          users: userPrivileges,
-          count: userPrivileges.length,
-          summary,
-          ...(limited ? { limited: true } : {}),
-        };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_security_user_privileges",
-        });
-      }
-    },
+    sensitiveTables: limited ? allItems.slice(0, limit) : allItems,
+    limited,
+    totalAvailable,
   };
 }
 
-// =============================================================================
-// pg_security_sensitive_tables
-// =============================================================================
+const SENSITIVE_COLUMNS_SQL = `WITH matched AS (
+  SELECT
+    c.relname AS table_name,
+    a.attname AS column_name,
+    pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+    t.typname AS udt_name,
+    CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable,
+    pg_get_expr(ad.adbin, ad.adrelid) AS column_default,
+    DENSE_RANK() OVER (ORDER BY c.relname) AS table_rank,
+    COUNT(*) OVER () AS _total_columns
+  FROM pg_catalog.pg_attribute a
+  JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+  LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+  WHERE n.nspname = $1
+    AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND a.attnum > 0
+    AND NOT a.attisdropped
+    AND a.attname ILIKE ANY($2::text[])
+)
+SELECT table_name, column_name, data_type, udt_name, is_nullable, column_default,
+       _total_columns, (SELECT MAX(table_rank) FROM matched) AS _total_tables
+FROM matched
+WHERE table_rank <= $3
+ORDER BY table_name, column_name`;
+
+function escapeLikePattern(pattern: string): string {
+  return pattern.replace(/[\\%_]/g, "\\$&");
+}
+
+async function handleSensitiveTables(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { schema, patterns, limit } = SensitiveTablesSchema.parse(params);
+
+    if (schema !== undefined) {
+      if (schema.trim() === "") {
+        return {
+          success: false,
+          error: "Validation error: schema cannot be blank",
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          recoverable: false,
+        };
+      }
+      const schemaCheck = await adapter.executeQuery(
+        `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+        [schema],
+      );
+      if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+        return {
+          success: false,
+          error: `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
+          code: "OBJECT_NOT_FOUND",
+          category: "resource",
+          recoverable: false,
+        };
+      }
+    }
+
+    if (patterns.length === 0) {
+      return {
+        success: true,
+        sensitiveTables: [],
+        tableCount: 0,
+        totalSensitiveColumns: 0,
+        patternsUsed: [],
+      };
+    }
+
+    const likePatterns = patterns.map((p) => `%${escapeLikePattern(p)}%`);
+    const result = await adapter.executeQuery(SENSITIVE_COLUMNS_SQL, [
+      schema ?? "public",
+      likePatterns,
+      limit + 1,
+    ]);
+    const rows = result.rows ?? [];
+    const { sensitiveTables, limited, totalAvailable } =
+      groupSensitiveColumnsByTable(rows, limit);
+    const firstRow = rows[0];
+    const totalSensitiveColumns =
+      firstRow?.["_total_columns"] !== undefined
+        ? Number(firstRow["_total_columns"])
+        : rows.length;
+    const totalTablesAvailable =
+      firstRow?.["_total_tables"] !== undefined
+        ? Number(firstRow["_total_tables"])
+        : totalAvailable;
+
+    return {
+      success: true,
+      sensitiveTables,
+      tableCount: sensitiveTables.length,
+      totalSensitiveColumns,
+      patternsUsed: patterns,
+      ...(limited ? { limited: true, totalAvailable: totalTablesAvailable } : {}),
+    };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, {
+      tool: "pg_security_sensitive_tables",
+    });
+  }
+}
 
 /**
  * Identify tables with potentially sensitive data
@@ -388,104 +373,7 @@ export function createSecuritySensitiveTablesTool(
     outputSchema: SensitiveTablesOutputSchema,
     annotations: readOnly("Sensitive Tables"),
     icons: getToolIcons("security", readOnly("Sensitive Tables")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = SensitiveTablesSchema.parse(params) as {
-          schema?: string;
-          patterns: string[];
-          limit: number;
-        };
-        const { schema, patterns, limit } = parsed;
-
-        // P154: Schema existence check when explicitly provided
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return {
-              success: false,
-              error: `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-              code: "OBJECT_NOT_FOUND",
-              category: "resource",
-              recoverable: false,
-            };
-          }
-        }
-
-        if (patterns.length === 0) {
-          return {
-            success: true,
-            sensitiveTables: [],
-            tableCount: 0,
-            totalSensitiveColumns: 0,
-            patternsUsed: [],
-          };
-        }
-
-        // Build pattern conditions using parameterized queries
-        const schemaTarget = schema ?? "public";
-        const patternConditions = patterns
-          .map((_: string, i: number) => `column_name ILIKE $${String(i + 2)}`)
-          .join(" OR ");
-        const patternParams = patterns.map((p: string) => `%${p}%`);
-
-        const query = `
-          SELECT
-            table_name,
-            column_name,
-            data_type,
-            udt_name,
-            is_nullable,
-            column_default
-          FROM information_schema.columns
-          WHERE table_schema = $1
-            AND (${patternConditions})
-          ORDER BY table_name, column_name
-        `;
-
-        const result = await adapter.executeQuery(query, [
-          schemaTarget,
-          ...patternParams,
-        ]);
-
-        // Group by table
-        const tableMap = new Map<string, Record<string, unknown>[]>();
-        for (const row of result.rows ?? []) {
-          const r = row;
-          const tableName = r["table_name"] as string;
-          if (!tableMap.has(tableName)) {
-            tableMap.set(tableName, []);
-          }
-          tableMap.get(tableName)?.push(r);
-        }
-
-        const allItems = Array.from(tableMap.entries()).map(
-          ([table, columns]) => ({
-            table,
-            sensitiveColumns: columns,
-            columnCount: columns.length,
-          }),
-        );
-
-        const totalAvailable = allItems.length;
-        const limited = totalAvailable > limit;
-        const sensitiveItems = limited ? allItems.slice(0, limit) : allItems;
-
-        return {
-          success: true,
-          sensitiveTables: sensitiveItems,
-          tableCount: sensitiveItems.length,
-          totalSensitiveColumns: result.rows?.length ?? 0,
-          patternsUsed: patterns,
-          ...(limited ? { limited: true, totalAvailable } : {}),
-        };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_security_sensitive_tables",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleSensitiveTables(adapter, params),
   };
 }

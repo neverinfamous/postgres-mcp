@@ -1,0 +1,106 @@
+// Grafana Alloy — Audit JSONL, PG 18 jsonlog (zero Docker socket), and OTLP receiver
+local.file_match "postgres_mcp_audit" {
+  path_targets = [{
+    __path__ = "/var/log/postgres-mcp/mcp-audit.jsonl",
+    job      = "postgres-mcp-audit",
+    service  = "postgres-mcp",
+  }]
+  sync_period = "10s"
+}
+
+loki.source.file "postgres_mcp_audit" {
+  targets       = local.file_match.postgres_mcp_audit.targets
+  tail_from_end = true
+  file_watch {
+    min_poll_frequency = "1s"
+    max_poll_frequency = "5s"
+  }
+  forward_to = [loki.process.parse_audit.receiver]
+}
+
+loki.process "parse_audit" {
+  stage.json {
+    expressions = {
+      tool          = "tool",
+      category      = "category",
+      success       = "success",
+      errorCategory = "errorCategory",
+    }
+  }
+  stage.labels {
+    values = {
+      tool          = "",
+      category      = "",
+      success       = "",
+      errorCategory = "",
+    }
+  }
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+local.file_match "postgresql_server_logs" {
+  path_targets = [{
+    __path__ = "/var/log/postgresql/*.json",
+    job      = "postgresql-server",
+    service  = "postgres-server",
+  }]
+  sync_period = "10s"
+}
+
+loki.source.file "postgresql_server_logs" {
+  targets       = local.file_match.postgresql_server_logs.targets
+  tail_from_end = true
+  file_watch {
+    min_poll_frequency = "1s"
+    max_poll_frequency = "5s"
+  }
+  forward_to = [loki.process.parse_pg_jsonlog.receiver]
+}
+
+loki.process "parse_pg_jsonlog" {
+  stage.json {
+    expressions = {
+      error_severity = "error_severity",
+    }
+  }
+  stage.labels {
+    values = {
+      error_severity = "",
+    }
+  }
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    metrics = [otelcol.exporter.prometheus.default.input]
+  }
+}
+
+otelcol.exporter.prometheus "default" {
+  forward_to = [prometheus.remote_write.local_prom.receiver]
+}
+
+prometheus.remote_write "local_prom" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}

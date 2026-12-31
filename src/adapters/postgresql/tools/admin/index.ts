@@ -2,7 +2,7 @@
  * PostgreSQL Admin Tools
  *
  * Database maintenance: VACUUM, ANALYZE, REINDEX, configuration, insights.
- * 11 tools total.
+ * 13 tools total.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -28,10 +28,9 @@ import {
 } from "./config-tools.js";
 
 import { createAppendInsightTool } from "./insights.js";
+import { createServerConfigTool } from "./server-config.js";
+import { createAuditSearchTool } from "./audit-search.js";
 
-/**
- * Get all admin tools
- */
 export function getAdminTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createVacuumTool(adapter),
@@ -45,10 +44,11 @@ export function getAdminTools(adapter: PostgresAdapter): ToolDefinition[] {
     createResetStatsTool(adapter),
     createClusterTool(adapter),
     createAppendInsightTool(),
+    createServerConfigTool(),
+    createAuditSearchTool(adapter),
   ];
 }
 
-// Re-export individual tool creators
 export {
   createVacuumTool,
   createVacuumAnalyzeTool,
@@ -61,4 +61,6 @@ export {
   createResetStatsTool,
   createClusterTool,
   createAppendInsightTool,
+  createServerConfigTool,
+  createAuditSearchTool,
 };

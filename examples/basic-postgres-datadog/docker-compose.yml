@@ -1,0 +1,268 @@
+services:
+  postgres-server:
+    image: postgres:18.7
+    container_name: example-basic-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c track_io_timing=on
+      -c track_functions=all
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./config/postgres/init-exporter-role.sh:/docker-entrypoint-initdb.d/01-exporter-role.sh:ro
+    stop_grace_period: 30s
+    mem_limit: 1024m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "metrics_exporter",
+            "password": "ENC[metrics_exporter_password]",
+            "dbname": "postgres",
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "dbm": true,
+            "collect_settings": {"enabled": true},
+            "collect_activity_metrics": true,
+            "collect_database_size_metrics": true,
+            "collect_bloat_metrics": true,
+            "collect_wal_metrics": true,
+            "collect_function_metrics": true,
+            "custom_queries": [
+              {
+                "metric_prefix": "postgresql.checkpointer_ext",
+                "query": "SELECT num_timed, num_requested, write_time, sync_time, buffers_written FROM pg_stat_checkpointer",
+                "columns": [
+                  {"name": "num_timed", "type": "monotonic_count"},
+                  {"name": "num_requested", "type": "monotonic_count"},
+                  {"name": "write_time_ms", "type": "monotonic_count"},
+                  {"name": "sync_time_ms", "type": "monotonic_count"},
+                  {"name": "buffers_written", "type": "monotonic_count"}
+                ],
+                "tags": ["custom_query:pg_stat_checkpointer"]
+              },
+              {
+                "metric_prefix": "postgresql.wal_ext",
+                "query": "SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full FROM pg_stat_wal",
+                "columns": [
+                  {"name": "records", "type": "monotonic_count"},
+                  {"name": "fpi", "type": "monotonic_count"},
+                  {"name": "bytes", "type": "monotonic_count"},
+                  {"name": "buffers_full", "type": "monotonic_count"}
+                ],
+                "tags": ["custom_query:pg_stat_wal"]
+              },
+              {
+                "metric_prefix": "postgresql.health_ext",
+                "query": "SELECT COALESCE(MAX(age(datfrozenxid)), 0), COALESCE((SELECT EXTRACT(EPOCH FROM MAX(now() - query_start)) FROM pg_stat_activity WHERE state != 'idle' AND query_start IS NOT NULL), 0), COALESCE((SELECT COUNT(*) FROM pg_replication_slots WHERE NOT active), 0), COALESCE((SELECT MAX(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END, restart_lsn)) FROM pg_replication_slots WHERE restart_lsn IS NOT NULL), 0) FROM pg_database",
+                "columns": [
+                  {"name": "max_xid_age", "type": "gauge"},
+                  {"name": "longest_active_query_seconds", "type": "gauge"},
+                  {"name": "inactive_replication_slots", "type": "gauge"},
+                  {"name": "max_slot_retained_wal_bytes", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_health_ext"]
+              },
+              {
+                "metric_prefix": "postgresql.archiver_ext",
+                "query": "SELECT archived_count, failed_count, COALESCE(EXTRACT(EPOCH FROM (now() - last_archived_time)), 0), (SELECT COUNT(*) FROM pg_stat_replication) FROM pg_stat_archiver",
+                "columns": [
+                  {"name": "archived_count", "type": "monotonic_count"},
+                  {"name": "failed_count", "type": "monotonic_count"},
+                  {"name": "seconds_since_last_archive", "type": "gauge"},
+                  {"name": "connected_replicas", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_archiver_ext"]
+              }
+            ]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres-mcp-exporter:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: postgres-mcp-exporter:1.0.0
+    container_name: example-basic-pg-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command: >
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
+      --metrics-export prometheus --port 3000
+      --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
+    environment:
+      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
+      - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
+      - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
+      # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
+      - LOG_LEVEL=warning
+    ports:
+      - "127.0.0.1:3004:3000"
+    volumes:
+      - ../../logs:/var/log/postgres-mcp:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
+            "headers": {
+              "Authorization": "Bearer ENC[mcp_exporter_auth_token]"
+            },
+            "namespace": "postgres_mcp",
+            "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
+            "max_returned_metrics": 10000,
+            "send_monotonic_counter": true,
+            "timeout": 10,
+            "min_collection_interval": 15,
+            "tags": ["service:postgres_mcp", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: example-basic-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      INFO: 1
+      PING: 1
+      POST: 0
+      EXEC: 0
+      IMAGES: 0
+      VOLUMES: 0
+      NETWORKS: 0
+      SECRETS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-proxy-net
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /run:noexec,nosuid,nodev,size=16m
+    stop_grace_period: 15s
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:2375/_ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7.87.0
+    container_name: example-basic-pg-datadog
+    restart: unless-stopped
+    pid: host
+    cgroup: host
+    stop_grace_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_healthy
+    networks:
+      - default
+      - docker-proxy-net
+    environment:
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
+      - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
+      - DD_LOGS_ENABLED=true
+      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
+      - DD_CONTAINER_INCLUDE=name:^example-basic-.*
+      - DD_CONTAINER_EXCLUDE=name:.*
+      - DD_APM_ENABLED=true
+      - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
+      - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
+      # Internal Docker network only (not published to host); accepts DogStatsD from sibling containers.
+      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      - DD_SYSTEM_PROBE_ENABLED=false
+    volumes:
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/os-release:/host/etc/os-release:ro
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "agent health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  docker-proxy-net:
+    internal: true
+
+volumes:
+  postgres-data:

@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Core Tools - Utility Operations
  *
- * Lightweight table utilities: count, exists, truncate.
+ * Lightweight table utilities: count, exists, truncate (plus pg_upsert/pg_batch_insert bundled via `./convenience.js`).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -9,10 +9,17 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { executeReadOnlyQuery } from "./read-only-query.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import {
   CountOutputSchema,
   ExistsOutputSchema,
@@ -30,7 +37,6 @@ import {
   createBatchInsertTool,
 } from "./convenience.js";
 
-// Re-export schemas for barrel file
 export {
   CountSchema,
   CountSchemaBase,
@@ -55,7 +61,10 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = CountSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,
@@ -64,10 +73,12 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         const countExpr =
-          parsed.column !== undefined ? `"${parsed.column}"` : "*";
+          parsed.column !== undefined && parsed.column !== "*"
+            ? sanitizeIdentifier(parsed.column)
+            : "*";
         // Treat empty where string as no where clause
         const whereClause =
           parsed.where !== undefined && parsed.where.trim() !== ""
@@ -77,7 +88,7 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         const sql = `SELECT COUNT(${countExpr}) as count FROM ${qualifiedTable}${whereClause}`;
         let result;
         try {
-          result = await adapter.executeQuery(sql, parsed.params);
+          result = await executeReadOnlyQuery(adapter, sql, parsed.params);
         } catch (error: unknown) {
           return formatHandlerErrorResponse(error, {
             tool: "pg_count",
@@ -111,7 +122,10 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = ExistsSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,
@@ -120,9 +134,8 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
-        // Build SQL with optional WHERE clause
         const whereValue = parsed.where ?? "";
         const hasWhere = whereValue.trim() !== "";
         const whereClause = hasWhere
@@ -130,13 +143,12 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
           : "";
         const sql = `SELECT EXISTS(SELECT 1 FROM ${qualifiedTable}${whereClause}) as exists`;
 
-        const result = await adapter.executeQuery(sql, parsed.params);
+        const result = await executeReadOnlyQuery(adapter, sql, parsed.params);
 
         const exists = result.rows?.[0]?.["exists"] === true;
         return {
           exists,
           table: `${schemaName}.${parsed.table}`,
-          // Add clarifying context based on usage
           mode: hasWhere ? "filtered" : "any_rows",
           ...(hasWhere && { where: whereValue }),
           ...(!hasWhere && {
@@ -161,12 +173,15 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
     group: "core",
     inputSchema: TruncateSchemaBase, // Base schema for MCP visibility
     outputSchema: TruncateOutputSchema,
-    annotations: write("Truncate"),
-    icons: getToolIcons("core", write("Truncate")),
+    annotations: destructive("Truncate"),
+    icons: getToolIcons("core", destructive("Truncate")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = TruncateSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,
@@ -175,7 +190,7 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         let sql = `TRUNCATE TABLE ${qualifiedTable}`;
 
@@ -190,19 +205,25 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         let rowCount = -1;
         try {
           const countResult = await adapter.executeQuery(
-            `SELECT count(*) as c FROM ${qualifiedTable}`,
+            `SELECT GREATEST(c.reltuples, 0)::bigint AS c FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+            [schemaName, parsed.table],
           );
           rowCount = Number(countResult.rows?.[0]?.["c"] ?? -1);
-        } catch {
-          // Ignore failures
+        } catch (err: unknown) {
+          logger.debug("Pre-truncate rowCount estimate failed; defaulting to -1", {
+            module: "TOOLS" as const,
+            schema: sanitizeLogText(schemaName),
+            table: sanitizeLogText(parsed.table),
+            error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+          });
         }
 
         await adapter.executeQuery(sql);
         return {
           success: true,
           table: `${schemaName}.${parsed.table}`,
-          cascade: parsed.cascade ?? false,
-          restartIdentity: parsed.restartIdentity ?? false,
+          cascade: parsed.cascade === true,
+          restartIdentity: parsed.restartIdentity === true,
           rowCount,
         };
       } catch (error: unknown) {

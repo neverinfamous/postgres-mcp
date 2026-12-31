@@ -1,10 +1,22 @@
 /**
  * postgres-mcp - Code Mode Security
  *
- * Input validation, rate limiting, and audit logging for code execution.
+ * [BOUNDARY]: AST-backed input validation, bounded per-client rate limiting, result byte
+ * capping, and secret-redacted audit logging for Code Mode execution.
  */
 
 import { logger } from "../utils/logger.js";
+import {
+  sanitizeLogText,
+  stripUnsafeControlChars,
+} from "../utils/log-sanitizer.js";
+import { isRecord } from "../utils/type-guards.js";
+import { validateAstOrError } from "./ast-validator.js";
+import {
+  redactPreviewSecrets,
+  sanitizeStringResult,
+  serializePreviewBounded,
+} from "./security-preview.js";
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -13,9 +25,9 @@ import {
   type SandboxResult,
 } from "./types.js";
 
-/**
- * Security manager for Code Mode executions
- */
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
+const RATE_LIMIT_SWEEP_COOLDOWN_MS = 1_000;
+
 export class CodeModeSecurityManager {
   private readonly config: SecurityConfig;
   private readonly rateLimitMap = new Map<
@@ -23,12 +35,11 @@ export class CodeModeSecurityManager {
     { count: number; resetTime: number }
   >();
 
-  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private cleanupTimer: ReturnType<typeof setInterval> | null;
+  private lastRateLimitSweepAt = 0;
 
   constructor(config?: Partial<SecurityConfig>) {
     this.config = { ...DEFAULT_SECURITY_CONFIG, ...config };
-    // Periodically purge expired rate-limit entries to prevent unbounded map growth
-    // in long-running deployments with many unique client IDs.
     this.cleanupTimer = setInterval(() => {
       this.cleanupRateLimits();
     }, 60_000);
@@ -36,26 +47,47 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Validate code before execution
+   * Validate code before execution using strict `acorn` AST parsing and byte caps.
    */
   validateCode(code: string): ValidationResult {
     const errors: string[] = [];
 
-    // Check code length
-    if (!code || typeof code !== "string") {
+    if (typeof code !== "string" || code.length === 0) {
       errors.push("Code must be a non-empty string");
       return { valid: false, errors };
     }
 
-    if (code.length > this.config.maxCodeLength) {
+    const maxCodeLen = this.config.maxCodeLength;
+    if (
+      code.length > maxCodeLen ||
+      (code.length * 3 > maxCodeLen &&
+        Buffer.byteLength(code, "utf8") > maxCodeLen)
+    ) {
       errors.push(
-        `Code exceeds maximum length of ${String(this.config.maxCodeLength)} bytes`,
+        `Code exceeds maximum length of ${String(maxCodeLen)} bytes`,
       );
       return { valid: false, errors };
     }
 
-    // Check for blocked patterns
+    if (!/\S/.test(code)) {
+      errors.push("Code must be a non-empty string");
+      return { valid: false, errors };
+    }
+
+    const astError = validateAstOrError(code);
+    if (astError !== null) {
+      const msg = (astError.error ?? "Code validation failed").replace(
+        /^Code validation failed:\s*/i,
+        "",
+      );
+      errors.push(msg);
+      return { valid: false, errors };
+    }
+
     for (const pattern of this.config.blockedPatterns) {
+      if (pattern.global || pattern.sticky) {
+        pattern.lastIndex = 0;
+      }
       if (pattern.test(code)) {
         errors.push(`Blocked pattern detected: ${pattern.source}`);
       }
@@ -78,7 +110,18 @@ export class CodeModeSecurityManager {
     const existing = this.rateLimitMap.get(clientId);
 
     if (!existing || now >= existing.resetTime) {
-      // Start new window
+      if (
+        this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES &&
+        !existing
+      ) {
+        if (now - this.lastRateLimitSweepAt >= RATE_LIMIT_SWEEP_COOLDOWN_MS) {
+          this.lastRateLimitSweepAt = now;
+          this.cleanupRateLimits();
+        }
+        if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+          return false;
+        }
+      }
       this.rateLimitMap.set(clientId, {
         count: 1,
         resetTime: now + windowMs,
@@ -106,36 +149,83 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Sanitize and truncate result if too large
+   * Sanitize and truncate result if too large (covers primitive strings, arrays, and objects)
    */
-  sanitizeResult(result: unknown): unknown {
+  sanitizeResult(result: unknown, knownBytes?: number): unknown {
+    if (typeof result === "string") {
+      return sanitizeStringResult(
+        result,
+        this.config.maxResultSize,
+        this.config.resultPreviewLength,
+        knownBytes,
+      );
+    }
+
     if (result === null || typeof result !== "object") {
       return result;
     }
 
     try {
-      // Fast path heuristic for large arrays: slice before stringify to save CPU
       if (Array.isArray(result) && result.length > 500) {
-        const sample = result.slice(0, 500);
-        const serialized = JSON.stringify(sample);
+        const previewText = serializePreviewBounded(
+          result,
+          this.config.resultPreviewLength + 256,
+        );
         return {
           truncated: true,
           originalSize: result.length,
           maxSize: 500,
           preview:
-            serialized.substring(0, this.config.resultPreviewLength) +
+            stripUnsafeControlChars(
+              redactPreviewSecrets(previewText),
+              false,
+            ).slice(0, this.config.resultPreviewLength) +
             `... (and ${String(result.length - 500)} more rows)`,
         };
       }
 
-      const serialized = JSON.stringify(result);
-      if (serialized.length > this.config.maxResultSize) {
+      if (
+        isRecord(result) &&
+        result["truncated"] === true &&
+        typeof result["originalSize"] === "number" &&
+        typeof result["maxSize"] === "number" &&
+        typeof result["preview"] === "string" &&
+        result["preview"].length <= this.config.resultPreviewLength + 256 &&
+        Object.keys(result).length === 4 &&
+        (knownBytes === undefined || knownBytes <= this.config.maxResultSize)
+      ) {
         return {
           truncated: true,
-          originalSize: serialized.length,
+          originalSize: result["originalSize"],
+          maxSize: result["maxSize"],
+          preview: stripUnsafeControlChars(
+            redactPreviewSecrets(result["preview"]),
+            false,
+          ).slice(0, this.config.resultPreviewLength + 64),
+        };
+      }
+
+      if (knownBytes !== undefined && knownBytes <= this.config.maxResultSize) {
+        return result;
+      }
+
+      const serialized = JSON.stringify(result);
+      if (serialized.length * 3 <= this.config.maxResultSize) {
+        return result;
+      }
+      const byteSize = Buffer.byteLength(serialized, "utf8");
+      if (byteSize > this.config.maxResultSize) {
+        return {
+          truncated: true,
+          originalSize: byteSize,
           maxSize: this.config.maxResultSize,
           preview:
-            serialized.substring(0, this.config.resultPreviewLength) + "...",
+            stripUnsafeControlChars(
+              redactPreviewSecrets(
+                serialized.substring(0, this.config.resultPreviewLength + 256),
+              ),
+              false,
+            ).substring(0, this.config.resultPreviewLength) + "...",
         };
       }
       return result;
@@ -148,10 +238,10 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Log execution for audit purposes
+   * Log execution metadata without leaking raw user code or internal host stacks
    */
   auditLog(execution: ExecutionRecord): void {
-    const { id, clientId, codePreview, result, readonly } = execution;
+    const { id, clientId, result, readonly } = execution;
 
     const logContext = {
       module: "CODEMODE" as const,
@@ -165,25 +255,24 @@ export class CodeModeSecurityManager {
     };
 
     if (result.success) {
-      logger.info(
-        `Code execution completed: ${codePreview.substring(0, 50)}...`,
-        logContext,
-      );
+      logger.info("Code execution completed", logContext);
     } else {
-      const errorContext = {
-        ...logContext,
-        ...(result.error !== undefined ? { error: result.error } : {}),
-        ...(result.stack !== undefined ? { stack: result.stack } : {}),
-      };
+      const safeErr =
+        result.error !== undefined
+          ? sanitizeLogText(result.error)
+          : undefined;
       logger.warning(
-        `Code execution failed: ${result.error ?? "unknown error"}`,
-        errorContext,
+        `Code execution failed: ${safeErr ?? "unknown error"}`,
+        {
+          ...logContext,
+          ...(safeErr !== undefined ? { error: safeErr } : {}),
+        },
       );
     }
   }
 
   /**
-   * Create execution record for audit
+   * Create execution record for audit with secret redaction on codePreview
    */
   createExecutionRecord(
     code: string,
@@ -191,11 +280,18 @@ export class CodeModeSecurityManager {
     readonly: boolean,
     clientId?: string,
   ): ExecutionRecord {
+    const redactedCode = sanitizeLogText(
+      redactPreviewSecrets(code.slice(0, 512)),
+    );
+    const codePreview =
+      redactedCode.length > 200
+        ? redactedCode.substring(0, 200) + "..."
+        : redactedCode;
     return {
       id: crypto.randomUUID(),
       clientId,
       timestamp: new Date(),
-      codePreview: code.length > 200 ? code.substring(0, 200) + "..." : code,
+      codePreview,
       result,
       readonly,
     };
@@ -211,5 +307,16 @@ export class CodeModeSecurityManager {
         this.rateLimitMap.delete(clientId);
       }
     }
+  }
+
+  /**
+   * Dispose background rate-limit cleanup timer
+   */
+  dispose(): void {
+    if (this.cleanupTimer !== null) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+    this.rateLimitMap.clear();
   }
 }

@@ -5,31 +5,32 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { preprocessBasicStatsParams } from "./preprocessing.js";
 
-// =============================================================================
 // Base Schemas (for MCP visibility)
-// =============================================================================
 
 export const StatsOutliersSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column to analyze"),
+  column: z.string().optional().describe("Numeric column to analyze"),
+  col: z.string().optional().describe("Alias for column"),
   method: z
-    .enum(["iqr", "zscore"])
+    .string()
     .optional()
-    .describe("Detection method (default: iqr)"),
+    .describe("Detection method: 'iqr' or 'zscore' (default: iqr)"),
   threshold: z
     .unknown()
     .optional()
     .describe("IQR multiplier (default 1.5) or Z-score threshold (default 3)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
-    .describe("Maximum rows to scan (default: 10000)"),
+    .describe("Maximum outliers to return, capped with maxOutliers (default: 10000, max: 10000)"),
   maxOutliers: z
     .unknown()
     .optional()
@@ -39,31 +40,35 @@ export const StatsOutliersSchemaBase = z.object({
 });
 
 export const StatsTopNSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to rank by"),
+  column: z.string().optional().describe("Column to rank by"),
+  col: z.string().optional().describe("Alias for column"),
   n: z
     .unknown()
     .optional()
     .describe("Number of top values (default: 10, max: 100)"),
   direction: z
-    .enum(["asc", "desc"])
+    .string()
     .optional()
-    .describe("Sort direction (default: desc)"),
+    .describe("Sort direction: 'asc' or 'desc' (default: desc)"),
   selectColumns: z
     .array(z.string())
     .optional()
     .describe("Columns to include (default: auto-exclude long text)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
 });
 
 export const StatsDistinctSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to get distinct values from"),
+  column: z.string().optional().describe("Column to get distinct values from"),
+  col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -71,11 +76,13 @@ export const StatsDistinctSchemaBase = z.object({
 });
 
 export const StatsFrequencySchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to count frequency"),
+  column: z.string().optional().describe("Column to count frequency"),
+  col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -83,7 +90,7 @@ export const StatsFrequencySchemaBase = z.object({
 });
 
 export const StatsSummarySchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   columns: z
     .array(z.string())
@@ -91,40 +98,89 @@ export const StatsSummarySchemaBase = z.object({
     .describe("Columns to summarize (default: all numeric)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
 });
 
-// =============================================================================
 // Preprocessed Schemas (for handler parsing with alias support)
-// =============================================================================
 
 export const StatsOutliersSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsOutliersSchemaBase,
+  StatsOutliersSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column to analyze"),
+    method: z.enum(["iqr", "zscore"]).optional(),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1)
+        .max(10_000)
+        .refine(Number.isSafeInteger)
+        .optional(),
+    ),
+    maxOutliers: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .refine(Number.isSafeInteger)
+        .optional(),
+    ),
+    threshold: z.preprocess(
+      coerceStrictNumber,
+      z.number().positive().optional(),
+    ),
+  }),
 );
 
 export const StatsTopNSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsTopNSchemaBase,
+  StatsTopNSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to rank by"),
+    direction: z.enum(["asc", "desc"]).optional(),
+    n: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(100).refine(Number.isSafeInteger).optional(),
+    ),
+  }),
 );
 
 export const StatsDistinctSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsDistinctSchemaBase,
+  StatsDistinctSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to get distinct values from"),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
+    ),
+  }),
 );
 
 export const StatsFrequencySchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsFrequencySchemaBase,
+  StatsFrequencySchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to count frequency"),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
+    ),
+  }),
 );
 
 export const StatsSummarySchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsSummarySchemaBase,
+  StatsSummarySchemaBase.extend({
+    table: z.string().describe("Table name"),
+  }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 const OutlierStatsSchema = z.union([
   z.object({
@@ -237,7 +293,7 @@ export const StatsSummaryOutputSchema = z
           error: z
             .string()
             .optional()
-            .describe("Error for non-numeric columns"),
+            .describe("Error message when no summary row is returned"),
         }),
       )
       .optional()

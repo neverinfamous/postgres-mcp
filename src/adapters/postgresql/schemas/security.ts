@@ -12,9 +12,7 @@ import { ErrorResponseFields } from "./error-response-fields.js";
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-// =============================================================================
 // Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
-// =============================================================================
 
 /**
  * pg_security_audit — comprehensive security posture check
@@ -34,17 +32,19 @@ export const SecurityAuditSchemaBase = z.object({
 
 export const SecurityAuditSchema = z.preprocess(
   defaultToEmpty,
-  SecurityAuditSchemaBase,
+  SecurityAuditSchemaBase.extend({
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }),
 );
 
 /**
  * pg_security_firewall_status — pg_hba.conf summary
  */
-export const FirewallStatusSchemaBase = z.object({}).strict();
+export const FirewallStatusSchemaBase = z.object({});
 
 export const FirewallStatusSchema = z.preprocess(
   defaultToEmpty,
-  FirewallStatusSchemaBase,
+  FirewallStatusSchemaBase.strict(),
 );
 
 /**
@@ -74,32 +74,45 @@ export const MaskDataSchemaBase = z
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
     keepFirst: z
       .number()
-      .default(0)
+      .optional()
       .describe("Characters to keep from start (partial type)"),
     keepLast: z
       .number()
-      .default(0)
+      .optional()
       .describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().default("*").describe("Character to use for masking"),
+    maskChar: z.string().optional().describe("Character to use for masking"),
   })
   .partial();
 
 export const MaskDataSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    value: z.string().describe("Value to mask"),
+    value: z.string().max(10_000).describe("Value to mask"),
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
     keepFirst: z
       .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .refine(Number.isSafeInteger)
       .default(0)
       .describe("Characters to keep from start (partial type)"),
     keepLast: z
       .number()
+      .int()
+      .min(0)
+      .max(10_000)
+      .refine(Number.isSafeInteger)
       .default(0)
       .describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().default("*").describe("Character to use for masking"),
+    maskChar: z
+      .string()
+      .min(1)
+      .max(4)
+      .default("*")
+      .describe("Character to use for masking"),
   }),
 );
 
@@ -110,17 +123,17 @@ export const UserPrivilegesSchemaBase = z.object({
   user: z.string().optional().describe("Filter by role name"),
   includeRoles: z
     .boolean()
-    .default(true)
+    .optional()
     .describe("Include role membership information"),
   summary: z
     .boolean()
-    .default(false)
+    .optional()
     .describe(
       "Return condensed summary (privilege counts) instead of full details",
     ),
   includeGrants: z
     .boolean()
-    .default(false)
+    .optional()
     .describe("Include up to 100 object-level table grants per role"),
   limit: z
     .number()
@@ -130,7 +143,12 @@ export const UserPrivilegesSchemaBase = z.object({
 
 export const UserPrivilegesSchema = z.preprocess(
   defaultToEmpty,
-  UserPrivilegesSchemaBase,
+  UserPrivilegesSchemaBase.extend({
+    includeRoles: z.boolean().default(true).describe("Include role membership"),
+    summary: z.boolean().default(false).describe("Return condensed summary"),
+    includeGrants: z.boolean().default(false).describe("Include table grants"),
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }),
 );
 
 /**
@@ -155,7 +173,10 @@ export const SensitiveTablesSchemaBase = z.object({
 
 export const SensitiveTablesSchema = z.preprocess(
   defaultToEmpty,
-  SensitiveTablesSchemaBase.transform((data) => ({
+  SensitiveTablesSchemaBase.extend({
+    patterns: z.array(z.string().max(128)).max(100).optional(),
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }).transform((data) => ({
     schema: data.schema,
     patterns: data.patterns ?? [
       "password",
@@ -179,21 +200,21 @@ export const SensitiveTablesSchema = z.preprocess(
 /**
  * pg_security_ssl_status — SSL/TLS connection status
  */
-export const SSLStatusSchemaBase = z.object({}).strict();
+export const SSLStatusSchemaBase = z.object({});
 
 export const SSLStatusSchema = z.preprocess(
   defaultToEmpty,
-  SSLStatusSchemaBase,
+  z.object({}).strict(),
 );
 
 /**
  * pg_security_encryption_status — encryption configuration
  */
-export const EncryptionStatusSchemaBase = z.object({}).strict();
+export const EncryptionStatusSchemaBase = z.object({});
 
 export const EncryptionStatusSchema = z.preprocess(
   defaultToEmpty,
-  EncryptionStatusSchemaBase,
+  z.object({}).strict(),
 );
 
 /**
@@ -208,17 +229,12 @@ export const PasswordValidateSchemaBase = z
 export const PasswordValidateSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    password: z.string().describe("Password to validate"),
+    password: z.string().max(4_096).describe("Password to validate"),
   }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
-/**
- * pg_security_audit output
- */
 export const SecurityAuditOutputSchema = z
   .object({
     findings: z
@@ -252,9 +268,6 @@ export const SecurityAuditOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_firewall_status output
- */
 export const FirewallStatusOutputSchema = z
   .object({
     available: z
@@ -280,9 +293,6 @@ export const FirewallStatusOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_firewall_rules output
- */
 export const FirewallRulesOutputSchema = z
   .object({
     rules: z
@@ -312,9 +322,6 @@ export const FirewallRulesOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_mask_data output
- */
 export const MaskDataOutputSchema = z
   .object({
     original: z.string().optional().describe("Original value"),
@@ -329,9 +336,6 @@ export const MaskDataOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_user_privileges output
- */
 export const UserPrivilegesOutputSchema = z
   .object({
     users: z
@@ -341,14 +345,15 @@ export const UserPrivilegesOutputSchema = z
     count: z.number().optional().describe("Number of users returned"),
     limited: z.boolean().optional().describe("Whether results were truncated"),
     summary: z.boolean().optional().describe("Whether summary mode was used"),
+    warnings: z
+      .array(z.string())
+      .optional()
+      .describe("Non-fatal privilege or partial-probe warnings"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_sensitive_tables output
- */
 export const SensitiveTablesOutputSchema = z
   .object({
     sensitiveTables: z
@@ -382,9 +387,6 @@ export const SensitiveTablesOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_ssl_status output
- */
 export const SSLStatusOutputSchema = z
   .object({
     sslEnabled: z.boolean().optional().describe("Whether SSL is enabled"),
@@ -413,14 +415,16 @@ export const SSLStatusOutputSchema = z
       .optional()
       .describe("Total active connections"),
     sslConnectionCount: z.number().optional().describe("Connections using SSL"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether sslConnections list was truncated"),
+    message: z.string().optional().describe("Optional informational message"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_encryption_status output
- */
 export const EncryptionStatusOutputSchema = z
   .object({
     sslEnabled: z.boolean().optional().describe("Whether SSL is enabled"),
@@ -451,14 +455,15 @@ export const EncryptionStatusOutputSchema = z
       })
       .optional()
       .describe("SSL certificate paths"),
+    warnings: z
+      .array(z.string())
+      .optional()
+      .describe("Non-fatal privilege or partial-probe warnings"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_password_validate output
- */
 export const PasswordValidateOutputSchema = z
   .object({
     strength: z.number().optional().describe("Password strength score (0-100)"),

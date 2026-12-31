@@ -1,0 +1,474 @@
+services:
+  postgres-server:
+    image: postgres:18.7
+    container_name: pg-obs-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c wal_level=logical
+      -c track_io_timing=on
+      -c track_functions=all
+      -c logging_collector=on
+      -c log_destination=jsonlog
+      -c log_directory=/var/log/postgresql
+      -c log_filename=postgresql-%Y-%m-%d.log
+      -c log_file_mode=0644
+      -c log_min_duration_statement=500
+    volumes:
+      - postgres-obs-data:/var/lib/postgresql
+      - pg-server-logs:/var/log/postgresql
+      - ./config/postgres/init-exporter-role.sh:/docker-entrypoint-initdb.d/01-exporter-role.sh:ro
+    stop_grace_period: 30s
+    mem_limit: 1024m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "metrics_exporter",
+            "password": "ENC[metrics_exporter_password]",
+            "dbname": "postgres",
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "dbm": true,
+            "collect_settings": {"enabled": true},
+            "collect_activity_metrics": true,
+            "collect_database_size_metrics": true,
+            "collect_bloat_metrics": true,
+            "collect_function_metrics": true,
+            "collect_wal_metrics": true
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres-mcp-exporter:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: postgres-mcp-exporter:1.0.0
+    container_name: pg-obs-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command: >
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
+      --metrics-export prometheus --port 3000
+      --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
+    environment:
+      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
+      - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
+      - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
+      # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
+      - LOG_LEVEL=warning
+    ports:
+      - "127.0.0.1:3004:3000"
+    volumes:
+      - ../../logs:/var/log/postgres-mcp:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
+            "headers": {
+              "Authorization": "Bearer ENC[mcp_exporter_auth_token]"
+            },
+            "namespace": "postgres_mcp",
+            "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
+            "max_returned_metrics": 10000,
+            "send_monotonic_counter": true,
+            "timeout": 10,
+            "min_collection_interval": 15,
+            "tags": ["service:postgres_mcp", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: pg-obs-pg-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command:
+      - --extend.query-path=/etc/postgres-exporter/queries.yaml
+    environment:
+      # sslmode=disable is for local unencrypted Docker-network demos only; use sslmode=require or verify-full in non-local deployments.
+      - DATA_SOURCE_URI=postgres-server:5432/postgres?sslmode=disable
+      - DATA_SOURCE_USER=metrics_exporter
+      - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
+    volumes:
+      - ./config/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9187/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: pg-obs-prometheus
+    restart: unless-stopped
+    depends_on:
+      postgres-mcp-exporter:
+        condition: service_healthy
+      postgres-exporter:
+        condition: service_healthy
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.size=256MB
+      - --web.max-connections=64
+      # Loopback-only (127.0.0.1:9092) for Alloy OTLP remote_write ingestion; add --web.config.file auth if exposed beyond localhost.
+      - --web.enable-remote-write-receiver
+    ports:
+      - "127.0.0.1:9092:9090"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - pg-prometheus-data:/prometheus
+    secrets:
+      - source: mcp_exporter_auth_token
+        target: /etc/prometheus/secrets/mcp_exporter_auth_token
+        uid: "65534"
+        gid: "65534"
+        mode: 0400
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    extra_hosts:
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: pg-obs-grafana
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3003:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:?Set GF_ADMIN_PASSWORD in .env}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - pg-grafana-data:/var/lib/grafana
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-s", "--fail", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: pg-obs-loki
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3103:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    environment:
+      - GOMEMLIMIT=400MiB
+    volumes:
+      - pg-loki-data:/loki
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Disabled because the minimal Loki image omits curl/wget.
+    healthcheck:
+      disable: true
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    container_name: pg-obs-alloy
+    restart: unless-stopped
+    depends_on:
+      - loki
+      - prometheus
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - ./config/alloy/alloy-config.alloy:/etc/alloy/config.alloy:ro
+      - ../../logs:/var/log/postgres-mcp:ro
+      - pg-server-logs:/var/log/postgresql:ro
+    command: run --server.http.listen-addr=127.0.0.1:12345 /etc/alloy/config.alloy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':3039 ' /proc/net/tcp /proc/net/tcp6 2>/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: pg-obs-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      INFO: 1
+      PING: 1
+      POST: 0
+      EXEC: 0
+      IMAGES: 0
+      VOLUMES: 0
+      NETWORKS: 0
+      SECRETS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-proxy-net
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /run:noexec,nosuid,nodev,size=16m
+    stop_grace_period: 15s
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:2375/_ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dozzle:
+    image: amir20/dozzle:v11.6.7
+    container_name: pg-obs-dozzle
+    restart: unless-stopped
+    depends_on:
+      docker-socket-proxy:
+        condition: service_healthy
+    environment:
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      DOZZLE_FILTER: name=pg-obs-*
+    networks:
+      - default
+      - docker-proxy-net
+    ports:
+      - "127.0.0.1:8083:8080"
+    volumes:
+      - pg-dozzle-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+    stop_grace_period: 15s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  adminer:
+    image: adminer:6.3.4
+    container_name: pg-obs-adminer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8084:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 15s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7.87.0
+    container_name: pg-obs-datadog
+    restart: unless-stopped
+    pid: host
+    cgroup: host
+    stop_grace_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_healthy
+    networks:
+      - default
+      - docker-proxy-net
+    environment:
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
+      - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
+      - DD_LOGS_ENABLED=true
+      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
+      - DD_CONTAINER_INCLUDE=name:^pg-obs-.*
+      - DD_CONTAINER_EXCLUDE=name:.*
+      - DD_APM_ENABLED=true
+      # Internal Docker network only (not published to host); assumes trusted compose network peers.
+      - DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT=0.0.0.0:4318
+      - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
+      - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
+      - DD_SYSTEM_PROBE_ENABLED=false
+    volumes:
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/os-release:/host/etc/os-release:ro
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "agent health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  docker-proxy-net:
+    internal: true
+
+volumes:
+  postgres-obs-data:
+  pg-server-logs:
+  pg-prometheus-data:
+  pg-grafana-data:
+  pg-loki-data:
+  pg-dozzle-data:
+    name: pg-dozzle-data
+
+secrets:
+  mcp_exporter_auth_token:
+    # Create a gitignored file containing MCP_EXPORTER_AUTH_TOKEN before starting.
+    # Mounted as uid/gid 65534 (nobody) mode 0400 so prom/prometheus can read it safely.
+    file: ./secrets/mcp_exporter_auth_token

@@ -11,12 +11,12 @@ This directory contains the "Second-Pass" advanced tests for the `postgres-mcp` 
 
 ## Execution Parts
 
-The original monolithic advanced stress testing suite was split into 31 granular parts to preserve agent attention spans and prevent LLM context window exhaustion. Each file strictly tests one major domain or cross-domain group.
+The original monolithic advanced stress testing suite was split into 34 granular parts to preserve agent attention spans and prevent LLM context window exhaustion. Each file strictly tests one major domain or cross-domain group.
 
 | File                                       | Primary Focus | Key Validations                                                                                       |
 | ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------- |
 | `test-tools-advanced-core-part1.md`        | Core          | Idempotent DDL bounds, boundary logic, empty states.                                                  |
-| `test-tools-advanced-core-part2.md`        | Core          | State pollution, duplicate object detection, alias combinations.                                      |
+| `test-tools-advanced-core-part2.md`        | Core          | Error message quality, large payload/truncation bounds, Code Mode parity.                             |
 | `test-tools-advanced-transactions.md`      | Transactions  | Transaction rollback recovery, abandoned transactions, rapid state transitions.                       |
 | `test-tools-advanced-jsonb-part1.md`       | JSONB         | JSON object path mutation workflows.                                                                  |
 | `test-tools-advanced-jsonb-part2.md`       | JSONB         | Nested key operations, array mutations.                                                               |
@@ -45,16 +45,20 @@ The original monolithic advanced stress testing suite was split into 31 granular
 | `test-tools-advanced-security.md`          | Security      | Boundary audit limits, idempotency, data masking matrices, SQL injection resilience, payload bounds.  |
 | `test-tools-advanced-roles.md`             | Roles         | Duplicate role idempotency, full RBAC pipeline, RLS toggle, SQL injection resilience, payload bounds. |
 | `test-tools-advanced-docstore.md`          | Docstore      | JSONB collection boundaries, lifecycle pipelines, filter operator matrices, payload bounds.           |
+| `test-tools-advanced-replication.md`       | Replication   | Streaming/logical replication lag, slot retention, WAL archiver, credential redaction.                |
+| `test-tools-advanced-pgbouncer.md`         | PgBouncer     | Opt-in fail-closed bounds, Simple Query admin console, config redaction, readonly barriers.           |
+| `test-tools-advanced-patroni.md`           | Patroni       | Opt-in SSRF/DNS-pinned REST bounds, HTTP 503 health parsing, `confirm: true` guards, DCS redaction.   |
+| `test-tools-advanced-pgbackrest.md`        | pgBackRest    | Opt-in subprocess allowlist bounds, stanza validation, dry-run default & triple-gated PITR restore.   |
 
 ## Agent Execution Protocol
 
 When testing the contents of this directory, you MUST adhere to the following rules:
 
-1. **Strict Code Mode Only:** All advanced stress tests must be executed entirely within the `node:worker_threads` sandbox via `pg_execute_code`. Direct component tool calls (e.g. `pg_schema_snapshot`) are explicitly forbidden here unless specifically instructed for baseline comparison.
+1. **Strict Code Mode Only:** All advanced stress tests must be executed entirely within the `isolated-vm` V8 isolate sandbox via `pg_execute_code`. Direct component tool calls (e.g. `pg_schema_snapshot`) are explicitly forbidden here unless specifically instructed for baseline comparison.
 2. **Sequential Grouping:** Because these operations are intensive, execute only **one markdown file at a time**. Report findings, fix errors, apply updates to the changelog, and commit the changes before advancing to the next file segment.
 3. **Payload Optimization (Token Monitoring):**
    - These tests deliberately trigger large responses and deep architectural nesting.
    - You MUST closely monitor the `metrics.tokenEstimate` value returned from the `pg_execute_code` payloads.
    - If extremely large unbounded responses are produced, this is flagged as a 📦 **Payload Issue**. You must halt and patch the source handler boundary constraints (e.g., restricting integer `limit` inputs or dynamically dropping table dimensions).
-4. **Structured Error Adherence (`P154`):** When intentionally attempting boundary failure parameters (missing columns, invalid dimension types), assert that the adapter outputs a proper `PostgresMcpError` (e.g., `VALIDATION_ERROR` or `TABLE_NOT_FOUND`), rather than leaking raw postgres native syntax errors.
+4. **Structured Error Adherence:** When intentionally attempting boundary failure parameters (missing columns, invalid dimension types), assert that the adapter outputs a structured error object `{ success: false, error, code, category, suggestion?, recoverable }` (e.g., `VALIDATION_ERROR` or `TABLE_NOT_FOUND`), rather than leaking raw PostgreSQL native syntax errors.
 5. **No Persistent Pollution:** After finishing execution within a document, verify that all `stress_*` schema tables and functions generated within Code Mode have been safely `DROP`ped. No test state should bleed over into the next run.

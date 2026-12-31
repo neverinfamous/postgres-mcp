@@ -4,147 +4,111 @@
  * Measures resource URI matching, prompt generation, and the
  * overhead of compact tool index / discovery prompt assembly.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, vi } from "vitest";
+import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
+import { getPostgresPrompts } from "../../adapters/postgresql/prompts/index.js";
+import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 
 // Suppress logger output
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
-  },
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
+
+const stubToolDefinitions = Array.from({ length: 260 }, (_, i) => ({
+  name: `pg_bench_tool_${String(i)}`,
+  description: `Benchmark tool ${String(i)} description for index generation.`,
+  group: i % 2 === 0 ? "core" : "performance",
+  inputSchema: {},
+  handler: () => Promise.resolve({}),
 }));
 
-// Resource URI templates (same pattern as postgres-mcp)
-const resourceTemplates = [
-  { uriTemplate: "postgres://schema", name: "Database Schema" },
-  { uriTemplate: "postgres://tables", name: "Table List" },
-  { uriTemplate: "postgres://pool", name: "Connection Pool" },
-  { uriTemplate: "postgres://performance", name: "Performance Stats" },
-  { uriTemplate: "postgres://health", name: "Health Check" },
-  { uriTemplate: "postgres://extensions", name: "Extensions" },
-  { uriTemplate: "postgres://stats", name: "Statistics" },
-  { uriTemplate: "postgres://indexes", name: "Indexes" },
-  { uriTemplate: "postgres://locks", name: "Active Locks" },
-  { uriTemplate: "postgres://activity", name: "Activity Monitor" },
-  { uriTemplate: "postgres://settings", name: "Settings" },
-  { uriTemplate: "postgres://replication", name: "Replication" },
-  { uriTemplate: "postgres://vacuum", name: "Vacuum Status" },
-  { uriTemplate: "postgres://capabilities", name: "Capabilities" },
-  { uriTemplate: "postgres://vector", name: "Vector Status" },
-  { uriTemplate: "postgres://postgis", name: "PostGIS Status" },
-  { uriTemplate: "postgres://kcache", name: "Kcache Status" },
-  { uriTemplate: "postgres://cron", name: "Cron Jobs" },
-  { uriTemplate: "postgres://partman", name: "Partman Status" },
-  { uriTemplate: "postgres://crypto", name: "Crypto Status" },
-];
+const enabledToolNames = new Set(stubToolDefinitions.map((t) => t.name));
+
+const stubAdapter = {
+  executeQuery: () => Promise.resolve({ rows: [] }),
+  getToolDefinitions: () => stubToolDefinitions,
+  getEnabledToolNames: () => enabledToolNames,
+  getConnectedDatabaseName: () => "postgres",
+} as unknown as PostgresAdapter;
+
+const resources = getPostgresResources(stubAdapter);
+const prompts = getPostgresPrompts(stubAdapter);
 
 // ---------------------------------------------------------------------------
-// 1. Resource URI Matching
+// 1. Resource Catalog & URI Matching
 // ---------------------------------------------------------------------------
 describe("Resource URI Matching", () => {
-  const resourceMap = new Map<string, (typeof resourceTemplates)[0]>();
-  for (const template of resourceTemplates) {
-    resourceMap.set(template.uriTemplate, template);
-  }
+  const resourceMap = new Map(resources.map((r) => [r.uri, r]));
 
-  bench(
-    "Map.get() single URI match",
-    () => {
-      resourceMap.get("postgres://schema");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  test("getPostgresResources(adapter) catalog build", async ({ bench }) => {
+    await bench("getPostgresResources(adapter) catalog build", () => {
+      const built = getPostgresResources(stubAdapter);
+      if (built.length === 0) throw new Error("Expected non-empty resources");
+    }).run({ iterations: 2000, warmupIterations: 20 });
+  });
 
-  bench(
-    "Map.get() miss (unknown URI)",
-    () => {
-      resourceMap.get("postgres://nonexistent");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  test("Map.get() single URI match", async ({ bench }) => {
+    await bench("Map.get() single URI match", () => {
+      const found = resourceMap.get("postgres://schema");
+      if (!found) throw new Error("Expected postgres://schema resource");
+    }).run({ iterations: 50000, warmupIterations: 500 });
+  });
 
-  bench(
-    "scan all resource templates (Array.find())",
-    () => {
-      const targetUri = "postgres://postgis";
-      resourceTemplates.find((t) => t.uriTemplate === targetUri);
-    },
-    { iterations: 30000, warmupIterations: 300 },
-  );
+  test("Map.get() miss (unknown URI)", async ({ bench }) => {
+    await bench("Map.get() miss (unknown URI)", () => {
+      if (resourceMap.get("postgres://nonexistent") !== undefined) {
+        throw new Error("Expected miss");
+      }
+    }).run({ iterations: 50000, warmupIterations: 500 });
+  });
 
-  bench(
-    "list all resources (Array.map → URIs)",
-    () => {
-      const uris = resourceTemplates.map((t) => t.uriTemplate);
-      void uris.length;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("list all resources (Array.map → URIs)", async ({ bench }) => {
+    await bench(
+      "list all resources (Array.map → URIs)",
+      () => {
+        const uris = resources.map((r) => r.uri);
+        if (uris.length === 0) throw new Error("Expected URIs");
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });
 
 // ---------------------------------------------------------------------------
-// 3. Prompt Message Assembly
+// 2. Prompt Catalog & Handler Execution
 // ---------------------------------------------------------------------------
 describe("Prompt Message Assembly", () => {
-  bench(
-    "build prompt messages array (3 messages)",
-    () => {
-      const messages = [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "How do I set up vector search in PostgreSQL?",
-          },
-        },
-        {
-          role: "assistant" as const,
-          content: {
-            type: "text" as const,
-            text: "To set up vector search, first install pgvector...",
-          },
-        },
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "What about indexing?",
-          },
-        },
-      ];
-      void JSON.stringify(messages);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  const toolIndexPrompt = prompts.find((p) => p.name === "pg_tool_index");
 
-  bench(
-    "prompt argument schema parse (simple)",
-    () => {
-      // Simulate what prompt handlers do: validate arguments
-      const args: Record<string, string | undefined> = {
-        topic: "vector search",
-        extension: "pgvector",
-      };
-      const validated: Record<string, string> = {};
-      for (const [key, value] of Object.entries(args)) {
-        if (typeof value === "string" && value.length > 0) {
-          validated[key] = value;
-        }
-      }
-      void validated;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("getPostgresPrompts(adapter) catalog build", async ({ bench }) => {
+    await bench("getPostgresPrompts(adapter) catalog build", () => {
+      const built = getPostgresPrompts(stubAdapter);
+      if (built.length === 0) throw new Error("Expected non-empty prompts");
+    }).run({ iterations: 2000, warmupIterations: 20 });
+  });
+
+  test("pg_tool_index prompt handler", async ({ bench }) => {
+    await bench("pg_tool_index prompt handler", async () => {
+      if (!toolIndexPrompt) throw new Error("Missing pg_tool_index");
+      const res = await toolIndexPrompt.handler({}, {} as never);
+      if (res === undefined) throw new Error("Expected prompt result");
+    }).run({ iterations: 2000, warmupIterations: 20 });
+  });
 });

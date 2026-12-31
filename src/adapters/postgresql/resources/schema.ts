@@ -9,10 +9,10 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type {
   ResourceDefinition,
   RequestContext,
-  TableInfo,
 } from "../../../types/index.js";
 import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { fenceSchemaInfo } from "../metadata-fencing.js";
 
 interface TableStatsModification {
   schemaname: string;
@@ -21,7 +21,6 @@ interface TableStatsModification {
   n_live_tup: number;
 }
 
-/** Safely convert unknown value to number */
 function toNum(value: unknown): number {
   if (typeof value === "number") return value;
   if (typeof value === "string") return Number(value) || 0;
@@ -38,21 +37,24 @@ export function createSchemaResource(
       "Comprehensive database schema: tables with columns/constraints/indexes, views, and statsStale detection. Use postgres://tables for a lightweight table listing.",
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const schema = await adapter.getSchema();
-
-      // Get modification statistics to determine statsStale based on >10% modified
-      const statsResult = await adapter.executeQuery(`
+      const [rawSchema, statsResult] = await Promise.all([
+        adapter.getSchema(),
+        // Get modification statistics to determine statsStale based on >10% modified
+        adapter.executeQuery(`
                 SELECT schemaname, relname, 
                        COALESCE(n_mod_since_analyze, 0) as n_mod_since_analyze,
                        COALESCE(n_live_tup, 0) as n_live_tup
                 FROM pg_stat_user_tables
-            `);
+            `),
+      ]);
       const statsMap = new Map<string, TableStatsModification>();
       for (const row of statsResult.rows ?? []) {
         const schemaname = toStr(row["schemaname"]);
         const relname = toStr(row["relname"]);
-        const key = `${schemaname}.${relname}`;
+        const key = JSON.stringify([schemaname, relname]);
         statsMap.set(key, {
           schemaname,
           relname,
@@ -61,33 +63,26 @@ export function createSchemaResource(
         });
       }
 
-      // Enhance tables with statsStale based on modification percentage
-      const enhancedTables = (schema.tables ?? []).map((table: TableInfo) => {
-        const key = `${table.schema ?? "public"}.${table.name}`;
-        const stats = statsMap.get(key);
-
-        // statsStale is true if:
-        // 1. Already marked stale (reltuples = -1)
-        // 2. OR modification percentage > 10%
+      const schema = fenceSchemaInfo(rawSchema);
+      const rawTables = rawSchema.tables ?? [];
+      // [INVARIANT]: Enhance already-cloned tables in place with statsStale (keyed on raw names pre-fencing)
+      for (let i = 0; i < schema.tables.length; i++) {
+        const table = schema.tables[i];
+        if (!table) continue;
+        const raw = rawTables[i] ?? table;
+        const stats = statsMap.get(
+          JSON.stringify([raw.schema ?? "public", raw.name]),
+        );
         let statsStale = table.statsStale === true;
         if (stats && stats.n_live_tup > 0) {
-          const pctModified =
-            (stats.n_mod_since_analyze / stats.n_live_tup) * 100;
-          if (pctModified > 10) {
+          if ((stats.n_mod_since_analyze / stats.n_live_tup) * 100 > 10) {
             statsStale = true;
           }
         }
+        table.statsStale = statsStale;
+      }
 
-        return {
-          ...table,
-          statsStale,
-        };
-      });
-
-      return {
-        ...schema,
-        tables: enhancedTables,
-      };
+      return schema;
     },
   };
 }

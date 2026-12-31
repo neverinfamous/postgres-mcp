@@ -607,6 +607,32 @@ describe("pg_cascade_simulator", () => {
     expect(result.stats.cascadeActions).toBe(1);
   });
 
+  it.each(["", "   "])(
+    "should normalize blank schema '%s' to public instead of '.<table>'",
+    async (blankSchema) => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            schema: "public",
+            table_name: "users",
+            row_count: 100,
+            size_bytes: 8192,
+          },
+        ],
+      });
+
+      const tool = tools.find((t) => t.name === "pg_cascade_simulator")!;
+      const result = (await tool.handler(
+        { table: "users", schema: blankSchema },
+        mockContext,
+      )) as { success?: boolean; sourceTable?: string };
+
+      expect(result.success).toBe(true);
+      expect(result.sourceTable).toBe("public.users");
+    },
+  );
+
   it("should detect RESTRICT severity as critical", async () => {
     // orders references users with RESTRICT
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -873,6 +899,8 @@ describe("pg_schema_snapshot", () => {
     expect(result.snapshot["constraints"]).toBeDefined();
     expect(result.snapshot["views"]).toBeUndefined();
     expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+    const constraintsSql = mockAdapter.executeQuery.mock.calls[1]![0] as string;
+    expect(constraintsSql).toContain("c.contype IN ('p', 'f', 'u', 'c', 'x')");
   });
 
   it("should exclude extension schemas by default", async () => {
@@ -1036,6 +1064,10 @@ describe("pg_constraint_analysis", () => {
   });
 
   it("should detect tables without primary keys", async () => {
+    // redundant query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // missing_fk query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // missing_pk query
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ schema: "public", table_name: "audit_logs" }],
@@ -1054,12 +1086,16 @@ describe("pg_constraint_analysis", () => {
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]!.type).toBe("missing_pk");
     expect(result.findings[0]!.severity).toBe("error");
-    expect(result.findings[0]!.table).toBe("public.audit_logs");
+    expect(result.findings[0]!.table).toContain("public.audit_logs");
     expect(result.summary.totalFindings).toBe(1);
     expect(result.summary.byType["missing_pk"]).toBe(1);
   });
 
   it("should detect unindexed foreign keys", async () => {
+    // redundant query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // missing_fk query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // missing_pk query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // unindexed_fk query
@@ -1096,8 +1132,46 @@ describe("pg_constraint_analysis", () => {
     expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
 
+  it("should run redundant and missing_fk checks when requested", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          table_name: "orders",
+          redundant_index: "idx_orders_user",
+          covering_index: "idx_orders_user_created",
+        },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          table_name: "orders",
+          column_name: "tenant_id",
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_constraint_analysis")!;
+    const result = (await tool.handler(
+      { checks: ["redundant", "missing_fk"] },
+      mockContext,
+    )) as {
+      findings: Array<{ type: string; severity: string }>;
+      summary: { totalFindings: number; byType: Record<string, number> };
+    };
+
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+    expect(result.summary.totalFindings).toBe(2);
+    expect(result.summary.byType["redundant"]).toBe(1);
+    expect(result.summary.byType["missing_fk"]).toBe(1);
+  });
+
   it("should exclude extension schemas by default", async () => {
-    // Mock all 3 check queries
+    // Mock all 5 check queries
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1105,8 +1179,8 @@ describe("pg_constraint_analysis", () => {
     const tool = tools.find((t) => t.name === "pg_constraint_analysis")!;
     await tool.handler({}, mockContext);
 
-    // All 3 queries should include extension schema exclusion
-    for (let i = 0; i < 3; i++) {
+    // All 5 queries should include extension schema exclusion
+    for (let i = 0; i < 5; i++) {
       const sql = mockAdapter.executeQuery.mock.calls[i]![0] as string;
       expect(sql).toContain("'cron'");
       expect(sql).toContain("'tiger_data'");
@@ -1253,6 +1327,26 @@ describe("pg_migration_risks", () => {
 
     expect(result.summary.requiresDowntime).toBe(true);
   });
+
+  it("should detect multiline DDL risks and ignore SQL string literals", async () => {
+    const tool = tools.find((t) => t.name === "pg_migration_risks")!;
+    const result = (await tool.handler(
+      {
+        statements: [
+          "ALTER TABLE users\n  ALTER COLUMN email SET NOT NULL",
+          "SELECT 'DROP TABLE users' AS note",
+        ],
+      },
+      mockContext,
+    )) as {
+      risks: Array<{ severity: string; category: string }>;
+      summary: { totalRisks: number };
+    };
+
+    expect(result.summary.totalRisks).toBe(1);
+    expect(result.risks[0]!.category).toBe("constraint");
+    expect(result.risks[0]!.severity).toBe("high");
+  });
 });
 
 // =============================================================================
@@ -1274,7 +1368,7 @@ describe("pg_migration_init", () => {
   it("should create tracking table on first call", async () => {
     // Table does not exist
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: false }],
+      rows: [],
     });
     // CREATE TABLE IF NOT EXISTS
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1298,7 +1392,7 @@ describe("pg_migration_init", () => {
   it("should be idempotent when table already exists", async () => {
     // Table already exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // COUNT query
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1320,7 +1414,7 @@ describe("pg_migration_init", () => {
   it("should create tracking table in custom schema", async () => {
     // Table does not exist in custom schema
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: false }],
+      rows: [],
     });
     // CREATE TABLE IF NOT EXISTS in custom schema
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1368,7 +1462,7 @@ describe("pg_migration_record", () => {
   it("should record a migration successfully with status 'recorded'", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1401,7 +1495,9 @@ describe("pg_migration_record", () => {
 
     expect(result.success).toBe(true);
     expect(result.record).toBeDefined();
-    expect(result.record!.version).toBe("1.0.0");
+    expect(result.record!.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.record!.status).toBe("recorded");
 
     // Verify INSERT SQL uses 'recorded' status
@@ -1412,7 +1508,7 @@ describe("pg_migration_record", () => {
   it("should detect duplicate migration by hash", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: found duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1480,7 +1576,7 @@ describe("pg_migration_apply", () => {
   it("should execute migration SQL and record atomically", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1518,7 +1614,9 @@ describe("pg_migration_apply", () => {
 
     expect(result.success).toBe(true);
     expect(result.record).toBeDefined();
-    expect(result.record!.version).toBe("1.0.0");
+    expect(result.record!.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
 
     // Verify BEGIN was called
     expect(mockAdapter.beginTransaction).toHaveBeenCalled();
@@ -1534,7 +1632,7 @@ describe("pg_migration_apply", () => {
   it("should rollback and record failed entry on SQL error", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1570,7 +1668,7 @@ describe("pg_migration_apply", () => {
   it("should detect duplicate migration by hash", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: found duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1623,7 +1721,7 @@ describe("pg_migration_apply", () => {
   it("should still return migration error when failed-record INSERT also throws", async () => {
     // ensureTrackingTable: exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // Duplicate check: no duplicates
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1703,8 +1801,12 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(true);
     expect(result.dryRun).toBe(true);
-    expect(result.rollbackSql).toBe("DROP TABLE users");
-    expect(result.record.version).toBe("1.0.0");
+    expect(result.rollbackSql).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nDROP TABLE users\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
+    expect(result.record.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
   });
 
   it("should return error for nonexistent migration", async () => {
@@ -1781,7 +1883,9 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(true);
     expect(result.dryRun).toBe(false);
-    expect(result.rollbackSql).toBe("DROP TABLE users");
+    expect(result.rollbackSql).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nDROP TABLE users\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.record.status).toBe("rolled_back");
 
     // Verify transaction sequence
@@ -1891,7 +1995,7 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Rollback failed");
-    expect(result.error).toContain('table "users" does not exist');
+    expect(result.error).toContain("Object 'users' not found");
     expect(mockAdapter.rollbackTransaction).toHaveBeenCalled();
   });
 });
@@ -2103,11 +2207,19 @@ describe("pg_migration_status", () => {
     };
 
     expect(result.initialized).toBe(true);
-    expect(result.latestVersion).toBe("2.0.0");
+    expect(result.latestVersion).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n2\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.counts.total).toBe(5);
     expect(result.counts.applied).toBe(4);
     expect(result.counts.rolledBack).toBe(1);
-    expect(result.sourceSystems).toEqual(["agent", "manual"]);
+    expect(result.sourceSystems).toHaveLength(2);
+    expect(result.sourceSystems[0]).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nagent\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
+    expect(result.sourceSystems[1]).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nmanual\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
   });
 });
 
@@ -2128,7 +2240,7 @@ describe("pg_migration_init — uncovered branches", () => {
   });
 
   it("should handle outer error gracefully", async () => {
-    // pg_tables check throws
+    // ensureTrackingTable pg_class check throws
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("connection refused"),
     );
@@ -2159,7 +2271,7 @@ describe("pg_migration_record — uncovered branches", () => {
   it("should return error when INSERT RETURNING returns empty rows", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2195,7 +2307,7 @@ describe("pg_migration_apply — uncovered branches", () => {
   it("should return error when INSERT RETURNING is empty after COMMIT", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2220,7 +2332,7 @@ describe("pg_migration_apply — uncovered branches", () => {
   it("should record failed entry and rollback on SQL error", async () => {
     // ensureTrackingTable: table exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ table_exists: true }],
+      rows: [{ relkind: "r" }],
     });
     // checkDuplicateHash: no duplicate
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -2362,7 +2474,7 @@ describe("pg_migration_rollback — uncovered branches", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Rollback failed");
-    expect(result.error).toContain("table does not exist");
+    expect(result.error).toContain("Object 'unknown' not found");
   });
 
   it("should handle outer error gracefully", async () => {
@@ -2462,7 +2574,9 @@ describe("pg_migration_status — uncovered branches", () => {
     };
 
     expect(result.initialized).toBe(true);
-    expect(result.latestVersion).toBe("1.0.0");
+    expect(result.latestVersion).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.latestAppliedAt).toBe("2026-01-15T12:00:00Z");
   });
 });

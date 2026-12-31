@@ -2,10 +2,10 @@
 
 **ESSENTIAL INSTRUCTIONS**
 
-- Execute **EVERY** numbered stress test below using direct MCP tool calls, **NOT** codemode.
+- Execute **EVERY** numbered deterministic checklist item below using direct MCP tool calls, **NOT** codemode.
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests.
-- Do not put temp files in root; Use C:\Users\chris\Desktop\postgres-mcp\tmp
+- Do not put temp files in root; use an agent scratch file (outside the repository)
 
 ## Reporting Format
 
@@ -13,8 +13,7 @@
 - ⚠️ Issue: Unexpected behavior or improvement opportunity
 - 📦 Payload: Unnecessarily large response that should be optimized — **blocking, equally important as ❌ bugs**. Oversized payloads waste LLM context window tokens and degrade downstream tool-calling quality. **You MUST monitor `_meta.tokenEstimate` for every operation**. Report the response size in tokens/KB and suggest a concrete optimization (e.g., filter system tables, add `compact` option, omit empty arrays).
 
-> **Token estimates**: Every tool response includes `_meta.tokenEstimate` in its `content[].text` payload (approximate token count based on ~4 bytes/token). Code Mode responses include `metrics.tokenEstimate` instead. These are injected automatically by the adapter — no per-tool assertions needed, but report as ⚠️ if absent.
-> **Code Mode Token Tracking**: For at least one `pg_execute_code` test, explicitly verify that `metrics.tokenEstimate` is present in the response and is a number greater than 0, reporting as ❌ if it is missing or zero.
+> **Token estimates**: Every tool response includes `_meta.tokenEstimate` in its `content[].text` payload (approximate content-type-aware token count: ~3 bytes/token JSON, ~3.5 bytes/token SQL, ~4 bytes/token prose). Code Mode responses include `metrics.tokenEstimate` instead. These are injected automatically by the adapter — no per-tool assertions needed, but report as ⚠️ if absent.
 
 ## Test Database Schema
 
@@ -33,16 +32,17 @@ The test database (`postgres`) contains these tables:
 | `test_categories`   | 6    | id, name, path (LTREE)                                                             | —                        | Ltree (8 tools)       |
 | `test_secure_data`  | 0    | id, user_id, sensitive_data (BYTEA), created_at                                    | —                        | pgcrypto (9 tools)    |
 | `test_events`       | 100  | id, event_type, event_date, payload (JSONB) — PARTITION BY RANGE                   | payload                  | Partitioning, Partman |
-| `test_logs`         | 0    | id, log_level, message, created_at — PARTITION BY RANGE                            | —                        | Partman               |
+| `test_logs`         | 50   | id, log_level, message, created_at — PARTITION BY RANGE                            | —                        | Partman               |
 | `test_departments`  | 3    | id, name, budget                                                                   | —                        | Introspection         |
 | `test_employees`    | 5    | id, name, department_id (FK CASCADE), manager_id (FK self-ref SET NULL), hire_date | —                        | Introspection         |
 | `test_projects`     | 2    | id, name, lead_id (FK SET NULL), department_id (FK RESTRICT)                       | —                        | Introspection         |
 | `test_assignments`  | 3    | id, employee_id (FK CASCADE), project_id (FK CASCADE), role — UNIQUE(emp,proj)     | —                        | Introspection         |
 | `test_audit_log`    | 3    | entry_id (no PK!), employee_id (FK, no index!), action, created_at                 | —                        | Introspection         |
+| `test_documents`    | 5    | _id (TEXT PK), doc (JSONB)                                                         | doc                      | Docstore (9 tools)    |
 
 Schema objects: `test_schema`, `test_schema.order_seq` (starts at 1000), `test_order_summary` (view), `test_get_order_count()` (function).
 
-> **Note:** Row counts reflect the post-seed state after both `test-database.sql` and `test-resources.sql` run. The resource seed adds ~200 measurements (minus deletions by `id % 5 = 0 AND id > 400`), 25 embeddings (IDs 51-75), and 20 locations (IDs 6-25).
+> **Note:** Row counts reflect the post-seed state after both `test-database.sql` and `test-resources.sql` run. The resource seed adds ~200 measurements (minus deletions by `id % 5 = 0 AND id > 400`), 25 embeddings (IDs 51-75), 20 locations (IDs 6-25), and 50 log rows in `test_logs`.
 > Indexes: `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_locations_geo` (GIST), `idx_categories_path` (GIST), HNSW on `test_embeddings.embedding`.
 
 ## Testing Requirements
@@ -54,11 +54,11 @@ Schema objects: `test_schema`, `test_schema.order_seq` (starts at 1000), `test_o
 5. Report all failures, broken contracts, or deviations from defined standards (e.g., P154 object-existence, Split Schema validation leaks, or unoptimized payloads). Do NOT report or implement subjective "improvement opportunities" beyond these objective criteria. If the tool group meets all standards perfectly, state that 0 changes are required and stop.
 6. Do not mention what already works well or issues well documented in ServerInstructions and runtime hints which are already optimal
 7. **Error path testing**: For **every** tool, test at least **two** invalid inputs: (a) a domain error (nonexistent table, invalid column, bad parameter value) and (b) a **Zod validation error** (call the tool with `{}` empty params if it has required parameters, or pass the wrong type). Both must return a **structured handler error** (`{success: false, error: "..."}`) — NOT a raw MCP error frame. See the "Structured Error Response Pattern" section below for how to distinguish the two. This is the most common deficiency found across tool groups.
-8. **Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md`. For EVERY tool in the group, you must explicitly log: Direct Call (Happy Path), Domain Error (Direct Call), Zod Empty Param (Direct Call), and Alias Acceptance (if applicable). Do not proceed to the final summary until every cell in this matrix is marked with a ✅.
+8. **Strict Coverage Matrix**: You must create a markdown table tracking your progress in an agent scratch file (outside the repository). For EVERY tool in the group, you must explicitly log: Direct Call (Happy Path), Domain Error (Direct Call), Zod Empty Param (Direct Call), and Alias Acceptance (if applicable). Do not proceed to the final summary until every cell in this matrix is marked with a ✅.
 9. **No Scripted Loops**: You must test each error path by writing an individual, distinct tool call.
 10. **Pacing**: Test a maximum of 3-5 tools at a time. Report the results, update your matrix, and then move on to the next chunk.
 11. **Deterministic checklist first**: Complete ALL items in the Deterministic Checklist below before moving to the Strict Coverage Matrix exploration. The checklist uses exact inputs and expected outputs to ensure reproducible coverage every run.
-12. **Audit backup tools**: The 3 `pg_audit_*` tools require `--audit-backup` to be enabled on the test server. When enabled, destructive operations (`pg_truncate`, `pg_drop_table`, `pg_vacuum`, etc.) create gzip-compressed `.snapshot.json.gz` files alongside the audit log. **V2 features to verify**: `pg_audit_diff_backup` now returns a `volumeDrift` field (row count + size changes); `pg_audit_restore_backup` supports `restoreAs` for side-by-side non-destructive restore; and Code Mode calls through `pg_execute_code` that trigger destructive operations are also captured by the interceptor. When disabled, all 3 tools return `{success: false, error: "Audit backup not enabled"}`.
+12. **Audit backup tools**: The 3 `pg_audit_*` tools require `--audit-backup` to be enabled on the test server. When enabled, destructive operations (`pg_truncate`, `pg_drop_table`, `pg_vacuum`, etc.) create gzip-compressed `.snapshot.json.gz` files alongside the audit log. **V2 features to verify**: `pg_audit_diff_backup` now returns a `volumeDrift` field (row count + size changes); `pg_audit_restore_backup` supports `restoreAs` for side-by-side non-destructive restore; and Code Mode calls through `pg_execute_code` that trigger destructive operations are also captured by the interceptor. When disabled, all 3 tools return `{success: false, error: "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable."}`.
 
 Note: The isError flag propagation issue has been fixed. P154 structured errors (`{success: false, error: "..."}`) now return as parseable JSON objects via direct tool calls — not as raw MCP error strings. During error path testing, verify this: if a direct tool call for a nonexistent schema/table returns a raw error string instead of a JSON object with `success` and `error` fields, report it as ❌.
 
@@ -76,7 +76,7 @@ All tools must return errors as structured objects instead of throwing. A thrown
 }
 ```
 
-The enriched `ErrorResponse` from `formatHandlerError` always includes `success`, `error`, `code`, `category`, and `recoverable`. Optional fields `suggestion` and `details` may also be present. Some tools include additional context fields (e.g., `pg_transaction_execute` includes `statementsExecuted`, `failedStatement`, `autoRolledBack`). These are acceptable as long as `success: false` and `error` are always present.
+The enriched `ErrorResponse` from `formatHandlerErrorResponse` always includes `success`, `error`, `code`, `category`, and `recoverable`. Optional fields `suggestion` and `details` may also be present. Some tools include additional context fields (e.g., `pg_transaction_execute` includes `statementsExecuted`, `failedStatement`, `autoRolledBack`). These are acceptable as long as `success: false` and `error` are always present.
 
 ### Handler Error vs MCP Error — How to Distinguish
 
@@ -104,7 +104,7 @@ The MCP error case means the handler is missing a `try/catch` block. When testin
 
 Calling a tool with wrong parameter types or missing required fields triggers a Zod validation error. If the handler has no outer `try/catch`, this surfaces as a raw MCP error. Test every tool with `{}` (empty params) if it has required parameters — the response must be a handler error, not an MCP error.
 
-**Error message format matters:** Zod `.refine()` failures produce a `ZodError` whose `.message` property is a **raw JSON array** of Zod issues (e.g., `[{"code":"custom","message":"..."}]`). If the handler catches the error with `error.message` instead of routing through `formatHandlerError`, this raw JSON leaks as the error string. All handlers must route through `formatHandlerError`, which duck-types the `.issues` array and produces clean `Validation error: name (or table alias) is required; Validation error: columns must not be empty` messages. If you see a raw JSON array in an error message, report it as ❌.
+**Error message format matters:** Zod `.refine()` failures produce a `ZodError` whose `.message` property is a **raw JSON array** of Zod issues (e.g., `[{"code":"custom","message":"..."}]`). If the handler catches the error with `error.message` instead of routing through `formatHandlerErrorResponse`, this raw JSON leaks as the error string. All handlers must route through `formatHandlerErrorResponse`, which duck-types the `.issues` array and produces clean `Validation error: name (or table alias) is required; Validation error: columns must not be empty` messages. If you see a raw JSON array in an error message, report it as ❌.
 
 **Zod refinement leak pattern:** The Split Schema pattern uses `.partial()` on input schemas so the SDK accepts `{}`. But `.partial()` only makes keys **optional** — it does NOT strip refinements like `.min(1)`, `.max(90)`, or `.min(-90).max(90)`. This applies to **ALL types** — strings, arrays, AND numbers:
 
@@ -112,14 +112,14 @@ Calling a tool with wrong parameter types or missing required fields triggers a 
 - `z.array().min(1)` + empty `[]` → SDK rejects with raw MCP `-32602`
 - `z.number().min(-90).max(90)` + value `91` → SDK rejects with raw MCP `-32602`
 
-**Fix:** Remove ALL `.min(N)` / `.max(N)` refinements from the schema and validate inside the handler instead. Optional fields with `.default()` are safe because the default satisfies the constraint.
+**Fix:** Remove `.min(N)` / `.max(N)` refinements from general Base schemas and validate inside the handler instead. Exception (`AGENTS.md` Rule 3): scalar numeric loop/allocation/`LIMIT` parameters keep explicit `.int().min(1).max(...)` + `Number.isSafeInteger` caps on Base schemas. Optional fields with `.default()` are safe because the default satisfies the constraint.
 
 **Required enum coercion pattern:** For **optional** enum params with defaults, `z.preprocess(coercer, z.enum([...]).optional().default(...))` works — the coercer returns `undefined` for invalid values → the `.default()` kicks in. For **required** enum params (no `.optional().default(...)`), this pattern **fails**: the SDK's `.partial()` wraps the preprocess in `.optional()`, but the inner `z.enum()` still rejects `undefined` → raw MCP `-32602`. **Fix:** Use `z.string()` in the schema and validate the enum inside the handler's `try/catch`, returning a structured error.
 
 **What to report:**
 
 - If a tool call returns a raw MCP error (no JSON body with `success` field), report it as ❌ with the tool name and the raw error message
-- If a tool returns `{success: false, error: "..."}` but the error string is a raw Zod JSON array (starts with `[{`), report as ❌ (handler uses `error.message` instead of `formatHandlerError`)
+- If a tool returns `{success: false, error: "..."}` but the error string is a raw Zod JSON array (starts with `[{`), report as ❌ (handler uses `error.message` instead of `formatHandlerErrorResponse`)
 - If a tool returns `{success: false, error: "Validation error: ..."}` with clean human-readable text, that is the correct behavior — do not report it as a failure
 - If a tool returns a successful response for an obviously invalid input (e.g., nonexistent table returns `{success: true}`), report it as ⚠️
 
@@ -134,11 +134,11 @@ All tools use the Split Schema pattern: a plain `z.object()` Base schema for MCP
 
 ## P154 Object Existence Verification
 
-All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerError`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in `test-group-tools.md`.
+All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerErrorResponse`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in this checklist.
 
 For each P154 test, verify that calling with a nonexistent table (e.g., `table: "nonexistent_table_xyz"`) returns a handler error like `{success: false, error: "Table \"public.nonexistent_table_xyz\" does not exist"}` rather than a raw MCP error. Also verify that a nonexistent schema (e.g., `table: "fake_schema.users"`) produces a similarly clear handler error.
 
-Key PostgreSQL error codes that should be intercepted by `formatHandlerError` (not leaked as raw errors):
+Key PostgreSQL error codes that should be intercepted by `formatHandlerErrorResponse` (not leaked as raw errors):
 
 | PG Error Code | Meaning             | Expected Structured Message       |
 | ------------- | ------------------- | --------------------------------- |
@@ -160,8 +160,8 @@ During testing, check for these inconsistencies across tool groups:
 1. **Throw-vs-return**: If a tool throws a raw error instead of returning `{success: false}`, report as ❌. Document which tool groups have the worst raw-error leakage.
 2. **Error field name**: All `{ success: false }` error responses should use `error` as the field name. If a tool uses a different field name for error context in a failure response, report as ⚠️.
 3. **Zod validation leaks**: If calling a tool with an invalid enum value or missing required field produces a raw MCP `-32602` Zod validation error instead of a structured response, report as ❌. This indicates the Zod schema is rejecting the input at the MCP framework level before the handler's `try/catch` can intercept.
-4. **Missing `formatHandlerError` wrapping**: postgres-mcp has a centralized `formatHandlerError` helper. If a handler catches errors but returns ad-hoc messages instead of using the centralized formatter, report which handler and the ad-hoc message pattern.
-5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `grep_search` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
+4. **Missing `formatHandlerErrorResponse` wrapping**: postgres-mcp has a centralized `formatHandlerErrorResponse` helper. If a handler catches errors but returns ad-hoc messages instead of using the centralized formatter, report which handler and the ad-hoc message pattern.
+5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `rg` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
 6. **Inline output schemas**: If any tool defines `outputSchema: z.object({...})` inline in the handler file instead of importing a named schema from the `schemas/` directory, report as ⚠️. All output schemas must live in the appropriate `schemas/` directory with named exports.
 
 ## Error Path Testing Checklist
@@ -205,22 +205,22 @@ DROP TABLE IF EXISTS temp_my_test_table;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in src/constants/server-instructions/*.md and runtime hints
 
 ### After Testing
 
-1. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `sessionTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive tool call.
+1. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `summary.totalTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive tool call.
 2. **Cleanup**: Confirm all `temp_*` tables and temporary testing data are removed including any files created during testing.
 3. **Fix EVERY finding** — not just ❌ Fails, but also ⚠️ Issues including behavioral improvements, missing warnings, error code consistency, inaccuracies in the files listed below, and 📦 Payload problems (responses that should be truncated or offer a `limit` param).
 4. **Read `code-map.md` before making changes and make all changes consistent with other tools.**
 5. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -253,12 +253,12 @@ backup Tool Group (12 tools +1 for code mode)
 4. `pg_copy_export({table: "test_products", format: "text"})` → verify tab-delimited output
 5. `pg_create_backup_plan({frequency: "daily", retention: 7})` → verify `{strategy}` present
 6. `pg_restore_command({filename: "backup.dump", database: "testdb"})` → verify `{command}` present
-7. 🔴 `pg_restore_command({})` → `{success: false, error: "..."}` (missing required `backupFile`)
+7. 🔴 `pg_restore_command({})` → `{success: false, error: "..."}` (missing required `backupFile` / `filename` alias)
 8. 🔴 `pg_backup_physical({})` → `{success: false, error: "..."}` (missing required `targetDir`)
 
 **Audit backup tools (require `--audit-backup` enabled on test server):**
 
-> These 3 tools return `{success: false, error: "Audit backup not enabled"}` when `--audit-backup` is not set.
+> These 3 tools return `{success: false, error: "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.", code, category, suggestion, recoverable}` when `--audit-backup` is not set.
 
 9. Setup: `pg_create_table({name: "temp_backup_test", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})`, then `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Alice"}, {name: "Bob"}]})`
 10. `pg_truncate({table: "temp_backup_test"})` → triggers snapshot creation; verify `{success: true}`
@@ -269,10 +269,10 @@ backup Tool Group (12 tools +1 for code mode)
 **Audit diff workflow (V2 — volumeDrift):**
 
 14. After item 10: `pg_write_query({sql: "ALTER TABLE temp_backup_test ADD COLUMN drift_col TEXT"})` → introduces schema drift
-15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 5 rows vs 2 at snapshot time)
+15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
 16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
-    - `volumeDrift` object present (Note: `rowCountSnapshot` and `rowCountCurrent` may be omitted if table is unanalyzed, but `sizeBytesSnapshot` and `summary` should be present)
+    - `volumeDrift` object present (Note: `rowCountSnapshot` is omitted if `-1` at snapshot time; `rowCountCurrent` falls back to `SELECT count(*)::int` when live `reltuples` is `-1` and is omitted only if unavailable; `sizeBytesSnapshot` and `summary` should be present)
     - `hasDrift: true`
 17. 🔴 `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
 
@@ -287,31 +287,18 @@ backup Tool Group (12 tools +1 for code mode)
 21. 🔴 `pg_audit_restore_backup({filename: "nonexistent_snapshot_xyz.json", confirm: true})` → `{success: false, error: "..."}` handler error
 22. 🔴 `pg_audit_restore_backup({filename: <valid filename>})` without `confirm` → `{success: false, error: "..."}` (confirm required)
 
-**Code Mode audit coverage (Audit Interceptor integration):**
-
-23. `pg_execute_code({code: "await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); await pg.core.createTable({name: 'temp_codemode_audit', columns: [{name: 'id', type: 'SERIAL', primaryKey: true}]}); await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); return 'done'"})` → verify `{result: "done"}` then:
-24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify `count >= 1`; snapshots from Code Mode sandbox should appear with `tool: "pg_execute_code"` and a `target` matching `temp_codemode_audit`
-
-**Zod validation / disabled-state error paths (🔴):**
-
-25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
-26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
-
-**Code mode parity:**
-
-27. `pg_execute_code({code: "return await pg.backup.help()"})` → verify lists audit backup methods (`listBackups`, `diffBackup`, `restoreBackup`)
-28. `pg_execute_code({code: "return await pg.backup.listBackups()"})` → verify same structure as item 13
+*(Code Mode audit coverage and `pg.backup.*` parity checks live in `../test-tool-groups-codemode/test-tool-group-codemode-backup.md`.)*
 
 **Cleanup:**
 
-29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
-30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
+23. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
+24. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import()` → verify happy path expected behavior
-32. 🔴 `pg_copy_import({})` → verify structured P154 error response or valid defaults
-33. `pg_dump_schema()` → verify happy path expected behavior
-34. 🔴 `pg_dump_schema({})` → verify structured P154 error response or valid defaults
-35. `pg_restore_validate()` → verify happy path expected behavior
-36. 🔴 `pg_restore_validate({})` → verify structured P154 error response or valid defaults
-37. `pg_backup_schedule_optimize()` → verify happy path expected behavior
-38. 🔴 `pg_backup_schedule_optimize({})` → verify structured P154 error response or valid defaults
+25. `pg_copy_import({table: "test_products", filePath: "/nonexistent/import.csv"})` → verify generated `COPY FROM` command (filesystem existence is not checked unless `allowedIoRoots` rejects the path)
+26. 🔴 `pg_copy_import({})` → `{success: false, error, code, category, suggestion, recoverable}` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
+27. `pg_dump_schema()` → verify `{success: true, command: "..."}` (`pg_dump` command output)
+28. 🔴 `pg_dump_schema({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error (P154)
+29. `pg_restore_validate({backupFile: "backup.dump"})` → verify structured validation command/result
+30. 🔴 `pg_restore_validate({})` → `{success: false, error, code, category, suggestion, recoverable}` (missing required `backupFile`)
+31. `pg_backup_schedule_optimize()` → verify `{success: true}` schedule recommendations (`BackupScheduleOptimizeSchema` takes `{}`)
+32. 🔴 `pg_backup_schedule_optimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)

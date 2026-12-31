@@ -49,7 +49,7 @@ export interface AdapterCapabilities {
 }
 
 /**
- * MCP Tool Annotations (SDK 1.25+)
+ * MCP Tool Annotations (MCP SDK v2.5+)
  * Provides metadata hints about tool behavior to help clients
  * present and manage tools appropriately.
  */
@@ -62,12 +62,14 @@ export interface ToolAnnotations {
   destructiveHint?: boolean;
   /** Repeated calls with same args have no additional effect */
   idempotentHint?: boolean;
-  /** Tool may interact with external systems (default: false) */
+  /** Tool may interact with external systems (default: true) */
   openWorldHint?: boolean;
+  /** Tool accesses or exposes sensitive/privileged metadata or internal structures */
+  sensitiveHint?: boolean;
 }
 
 /**
- * MCP Tool Icon (SDK 1.25+)
+ * MCP Tool Icon (MCP SDK v2.5+)
  * Visual representation of a tool for display in client UIs.
  */
 export interface ToolIcon {
@@ -92,7 +94,7 @@ export interface ToolDefinition {
   /** Tool group for filtering */
   group: ToolGroup;
 
-  /** Searchable tags for tool discovery (used by lazy hydration) */
+  /** Searchable tags for tool discovery */
   tags?: string[];
 
   /** Zod schema for input validation */
@@ -133,12 +135,18 @@ export interface ResourceDefinition {
   /** MCP Resource Annotations for behavior hints */
   annotations?: ResourceAnnotations;
 
+  /** SEP-2549 cache TTL hint in milliseconds (0 = no-store/live) */
+  ttlMs?: number;
+
+  /** SEP-2549 cache visibility scope ("private" fail-closed default for DB/audit resources) */
+  cacheScope?: "public" | "private";
+
   /** Resource handler */
   handler: (uri: string, context: RequestContext) => Promise<unknown>;
 }
 
 /**
- * MCP Resource Annotations (SDK 1.25+)
+ * MCP Resource Annotations (MCP SDK v2.5+)
  * Provides metadata hints about resource content to help clients
  * manage and display resources appropriately.
  */

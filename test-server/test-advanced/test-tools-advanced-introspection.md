@@ -6,9 +6,9 @@
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests, run any other test files, or do anything other than these tests. Ignore distractions in terminal from work being done in other thread.
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
-- Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
+- Allow me to handle Lint, typecheck, Vitest, and Playwright. Restart or refresh the MCP client cache manually after server rebuilds.
 - If you have trouble saving task.md because it already exists, use a different filename.
-- Please let me handle checking lint, typecheck, vitest, and playwright. You cannot restart the server in antigravity as the cache has to be refreshed manually.
+- Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 
 ## Code Mode Execution
 
@@ -24,19 +24,20 @@ The test database (`postgres`) contains these tables:
 | `test_orders`       | 20   | id, product_id (FK), quantity, total_price, status                                 | —                        | Core, Stats, Trans    |
 | `test_jsonb_docs`   | 3    | id                                                                                 | metadata, settings, tags | JSONB (20 tools)      |
 | `test_articles`     | 3    | id, title, body, search_vector (TSVECTOR)                                          | —                        | Text                  |
-| `test_measurements` | 500  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
-| `test_embeddings`   | 50   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
-| `test_locations`    | 5    | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
+| `test_measurements` | 640  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
+| `test_embeddings`   | 75   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
+| `test_locations`    | 25   | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
 | `test_users`        | 3    | id, username (CITEXT), email (CITEXT)                                              | —                        | Citext (6 tools)      |
 | `test_categories`   | 6    | id, name, path (LTREE)                                                             | —                        | Ltree (8 tools)       |
 | `test_secure_data`  | 0    | id, user_id, sensitive_data (BYTEA), created_at                                    | —                        | pgcrypto (9 tools)    |
 | `test_events`       | 100  | id, event_type, event_date, payload (JSONB) — PARTITION BY RANGE                   | payload                  | Partitioning, Partman |
-| `test_logs`         | 0    | id, log_level, message, created_at — PARTITION BY RANGE                            | —                        | Partman               |
+| `test_logs`         | 50   | id, log_level, message, created_at — PARTITION BY RANGE                            | —                        | Partman               |
 | `test_departments`  | 3    | id, name, budget                                                                   | —                        | Introspection         |
 | `test_employees`    | 5    | id, name, department_id (FK CASCADE), manager_id (FK self-ref SET NULL), hire_date | —                        | Introspection         |
 | `test_projects`     | 2    | id, name, lead_id (FK SET NULL), department_id (FK RESTRICT)                       | —                        | Introspection         |
 | `test_assignments`  | 3    | id, employee_id (FK CASCADE), project_id (FK CASCADE), role — UNIQUE(emp,proj)     | —                        | Introspection         |
 | `test_audit_log`    | 3    | entry_id (no PK!), employee_id (FK, no index!), action, created_at                 | —                        | Introspection         |
+| `test_documents`    | 5    | _id (TEXT PK), doc (JSONB)                                                         | doc                      | Docstore (9 tools)    |
 
 Schema objects: `test_schema`, `test_schema.order_seq` (starts at 1000), `test_order_summary` (view), `test_get_order_count()` (function).
 Indexes: `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_locations_geo` (GIST), `idx_categories_path` (GIST), HNSW on `test_embeddings.embedding`.
@@ -50,7 +51,7 @@ Indexes: `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_
 5. Report all failures, broken contracts, or deviations from defined standards (e.g., P154 object-existence, Split Schema validation leaks, or unoptimized payloads). Do NOT report or implement subjective "improvement opportunities" beyond these objective criteria. If the tool group meets all standards perfectly, state that 0 changes are required and stop.
 6. Do not mention what already works well or issues well documented in ServerInstructions and runtime hints which are already optimal
 7. **Error path testing**: For **every** tool, test at least **two** invalid inputs: (a) a domain error (nonexistent table, invalid column, bad parameter value) and (b) a **Zod validation error** (call the tool with `{}` empty params if it has required parameters, or pass the wrong type). Both must return a **structured handler error** (`{success: false, error: "..."}`) — NOT a raw MCP error frame. See the "Structured Error Response Pattern" section below for how to distinguish the two. This is the most common deficiency found across tool groups.
-8. **Advanced Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md` in C:\Users\chris\Desktop\postgres-mcp\tmp. For EVERY tool in the advanced test categories, you must explicitly track completions. Do not proceed to the final summary until every check is marked with a ✅.
+8. **Advanced Strict Coverage Matrix**: You must create a markdown table tracking your progress in an agent scratch file (outside the repository). For EVERY tool in the advanced test categories, you must explicitly track completions. Do not proceed to the final summary until every check is marked with a ✅.
 9. **Scripting Efficiency**: You should bundle multiple tool checks into a single `pg_execute_code` call to save LLM context window tokens. Use conditional checks to aggregate errors and return a `failures` array.
 10. **Pacing**: Test up to an entire tool group in a single script if feasible, but limit scripts to ~10-15 steps to remain manageable. Report the aggregated results, update your matrix, and move to the next group.
 11. **Deterministic checklist first**: Complete ALL items in the Deterministic Checklist below using Code Mode before moving to the Strict Coverage Matrix exploration.
@@ -72,7 +73,7 @@ All tools must return errors as structured objects instead of throwing. A thrown
 }
 ```
 
-The enriched `ErrorResponse` from `formatHandlerError` always includes `success`, `error`, `code`, `category`, and `recoverable`. Optional fields `suggestion` and `details` may also be present. Some tools include additional context fields (e.g., `pg_transaction_execute` includes `statementsExecuted`, `failedStatement`, `autoRolledBack`). These are acceptable as long as `success: false` and `error` are always present.
+The enriched `ErrorResponse` from `formatHandlerErrorResponse` always includes `success`, `error`, `code`, `category`, and `recoverable`. Optional fields `suggestion` and `details` may also be present. Some tools include additional context fields (e.g., `pg_transaction_execute` includes `statementsExecuted`, `failedStatement`, `autoRolledBack`). These are acceptable as long as `success: false` and `error` are always present.
 
 ### Handler Error vs MCP Error — How to Distinguish
 
@@ -100,7 +101,7 @@ The MCP error case means the handler is missing a `try/catch` block. When testin
 
 Calling a tool with wrong parameter types or missing required fields triggers a Zod validation error. If the handler has no outer `try/catch`, this surfaces as a raw MCP error. Test every tool with `{}` (empty params) if it has required parameters — the response must be a handler error, not an MCP error.
 
-**Error message format matters:** Zod `.refine()` failures produce a `ZodError` whose `.message` property is a **raw JSON array** of Zod issues (e.g., `[{"code":"custom","message":"..."}]`). If the handler catches the error with `error.message` instead of routing through `formatHandlerError`, this raw JSON leaks as the error string. All handlers must route through `formatHandlerError`, which duck-types the `.issues` array and produces clean `Validation error: name (or table alias) is required; Validation error: columns must not be empty` messages. If you see a raw JSON array in an error message, report it as ❌.
+**Error message format matters:** Zod `.refine()` failures produce a `ZodError` whose `.message` property is a **raw JSON array** of Zod issues (e.g., `[{"code":"custom","message":"..."}]`). If the handler catches the error with `error.message` instead of routing through `formatHandlerErrorResponse`, this raw JSON leaks as the error string. All handlers must route through `formatHandlerErrorResponse`, which duck-types the `.issues` array and produces clean `Validation error: name (or table alias) is required; Validation error: columns must not be empty` messages. If you see a raw JSON array in an error message, report it as ❌.
 
 **Zod refinement leak pattern:** The Split Schema pattern uses `.partial()` on input schemas so the SDK accepts `{}`. But `.partial()` only makes keys **optional** — it does NOT strip refinements like `.min(1)`, `.max(90)`, or `.min(-90).max(90)`. This applies to **ALL types** — strings, arrays, AND numbers:
 
@@ -108,14 +109,14 @@ Calling a tool with wrong parameter types or missing required fields triggers a 
 - `z.array().min(1)` + empty `[]` → SDK rejects with raw MCP `-32602`
 - `z.number().min(-90).max(90)` + value `91` → SDK rejects with raw MCP `-32602`
 
-**Fix:** Remove ALL `.min(N)` / `.max(N)` refinements from the schema and validate inside the handler instead. Optional fields with `.default()` are safe because the default satisfies the constraint.
+**Fix:** Remove `.min(N)` / `.max(N)` refinements from general Base schemas and validate inside the handler instead. Exception (`AGENTS.md` Rule 3): scalar numeric loop/allocation/`LIMIT` parameters keep explicit `.int().min(1).max(...)` + `Number.isSafeInteger` caps on Base schemas. Optional fields with `.default()` are safe because the default satisfies the constraint.
 
 **Required enum coercion pattern:** For **optional** enum params with defaults, `z.preprocess(coercer, z.enum([...]).optional().default(...))` works — the coercer returns `undefined` for invalid values → the `.default()` kicks in. For **required** enum params (no `.optional().default(...)`), this pattern **fails**: the SDK's `.partial()` wraps the preprocess in `.optional()`, but the inner `z.enum()` still rejects `undefined` → raw MCP `-32602`. **Fix:** Use `z.string()` in the schema and validate the enum inside the handler's `try/catch`, returning a structured error.
 
 **What to report:**
 
 - If a tool call returns a raw MCP error (no JSON body with `success` field), report it as ❌ with the tool name and the raw error message
-- If a tool returns `{success: false, error: "..."}` but the error string is a raw Zod JSON array (starts with `[{`), report as ❌ (handler uses `error.message` instead of `formatHandlerError`)
+- If a tool returns `{success: false, error: "..."}` but the error string is a raw Zod JSON array (starts with `[{`), report as ❌ (handler uses `error.message` instead of `formatHandlerErrorResponse`)
 - If a tool returns `{success: false, error: "Validation error: ..."}` with clean human-readable text, that is the correct behavior — do not report it as a failure
 - If a tool returns a successful response for an obviously invalid input (e.g., nonexistent table returns `{success: true}`), report it as ⚠️
 
@@ -130,11 +131,11 @@ All tools use the Split Schema pattern: a plain `z.object()` Base schema for MCP
 
 ## P154 Object Existence Verification
 
-All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerError`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in `test-group-tools.md`.
+All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerErrorResponse`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in `../test-tool-groups/*.md`.
 
 For each P154 test, verify that calling with a nonexistent table (e.g., `table: "nonexistent_table_xyz"`) returns a handler error like `{success: false, error: "Table \"public.nonexistent_table_xyz\" does not exist"}` rather than a raw MCP error. Also verify that a nonexistent schema (e.g., `table: "fake_schema.users"`) produces a similarly clear handler error.
 
-Key PostgreSQL error codes that should be intercepted by `formatHandlerError` (not leaked as raw errors):
+Key PostgreSQL error codes that should be intercepted by `formatHandlerErrorResponse` (not leaked as raw errors):
 
 | PG Error Code | Meaning             | Expected Structured Message       |
 | ------------- | ------------------- | --------------------------------- |
@@ -156,8 +157,8 @@ During testing, check for these inconsistencies across tool groups:
 1. **Throw-vs-return**: If a tool throws a raw error instead of returning `{success: false}`, report as ❌. Document which tool groups have the worst raw-error leakage.
 2. **Error field name**: All `{ success: false }` error responses should use `error` as the field name. If a tool uses a different field name for error context in a failure response, report as ⚠️.
 3. **Zod validation leaks**: If calling a tool with an invalid enum value or missing required field produces a raw MCP `-32602` Zod validation error instead of a structured response, report as ❌. This indicates the Zod schema is rejecting the input at the MCP framework level before the handler's `try/catch` can intercept.
-4. **Missing `formatHandlerError` wrapping**: postgres-mcp has a centralized `formatHandlerError` helper. If a handler catches errors but returns ad-hoc messages instead of using the centralized formatter, report which handler and the ad-hoc message pattern.
-5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `grep_search` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
+4. **Missing `formatHandlerErrorResponse` wrapping**: postgres-mcp has a centralized `formatHandlerErrorResponse` helper. If a handler catches errors but returns ad-hoc messages instead of using the centralized formatter, report which handler and the ad-hoc message pattern.
+5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `rg` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
 6. **Inline output schemas**: If any tool defines `outputSchema: z.object({...})` inline in the handler file instead of importing a named schema from the `schemas/` directory, report as ⚠️. All output schemas must live in the appropriate `schemas/` directory with named exports.
 
 ## Error Path Testing Checklist
@@ -201,7 +202,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in src/constants/server-instructions/*.md and runtime hints
 
 ### After Testing
 
@@ -209,18 +210,18 @@ DROP TABLE IF EXISTS stress_my_test_table;
 2. **Fix EVERY finding** — not just ❌ Fails, but also ⚠️ Issues including behavioral improvements, missing warnings, error code consistency, 📦 Payload problems (responses that should be truncated or offer a `limit` param) and files listed below. All changes MUST be consistent with other postgres-mcp tools and `code-map.md`
 3. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
-   - This prompt (`test-tools-codemode.md`) and group file (`test-group-tools-codemode.md`)
+   - This checklist
 4. Update the changelog with any changes made (being careful not to create duplicate headers), and commit without pushing.
-5. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `sessionTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive Code Mode execution block.
+5. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `summary.totalTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive Code Mode execution block.
 6. Stop and briefly summarize the testing results and fixes, **ensuring the total token count is prominently displayed.**
 
 ---
 
 ## introspection Group Advanced Tests
 
-> **Note:** Basic checklist tests (in `test-group-tools.md`) already cover happy paths: default dependency graph, topological sort both directions, DELETE cascade on `test_departments`, `compact: true` snapshot, constraint analysis defaults, and simple migration risk statements. This category focuses on **filtering, comparative, and degenerate-input** scenarios not covered there.
+> **Note:** Basic checklist tests (in `../test-tool-groups/*.md`) already cover happy paths: default dependency graph, topological sort both directions, DELETE cascade on `test_departments`, `compact: true` snapshot, constraint analysis defaults, and simple migration risk statements. This category focuses on **filtering, comparative, and degenerate-input** scenarios not covered there.
 
 ### introspection Group Tools (6 +1 code mode)
 
@@ -234,59 +235,59 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 ### Category 1: Dependency Graph Filtering
 
-1. `pg_dependency_graph({excludeExtensionSchemas: false})` → expect more nodes than default (default excludes cron/topology/tiger). Count nodes and compare
-2. `pg_dependency_graph({excludeExtensionSchemas: true})` → count nodes, verify < test 1
-3. `pg_dependency_graph({includeRowCounts: false})` → verify node objects do NOT have `rowCount` field
-4. `pg_dependency_graph({includeRowCounts: true})` → verify node objects HAVE `rowCount` field with numeric values
-5. `pg_dependency_graph({schema: "test_schema"})` → verify only `test_schema` objects in graph (or empty if no FKs in that schema)
+1. `pg.introspection.dependencyGraph({excludeExtensionSchemas: false})` → expect more nodes than default (default excludes cron/topology/tiger). Count nodes and compare
+2. `pg.introspection.dependencyGraph({excludeExtensionSchemas: true})` → count nodes, verify < test 1
+3. `pg.introspection.dependencyGraph({includeRowCounts: false})` → verify node objects do NOT have `rowCount` field
+4. `pg.introspection.dependencyGraph({includeRowCounts: true})` → verify node objects HAVE `rowCount` field with numeric values
+5. `pg.introspection.dependencyGraph({schema: "test_schema"})` → verify only `test_schema` objects in graph (or empty if no FKs in that schema)
 
 ### Category 2: Topological Sort Completeness
 
-6. `pg_topological_sort({direction: "create"})` → verify isolated tables (no FK, e.g., `test_articles`, `test_measurements`) appear in order at level 0 and structurally omit their `dependencies` array (for token efficiency)
-7. `pg_topological_sort({direction: "drop"})` → verify same isolated tables still appear (direction shouldn't lose tables)
+6. `pg.introspection.topologicalSort({direction: "create"})` → verify isolated tables (no FK, e.g., `test_articles`, `test_measurements`) appear in order at level 0 and structurally omit their `dependencies` array (for token efficiency)
+7. `pg.introspection.topologicalSort({direction: "drop"})` → verify same isolated tables still appear (direction shouldn't lose tables)
 8. Compare create vs drop: count of tables should be identical in both directions
-9. `pg_topological_sort({excludeExtensionSchemas: false})` → verify more tables than with `true`
+9. `pg.introspection.topologicalSort({excludeExtensionSchemas: false})` → verify more tables than with `true`
 
 ### Category 3: Cascade Simulator Comparative
 
 Run all three operation types on `test_departments` and compare:
 
-10. `pg_cascade_simulator({table: "test_departments", operation: "DELETE"})` → capture `severity` and `affectedTables` count. Expect RESTRICT block from `test_projects` and NO ACTION block from `test_audit_log` (via employees)
-11. `pg_cascade_simulator({table: "test_departments", operation: "DROP"})` → expect higher severity than DELETE (DROP force-cascades regardless of FK rules). All dependent tables affected
-12. `pg_cascade_simulator({table: "test_departments", operation: "TRUNCATE"})` → expect similar severity to DROP (TRUNCATE also force-cascades)
+10. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "DELETE"})` → capture `severity` and `affectedTables` count. Expect RESTRICT block from `test_projects` and NO ACTION block from `test_audit_log` (via employees)
+11. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "DROP"})` → expect higher severity than DELETE (DROP force-cascades regardless of FK rules). All dependent tables affected
+12. `pg.introspection.cascadeSimulator({table: "test_departments", operation: "TRUNCATE"})` → expect similar severity to DROP (TRUNCATE also force-cascades)
 13. Verify: DROP and TRUNCATE `severity` should be `"critical"` when dependent tables exist
 14. Verify: DELETE should show `blockingActions` in stats (NO ACTION + RESTRICT FKs)
 
 ### Category 4: Cascade Simulator Self-Reference
 
-15. `pg_cascade_simulator({table: "test_employees", operation: "DELETE"})` → verify self-referencing FK (`manager_id → id`, SET NULL) is handled without infinite recursion
+15. `pg.introspection.cascadeSimulator({table: "test_employees", operation: "DELETE"})` → verify self-referencing FK (`manager_id → id`, SET NULL) is handled without infinite recursion
 16. Verify `test_employees` appears in affected tables (from `test_assignments` CASCADE and `test_audit_log` NO ACTION), but self-reference doesn't cause circular explosion
 17. Verify `test_departments` does NOT appear in affected tables (employees→departments FK is "from" employees, not "to")
 
 ### Category 5: Constraint Analysis Selective Checks
 
-18. `pg_constraint_analysis({checks: ["missing_pk"]})` → verify ONLY missing PK findings returned (should find `test_audit_log`). No unindexed FK findings in results
-19. `pg_constraint_analysis({checks: ["unindexed_fk"]})` → verify ONLY unindexed FK findings returned (should find `test_audit_log.employee_id`). No missing PK findings
-20. `pg_constraint_analysis({checks: ["missing_pk", "unindexed_fk"]})` → verify both types present
-21. `pg_constraint_analysis({checks: ["redundant"]})` → verify only redundant constraint findings (may be empty in test DB)
+18. `pg.introspection.constraintAnalysis({checks: ["missing_pk"]})` → verify ONLY missing PK findings returned (should find `test_audit_log`). No unindexed FK findings in results
+19. `pg.introspection.constraintAnalysis({checks: ["unindexed_fk"]})` → verify ONLY unindexed FK findings returned (should find `test_audit_log.employee_id`). No missing PK findings
+20. `pg.introspection.constraintAnalysis({checks: ["missing_pk", "unindexed_fk"]})` → verify both types present
+21. `pg.introspection.constraintAnalysis({checks: ["redundant"]})` → verify only redundant constraint findings (may be empty in test DB)
 
 ### Category 6: Migration Risks Multi-Statement
 
-22. `pg_migration_risks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date", "ALTER TABLE test_orders ADD COLUMN notes TEXT", "DROP TABLE test_assignments CASCADE"]})` → verify each statement gets its own risk entry. DROP COLUMN and DROP TABLE CASCADE should be higher risk than ADD COLUMN
+22. `pg.introspection.migrationRisks({statements: ["ALTER TABLE test_employees DROP COLUMN hire_date", "ALTER TABLE test_orders ADD COLUMN notes TEXT", "DROP TABLE test_assignments CASCADE"]})` → verify each statement gets its own risk entry. DROP COLUMN and DROP TABLE CASCADE should be higher risk than ADD COLUMN
 23. Verify response `risks` array has 3 entries (one per statement)
 24. Verify `summary` aggregates all risks
 
 ### Category 7: Migration Risks Idempotent DDL
 
-25. `pg_migration_risks({statements: ["DROP TABLE IF EXISTS test_assignments"]})` → compare risk to unconditional `DROP TABLE test_assignments CASCADE`
-26. `pg_migration_risks({statements: ["CREATE TABLE IF NOT EXISTS test_new (id INT)"]})` → verify lower risk than unconditional CREATE (IF NOT EXISTS is safer)
-27. `pg_migration_risks({statements: ["SELECT 1"]})` → verify no risk or minimal risk for read-only statement
+25. `pg.introspection.migrationRisks({statements: ["DROP TABLE IF EXISTS test_assignments"]})` → compare risk to unconditional `DROP TABLE test_assignments CASCADE`
+26. `pg.introspection.migrationRisks({statements: ["CREATE TABLE IF NOT EXISTS test_new (id INT)"]})` → verify lower risk than unconditional CREATE (IF NOT EXISTS is safer)
+27. `pg.introspection.migrationRisks({statements: ["SELECT 1"]})` → verify no risk or minimal risk for read-only statement
 
 ### Category 8: Schema Snapshot Cross-Schema
 
-28. `pg_schema_snapshot({schema: "test_schema"})` → verify returns only `test_schema` objects. Should include `order_seq` sequence
-29. `pg_schema_snapshot({schema: "test_schema", sections: ["sequences"]})` → verify only sequences section, containing `order_seq`
-30. `pg_schema_snapshot({schema: "nonexistent_schema_xyz"})` → expect structured error or empty snapshot (not crash)
+28. `pg.introspection.schemaSnapshot({schema: "test_schema"})` → verify returns only `test_schema` objects. Should include `order_seq` sequence
+29. `pg.introspection.schemaSnapshot({schema: "test_schema", sections: ["sequences"]})` → verify only sequences section, containing `order_seq`
+30. `pg.introspection.schemaSnapshot({schema: "nonexistent_schema_xyz"})` → expect structured error or empty snapshot (not crash)
 
 ### Final Cleanup
 

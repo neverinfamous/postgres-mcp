@@ -2,32 +2,34 @@
 
 ## Quick Access
 
-| Purpose         | Action                       |
-| --------------- | ---------------------------- |
-| Health check    | `pg_analyze_db_health` tool  |
-| Server info     | `pg_server_version` tool     |
-| Database schema | `postgres://schema` resource |
-| Audit & Tokens  | `postgres://audit` resource  |
-| Tool help       | `postgres://help` resource   |
+| Purpose          | Action                                |
+| ---------------- | ------------------------------------- |
+| Database schema  | `postgres://schema` resource          |
+| Table schema     | `postgres://table/{name}` template    |
+| Server health    | `postgres://health` resource          |
+| Capabilities     | `postgres://capabilities` resource    |
+| Audit & Tokens   | `postgres://audit` resource           |
+| Server Metrics   | `postgres://metrics` resource         |
+| Tool directory   | `postgres://help` resource            |
 
 ## Built-in Tools
 
-`pg_read_query`, `pg_write_query`, `pg_list_tables` — always available.
+`pg_read_query`, `pg_write_query`, `pg_list_tables`, `pg_describe_table` — core SQL and introspection operations.
 
-## Code Mode Sandbox (`pg_execute_code`)
+## Help Resources & Bundled Skills (SEP-2640)
 
-For multi-step data pipelines, complex validations, or token-heavy reads (like vector dimension data or large raw string outputs), ALWAYS use Code Mode. It provides a secure JavaScript execution sandbox with native `pg.*` proxy access, drastically reducing LLM token consumption by up to ~90% for loop operations and eliminating MCP transport latency.
+- Read `postgres://help` for the filter-aware JSON directory of enabled tool groups and tools.
+- Read `postgres://help/gotchas` for critical parameter rules, response shapes, and PostgreSQL pitfalls.
+- Read `postgres://help/{group}` for per-group parameter summaries and examples.
+- Bundled agent skills (`postgres`, `opentelemetry`, `datadog`) are served over MCP via `skills/list`, `skills/get`, and `skill://<name>/SKILL.md`.
 
-## Tool Groups Showcase (200+ Tools)
+## Subscriptions
 
-All tools are grouped by namespace in Code Mode (e.g. `pg.stats.*`, `pg.vector.*`).
-Some highlights include:
+Supports MCP `resources/subscribe` (stateful HTTP & stdio) for live change notifications:
+- `postgres://health`: Polled every 60 seconds when subscribed (notifies on status change).
+- `postgres://schema`, `postgres://tables`, `postgres://table/{name}`: Targeted, debounced notifications on DDL changes.
+- `postgres://insights`: Pull-only, per-principal isolated business insights memo (non-subscribable).
 
-- **Core Operations**: `core`, `transactions`, `migration`, `schema`
-- **Data Types**: `jsonb`, `text`, `vector`, `postgis`, `citext`, `ltree`
-- **Introspection/Health**: `introspection`, `monitoring`, `performance`, `kcache`
-- **Access Control**: `security`, `roles`
-- **Scale/Maintenance**: `partitioning`, `partman`, `cron`, `backup`, `admin`
-- **Analytics**: `stats`, `pgcrypto`
+## Structured Errors
 
-Review individual `server-instructions/{group}.md` for deep-dive examples and parameter aliases, or use `postgres://help` directly from the MCP.
+All tools return `{ success: false, error, code, category, suggestion, recoverable }` on failure (`isError: true`) — never raw unhandled exceptions.

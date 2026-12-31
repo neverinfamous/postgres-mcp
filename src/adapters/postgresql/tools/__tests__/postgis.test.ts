@@ -11,6 +11,7 @@ import {
   createMockRequestContext,
 } from "../../../../__tests__/mocks/index.js";
 import { getPostgisTools } from "../postgis/index.js";
+import { BufferSchema, IntersectionSchema } from "../../schemas/postgis/basic-spatial.js";
 
 describe("PostGIS Tools", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -46,7 +47,9 @@ describe("PostGIS Tools", () => {
 
   describe("pg_geometry_column", () => {
     it("should add geometry column with defaults", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       const result = (await tool!.handler(
@@ -67,7 +70,9 @@ describe("PostGIS Tools", () => {
     });
 
     it("should add geometry column with custom settings", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       await tool!.handler(
@@ -89,7 +94,7 @@ describe("PostGIS Tools", () => {
 
     it("should return alreadyExists when ifNotExists is true and column exists", async () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ column_name: "geom" }],
+        rows: [{ relkind: "r", col_exists: true }],
       });
 
       const tool = findTool("pg_geometry_column");
@@ -109,7 +114,9 @@ describe("PostGIS Tools", () => {
     });
 
     it("should accept tableName as alias for table", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       await tool!.handler(
@@ -257,7 +264,7 @@ describe("PostGIS Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("<= 1000"),
+        expect.stringContaining("ST_DWithin"),
         expect.anything(),
       );
     });
@@ -279,14 +286,13 @@ describe("PostGIS Tools", () => {
         mockContext,
       );
 
-      // Verify CTE structure is used
+      // Verify CTE structure and SARGable ST_DWithin pushdown
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("WITH distances AS"),
+        expect.stringContaining("WITH top_rows AS"),
         expect.anything(),
       );
-      // Verify filtering uses computed distance_meters column
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("WHERE distance_meters <="),
+        expect.stringContaining("ST_DWithin("),
         expect.anything(),
       );
     });
@@ -530,7 +536,7 @@ describe("PostGIS Tools", () => {
         rows: [{ "?column?": 1 }],
       }); // Table exists
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: true }],
+        rows: [{ relkind: "i" }],
       });
 
       const tool = findTool("pg_spatial_index");
@@ -908,7 +914,7 @@ describe("PostGIS Tools", () => {
     describe("pg_geometry_column edge cases", () => {
       it("should error if without ifNotExists: true and column exists", async () => {
         mockAdapter.executeQuery.mockResolvedValueOnce({
-          rows: [{ column_name: "c" }],
+          rows: [{ relkind: "r", col_exists: true }],
         }); // check Result
         const tool = findTool("pg_geometry_column");
         const result = (await tool!.handler(
@@ -955,14 +961,16 @@ describe("PostGIS Tools", () => {
         mockAdapter.executeQuery.mockResolvedValueOnce({
           rows: [{ column_name: "id" }],
         }); // colQuery
-        mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] }); // actual query
+        mockAdapter.executeQuery.mockResolvedValueOnce({
+          rows: [{ id: 1 }, { id: 2 }],
+        }); // limit + 1 rows -> truncated
         mockAdapter.executeQuery.mockResolvedValueOnce({
           rows: [{ cnt: 100 }],
         }); // count query
 
         const tool = findTool("pg_buffer");
         const result = (await tool!.handler(
-          { table: "t", column: "c", distance: 10, limit: 10 },
+          { table: "t", column: "c", distance: 10, limit: 1 },
           mockContext,
         )) as any;
         expect(result.truncated).toBe(true);
@@ -991,7 +999,9 @@ describe("PostGIS Tools", () => {
 
     describe("pg_bounding_box edge cases", () => {
       it("should error if table has no cols (does not exist)", async () => {
-        mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // colQuery empty
+        mockAdapter.executeQuery
+          .mockResolvedValueOnce({ rows: [] }) // colQuery empty
+          .mockResolvedValueOnce({ rows: [] }); // table existence check empty
         const tool = findTool("pg_bounding_box");
         const result = (await tool!.handler(
           {
@@ -1015,7 +1025,7 @@ describe("PostGIS Tools", () => {
           rows: [{ "?column?": 1 }],
         }); // Table exists
         mockAdapter.executeQuery.mockResolvedValueOnce({
-          rows: [{ exists: true }],
+          rows: [{ relkind: "i" }],
         }); // check Result
         const tool = findTool("pg_spatial_index");
         const result = (await tool!.handler(
@@ -1216,5 +1226,56 @@ describe("PostGIS standalone tools uncovered branches", () => {
 
     expect(result.simplified).toBe(true);
     expect(result.warning).toContain("collapsed to null");
+  });
+
+  it("enforces StrictSridSchema on IntersectionSchema and StrictLimitZeroToThousandSchema on BufferSchema (Pass 2 D1)", () => {
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 4326.5,
+      }).success,
+    ).toBe(false);
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 1e20,
+      }).success,
+    ).toBe(false);
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 4326,
+      }).success,
+    ).toBe(true);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: 0,
+      }).success,
+    ).toBe(true);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: 1001,
+      }).success,
+    ).toBe(false);
   });
 });

@@ -8,8 +8,10 @@ import { describe, it, expect } from "vitest";
 
 import {
   TOOL_GROUPS,
+  META_GROUPS,
   getAllToolNames,
   getToolGroup,
+  isMetaGroup,
   parseToolFilter,
   filterTools,
   getFilterSummary,
@@ -29,7 +31,7 @@ function groupSum(...groups: string[]): number {
 }
 
 describe("TOOL_GROUPS", () => {
-  it("should contain all 25 tool groups", () => {
+  it("should contain all 29 tool groups", () => {
     const expectedGroups = [
       "core",
       "transactions",
@@ -38,6 +40,10 @@ describe("TOOL_GROUPS", () => {
       "performance",
       "admin",
       "monitoring",
+      "replication",
+      "pgbouncer",
+      "patroni",
+      "pgbackrest",
       "backup",
       "schema",
       "vector",
@@ -58,7 +64,7 @@ describe("TOOL_GROUPS", () => {
       "docstore",
     ];
 
-    expect(Object.keys(TOOL_GROUPS)).toHaveLength(25);
+    expect(Object.keys(TOOL_GROUPS)).toHaveLength(29);
     for (const group of expectedGroups) {
       expect(TOOL_GROUPS).toHaveProperty(group);
     }
@@ -164,12 +170,12 @@ describe("parseToolFilter", () => {
   });
 
   it("should process rules left-to-right", () => {
-    // First enable core, then disable pg_read_query
-    // core(20) - 1 + codemode(1) = 20 (codemode auto-injected in whitelist mode)
+    // First enable core (20), then disable pg_read_query -> 19 (no silent codemode auto-injection)
     const config = parseToolFilter("+core,-pg_read_query");
     expect(config.enabledTools.has("pg_read_query")).toBe(false);
     expect(config.enabledTools.has("pg_write_query")).toBe(true);
-    expect(config.enabledTools.size).toBe(20); // core(20) - 1 + codemode(1)
+    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
+    expect(config.enabledTools.size).toBe(groupSum("core") - 1);
   });
 
   it("should handle whitespace in filter string", () => {
@@ -178,23 +184,32 @@ describe("parseToolFilter", () => {
     expect(config.enabledTools.has("pg_write_query")).toBe(false);
   });
 
-  // Codemode auto-injection tests
-  it("should auto-inject codemode when using a raw group filter", () => {
+  // Strict whitelist & codemode tests (v4.0: no silent pg_execute_code auto-injection)
+  it("should not silently auto-inject codemode when using a raw group filter", () => {
     const config = parseToolFilter("core");
+    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
+    expect(config.enabledTools.size).toBe(groupSum("core"));
+  });
+
+  it("should include codemode when explicitly requested alongside a group", () => {
+    const config = parseToolFilter("core,codemode");
     expect(config.enabledTools.has("pg_execute_code")).toBe(true);
-    expect(config.enabledTools.size).toBe(21); // core(20) + codemode(1)
+    expect(config.enabledTools.size).toBe(groupSum("core") + 1);
   });
 
-  it("should not inject codemode when explicitly excluded with -codemode", () => {
-    const config = parseToolFilter("core,-codemode");
-    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
-    expect(config.enabledTools.size).toBe(20); // core(20) only
+  it("should fail closed on unknown filter tokens", () => {
+    expect(() => parseToolFilter("-codemod_typo")).toThrow(
+      /Unknown tool, group, or preset/i,
+    );
   });
 
-  it("should not inject codemode when pg_execute_code explicitly excluded", () => {
-    const config = parseToolFilter("core,-pg_execute_code");
-    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
-    expect(config.enabledTools.size).toBe(20); // core(20) only
+  it("should fail closed on comma-only tool filters", () => {
+    expect(() => parseToolFilter(",")).toThrow(
+      /expected at least one non-empty rule/i,
+    );
+    expect(() => parseToolFilter(" , , ")).toThrow(
+      /expected at least one non-empty rule/i,
+    );
   });
 
   it("should not inject codemode when all tools are excluded", () => {
@@ -283,5 +298,22 @@ describe("getFilterSummary", () => {
     const summary = getFilterSummary(config);
     expect(summary).toContain("By group:");
     expect(summary).toContain("vector: 0/16");
+  });
+});
+
+describe("META_GROUPS", () => {
+  it("keeps every workload meta-group strictly <= 70 tools and resolves cleanly in parseToolFilter", () => {
+    const entries = Object.entries(META_GROUPS);
+    expect(entries.length).toBeGreaterThanOrEqual(12);
+
+    for (const [metaName, groups] of entries) {
+      expect(isMetaGroup(metaName)).toBe(true);
+      const config = parseToolFilter(metaName);
+      expect(
+        config.enabledTools.size,
+        `META_GROUP '${metaName}' (${groups.join(",")}) exceeded 70-tool limit`,
+      ).toBeLessThanOrEqual(70);
+      expect(config.enabledTools.size).toBeGreaterThan(0);
+    }
   });
 });

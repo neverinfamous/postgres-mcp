@@ -6,27 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupCitextPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_citext",
-    description:
-      "Complete guide for setting up case-insensitive text columns with citext for emails, usernames, and tags.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: email, username, tags, domains",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "email";
-
-      return Promise.resolve(`# citext Setup Guide - ${useCase.charAt(0).toUpperCase() + useCase.slice(1)}s
-
-## citext Overview
+const CITEXT_INTRO = `## citext Overview
 
 citext provides a **case-insensitive text type** that handles comparison at the type level:
 - No need for \`LOWER()\` in every query
@@ -63,10 +43,10 @@ SELECT * FROM pg_extension WHERE extname = 'citext';
 \`\`\`
 
 ### 2. Create Table with citext
+`;
 
-${
-  useCase === "email"
-    ? `\`\`\`sql
+const CITEXT_USE_CASES: Record<string, string> = {
+  email: `\`\`\`sql
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     email CITEXT UNIQUE NOT NULL,
@@ -74,17 +54,15 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Index is automatically case-insensitive
-CREATE INDEX idx_users_email ON users (email);
+-- UNIQUE on CITEXT automatically creates a case-insensitive B-tree index
 
 -- All these will match the same user:
 INSERT INTO users (email, name) VALUES ('user@example.com', 'Test');
 SELECT * FROM users WHERE email = 'USER@EXAMPLE.COM';  -- ✓ Matches
 SELECT * FROM users WHERE email = 'User@Example.Com';  -- ✓ Matches
 \`\`\`
-`
-    : useCase === "username"
-      ? `\`\`\`sql
+`,
+  username: `\`\`\`sql
 CREATE TABLE accounts (
     id SERIAL PRIMARY KEY,
     username CITEXT UNIQUE NOT NULL,
@@ -96,9 +74,8 @@ CREATE TABLE accounts (
 INSERT INTO accounts (username, display_name) VALUES ('JohnDoe', 'John Doe');
 INSERT INTO accounts (username, display_name) VALUES ('johndoe', 'Other');  -- ✗ Fails - duplicate!
 \`\`\`
-`
-      : useCase === "tags"
-        ? `\`\`\`sql
+`,
+  tags: `\`\`\`sql
 CREATE TABLE posts (
     id SERIAL PRIMARY KEY,
     title VARCHAR(255),
@@ -121,8 +98,8 @@ INSERT INTO tags (name) VALUES ('JavaScript');
 INSERT INTO tags (name) VALUES ('javascript');  -- ✗ Fails - duplicate!
 SELECT * FROM tags WHERE name = 'JAVASCRIPT';  -- ✓ Matches
 \`\`\`
-`
-        : `\`\`\`sql
+`,
+  domains: `\`\`\`sql
 CREATE TABLE websites (
     id SERIAL PRIMARY KEY,
     domain CITEXT UNIQUE NOT NULL,
@@ -134,28 +111,69 @@ CREATE TABLE websites (
 INSERT INTO websites (domain) VALUES ('Example.Com');
 SELECT * FROM websites WHERE domain = 'EXAMPLE.COM';  -- ✓ Matches
 \`\`\`
-`
+`,
+};
+
+interface CitextTarget {
+  table: string;
+  column: string;
+  likePattern: string;
 }
 
-### 3. Migrating Existing Columns
+const CITEXT_TARGETS: Record<string, CitextTarget> = {
+  email: { table: "users", column: "email", likePattern: "%@example%" },
+  username: { table: "accounts", column: "username", likePattern: "%john%" },
+  tags: { table: "tags", column: "name", likePattern: "%script%" },
+  domains: { table: "websites", column: "domain", likePattern: "%.com" },
+};
+
+const CITEXT_STATIC_FOOTER = `## Best Practices
+
+1. **Use for identifiers** — Emails, usernames, domain names, tags
+2. **Check for duplicates before converting** — Migration can fail
+3. **Don't use for content** — Full names, descriptions should preserve case
+4. **Consider collation for sorting** — citext sorts case-insensitively by default; cast to \`text COLLATE "C"\` when case-sensitive byte order is required
+5. **Document the type usage** — Help future developers understand
+
+## Common Pitfalls
+
+- ❌ Using citext for all text columns (only use for identifiers)
+- ❌ Forgetting to check for duplicates before migration
+- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-sensitively (cast to \`::text COLLATE "C"\` for case-sensitive byte order; \`citext\` still compares via \`lower()\`)
+- ❌ Using with binary data or non-text identifiers
+
+## Performance Notes
+
+- citext adds minimal overhead vs text
+- Comparison uses \`lower()\` internally
+- B-tree indexes work normally
+- Slightly slower than text for exact matches
+
+**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!
+
+Inspect installed extensions with \`postgres://extensions\`.`;
+
+function buildCitextFooter(target: CitextTarget): string {
+  const { table, column, likePattern } = target;
+  return `### 3. Migrating Existing Columns
 
 Use \`pg_citext_convert_column\` or manually:
 
 \`\`\`sql
 -- 1. Check for case-insensitive duplicates first!
-SELECT LOWER(email), COUNT(*) 
-FROM users 
-GROUP BY LOWER(email) 
+SELECT LOWER(${column}), COUNT(*) 
+FROM ${table} 
+GROUP BY LOWER(${column}) 
 HAVING COUNT(*) > 1;
 
 -- 2. If duplicates exist, resolve them first
 
 -- 3. Convert column
-ALTER TABLE users ALTER COLUMN email TYPE CITEXT;
+ALTER TABLE ${table} ALTER COLUMN ${column} TYPE CITEXT;
 
 -- 4. Recreate indexes if needed
-DROP INDEX IF EXISTS idx_users_email_lower;
-CREATE UNIQUE INDEX idx_users_email ON users (email);
+DROP INDEX IF EXISTS idx_${table}_${column}_lower;
+CREATE UNIQUE INDEX idx_${table}_${column} ON ${table} (${column});
 \`\`\`
 
 ### 4. Find Candidate Columns
@@ -185,51 +203,75 @@ SELECT 'ABC'::citext = 'abc'::citext;  -- true
 SELECT 'ABC'::citext = 'abc';          -- true (text promoted)
 SELECT 'Café'::citext = 'café'::citext; -- true (proper Unicode handling)
 
--- Sorting is still case-sensitive by default
+-- citext sorts case-insensitively by default (compares lower() internally)
 SELECT * FROM tags ORDER BY name;
--- JavaScript, Python, go (capital letters first)
+-- go, JavaScript, Python
 
--- For case-insensitive sort, use collation
-SELECT * FROM tags ORDER BY name COLLATE "C";
+-- For case-sensitive ASCII/byte-order sorting, cast to text with COLLATE "C"
+SELECT * FROM tags ORDER BY name::text COLLATE "C";
 \`\`\`
 
 ## Index Considerations
 
 \`\`\`sql
 -- Regular B-tree index works for citext
-CREATE INDEX ON users (email);
+CREATE INDEX ON ${table} (${column});
 
 -- For pattern matching, use gin_trgm_ops
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX ON users USING gin (email gin_trgm_ops);
+CREATE INDEX ON ${table} USING gin (${column} gin_trgm_ops);
 
 -- LIKE patterns work case-insensitively
-SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
+SELECT * FROM ${table} WHERE ${column} LIKE '${likePattern}';  -- Case-insensitive!
 \`\`\`
 
-## Best Practices
+${CITEXT_STATIC_FOOTER}`;
+}
 
-1. **Use for identifiers** — Emails, usernames, domain names, tags
-2. **Check for duplicates before converting** — Migration can fail
-3. **Don't use for content** — Full names, descriptions should preserve case
-4. **Consider collation for sorting** — citext equality is case-insensitive, but sorting depends on collation
-5. **Document the type usage** — Help future developers understand
+const CITEXT_TITLES: Record<string, string> = {
+  email: "Emails",
+  username: "Usernames",
+  tags: "Tags",
+  domains: "Domains",
+};
 
-## Common Pitfalls
+export function createSetupCitextPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_citext",
+    description:
+      "Complete guide for setting up case-insensitive text columns with citext for emails, usernames, and tags.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: email, username, tags, domains",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const rawUseCase = args["useCase"] ?? "email";
+      const useCase = Object.hasOwn(CITEXT_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "email";
+      const title = Object.hasOwn(CITEXT_TITLES, useCase)
+        ? (CITEXT_TITLES[useCase] ?? "Emails")
+        : "Emails";
+      const example = CITEXT_USE_CASES[useCase] ?? "";
+      const target = CITEXT_TARGETS[useCase] ?? {
+        table: "users",
+        column: "email",
+        likePattern: "%@example%",
+      };
 
-- ❌ Using citext for all text columns (only use for identifiers)
-- ❌ Forgetting to check for duplicates before migration
-- ❌ Expecting case-insensitive sorting without proper collation
-- ❌ Using with binary data or non-text identifiers
+      const sections = [CITEXT_INTRO, example, buildCitextFooter(target)]
+        .map((s) => s.trim())
+        .filter(Boolean);
 
-## Performance Notes
-
-- citext adds minimal overhead vs text
-- Comparison uses \`lower()\` internally
-- B-tree indexes work normally
-- Slightly slower than text for exact matches
-
-**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!`);
+      return Promise.resolve(
+        `# citext Setup Guide - ${title}\n\n${sections.join("\n\n")}`,
+      );
     },
   };
 }

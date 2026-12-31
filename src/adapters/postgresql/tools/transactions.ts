@@ -2,7 +2,7 @@
  * PostgreSQL Transaction Tools
  *
  * Transaction management with savepoints and isolation levels.
- * 7 tools total.
+ * 8 tools total.
  */
 
 import { type z } from "zod";
@@ -10,8 +10,26 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "./core/error-helpers.js";
-import { ValidationError } from "../../../types/errors.js";
+import { runSequential } from "../../../utils/async-helpers.js";
+import {
+  buildProgressContext,
+  createBatchProgressReporter,
+  type ProgressContext,
+} from "../../../utils/progress-utils.js";
+import { getAuthContext } from "../../../auth/auth-context.js";
+import { hasScope, SCOPES } from "../../../auth/scopes.js";
+import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../../utils/pg-sql-classifier.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "./core/error-helpers.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { logger } from "../../../utils/logger.js";
+import { redactPgSqlLiterals } from "../../../utils/pg-sql-redactor.js";
+import { TransactionError, ValidationError } from "../../../types/errors.js";
 import {
   BeginTransactionSchemaBase,
   BeginTransactionSchema,
@@ -21,7 +39,6 @@ import {
   SavepointSchemaBase,
   TransactionExecuteSchema,
   TransactionExecuteSchemaBase,
-  // Output schemas
   TransactionBeginOutputSchema,
   TransactionResultOutputSchema,
   TransactionStatusOutputSchema,
@@ -29,9 +46,6 @@ import {
   TransactionExecuteOutputSchema,
 } from "../schemas/index.js";
 
-/**
- * Get all transaction tools
- */
 export function getTransactionTools(
   adapter: PostgresAdapter,
 ): ToolDefinition[] {
@@ -109,8 +123,7 @@ function createTransactionStatusTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        // Probe the connection to determine if the transaction is healthy
-        // or in an aborted state (same technique used in commitTransaction).
+        // Probe with SELECT 1 to detect an aborted transaction (SQLSTATE 25P02) without mutating state.
         try {
           await adapter.executeOnConnection(client, "SELECT 1");
           return {
@@ -121,9 +134,7 @@ function createTransactionStatusTool(adapter: PostgresAdapter): ToolDefinition {
             message: "Transaction is active and ready for operations.",
           };
         } catch (probeError) {
-          const pgCode = (probeError as Record<string, unknown>)["code"] as
-            | string
-            | undefined;
+          const pgCode = getPgSqlState(probeError);
           if (
             pgCode === "25P02" ||
             (probeError instanceof Error &&
@@ -156,7 +167,7 @@ function createCommitTransactionTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_transaction_commit",
     description: "Commit a transaction, making all changes permanent.",
     group: "transactions",
-    inputSchema: TransactionIdSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionIdSchemaBase,
     outputSchema: TransactionResultOutputSchema,
     annotations: write("Commit Transaction"),
     icons: getToolIcons("transactions", write("Commit Transaction")),
@@ -185,7 +196,7 @@ function createRollbackTransactionTool(
     name: "pg_transaction_rollback",
     description: "Rollback a transaction, undoing all changes.",
     group: "transactions",
-    inputSchema: TransactionIdSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionIdSchemaBase,
     outputSchema: TransactionResultOutputSchema,
     annotations: write("Rollback Transaction"),
     icons: getToolIcons("transactions", write("Rollback Transaction")),
@@ -213,7 +224,7 @@ function createSavepointTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Create a savepoint within a transaction for partial rollback.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Create Savepoint"),
     icons: getToolIcons("transactions", write("Create Savepoint")),
@@ -242,7 +253,7 @@ function createReleaseSavepointTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Release a savepoint, keeping all changes since it was created.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Release Savepoint"),
     icons: getToolIcons("transactions", write("Release Savepoint")),
@@ -272,7 +283,7 @@ function createRollbackToSavepointTool(
     name: "pg_transaction_rollback_to",
     description: "Rollback to a savepoint, undoing changes made after it.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Rollback to Savepoint"),
     icons: getToolIcons("transactions", write("Rollback to Savepoint")),
@@ -295,6 +306,180 @@ function createRollbackToSavepointTool(
   };
 }
 
+async function executeTransactionStatements(
+  adapter: PostgresAdapter,
+  txId: string,
+  isJoiningExisting: boolean,
+  isReadOnlyTx: boolean,
+  statements: readonly { sql: string; params?: unknown[] | undefined }[],
+  limit: number,
+  results: unknown[],
+  progress: ProgressContext | undefined,
+): Promise<void> {
+  const txRecord =
+    typeof adapter.getTransactionRecord === "function"
+      ? adapter.getTransactionRecord(txId)
+      : undefined;
+  const client = txRecord?.client ?? adapter.getTransactionConnection(txId);
+  if (!client) {
+    throw new ValidationError(
+      isJoiningExisting
+        ? `Transaction not found: ${txId}`
+        : "Transaction connection lost",
+    );
+  }
+
+  // [INVARIANT]: Joined read-only transactions remain read-only even if caller omits read_only; authenticated non-admin callers are restricted to DML via classifySqlForWrite.
+  const effectiveReadOnly = isReadOnlyTx || txRecord?.readOnly === true;
+  const authCtx = getAuthContext();
+  const restrictToDml = Boolean(
+    authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
+  );
+  const throttle =
+    statements.length <= 20
+      ? 1
+      : Math.max(1, Math.floor(statements.length / 10));
+  const reportProgress = createBatchProgressReporter(
+    progress,
+    statements.length,
+    throttle,
+  );
+  let executedCount = 0;
+
+  await runSequential(statements, async (stmt) => {
+    if (progress?.signal?.aborted === true) {
+      throw new ValidationError("Transaction execution cancelled by client");
+    }
+    if (effectiveReadOnly) {
+      classifySqlForRead(stmt.sql);
+    } else {
+      classifySqlForWrite(stmt.sql, { restrictToDml });
+    }
+    const result = await adapter.executeOnConnection(
+      client,
+      stmt.sql,
+      stmt.params,
+    );
+    const rawRowsAffected: unknown = result.rowsAffected;
+    const rowsAffected = typeof rawRowsAffected === "number" ? rawRowsAffected : typeof rawRowsAffected === "string" && /^\d+$/.test(rawRowsAffected.trim()) && Number.isSafeInteger(Number(rawRowsAffected.trim())) ? Number(rawRowsAffected.trim()) : 0;
+    results.push({
+      sql: redactPgSqlLiterals(stmt.sql),
+      rowsAffected,
+      rowCount: result.rows?.length ?? 0,
+      ...(result.rows &&
+        result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
+    });
+    executedCount += 1;
+    await reportProgress(
+      executedCount,
+      `Executed statement ${String(executedCount)} of ${String(statements.length)}`,
+    );
+  });
+}
+
+async function tryAutoRollback(adapter: PostgresAdapter, txId: string): Promise<boolean> {
+  try {
+    await adapter.rollbackTransaction(txId);
+    return true;
+  } catch (rollbackErr: unknown) {
+    logger.warn("Auto-rollback failed in pg_transaction_execute", {
+      module: "ADAPTER" as const,
+      transactionId: txId,
+      error: sanitizeLogText(rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)),
+    });
+    return false;
+  }
+}
+
+async function handleTransactionExecute(
+  adapter: PostgresAdapter,
+  params: unknown,
+  context: RequestContext,
+): Promise<unknown> {
+  let parsed: z.infer<typeof TransactionExecuteSchema>;
+
+  try {
+    parsed = await TransactionExecuteSchema.parseAsync(params);
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+  }
+
+  const { statements, transactionId, isolationLevel, read_only, limit } =
+    parsed;
+
+  const isJoiningExisting = transactionId !== undefined;
+  let txId: string;
+  try {
+    txId = isJoiningExisting
+      ? transactionId
+      : await adapter.beginTransaction(isolationLevel, read_only);
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+  }
+
+  const results: unknown[] = [];
+  const progress = buildProgressContext(context);
+
+  let commitAttempted = false;
+  try {
+    await executeTransactionStatements(
+      adapter,
+      txId,
+      isJoiningExisting,
+      read_only === true,
+      statements,
+      limit,
+      results,
+      progress,
+    );
+    if (!isJoiningExisting) {
+      commitAttempted = true;
+      await adapter.commitTransaction(txId);
+    }
+
+    return {
+      success: true,
+      statementsExecuted: statements.length,
+      results,
+      ...(isJoiningExisting && { transactionId: txId }),
+    };
+  } catch (error: unknown) {
+    // Only auto-rollback if we created a new transaction and commit has not been attempted
+    // (commitTransaction synchronously deletes txId before awaiting COMMIT).
+    const autoRolledBack = isJoiningExisting
+      ? false
+      : commitAttempted
+        ? error instanceof TransactionError || getPgSqlState(error) !== undefined
+        : await tryAutoRollback(adapter, txId);
+
+    const errResponse = formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+
+    const failedSql = statements[results.length]?.sql;
+    const rollbackSuffix = isJoiningExisting
+      ? ""
+      : autoRolledBack
+        ? " Transaction was automatically rolled back."
+        : " Automatic rollback failed or could not be confirmed.";
+    return {
+      ...errResponse,
+      error: `${errResponse.error}${rollbackSuffix}`,
+      statementsExecuted: results.length,
+      statementsTotal: statements.length,
+      failedStatement:
+        failedSql !== undefined
+          ? sanitizeLogText(redactPgSqlLiterals(failedSql))
+          : undefined,
+      ...(isJoiningExisting ? { transactionId: txId } : { autoRolledBack }),
+    };
+  }
+}
+
 function createTransactionExecuteTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -303,102 +488,11 @@ function createTransactionExecuteTool(
     description:
       "Execute multiple statements atomically in a single transaction.",
     group: "transactions",
-    inputSchema: TransactionExecuteSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionExecuteSchemaBase,
     outputSchema: TransactionExecuteOutputSchema,
     annotations: write("Transaction Execute"),
     icons: getToolIcons("transactions", write("Transaction Execute")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      let parsed: z.infer<typeof TransactionExecuteSchema>;
-
-      try {
-        parsed = await TransactionExecuteSchema.parseAsync(params);
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_transaction_execute",
-        });
-      }
-
-      const { statements, transactionId, isolationLevel, read_only, limit } =
-        parsed;
-
-      // Check if joining an existing transaction or creating a new one
-      const isJoiningExisting = transactionId !== undefined;
-      const txId = isJoiningExisting
-        ? transactionId
-        : await adapter.beginTransaction(isolationLevel, read_only);
-
-      const results: unknown[] = [];
-
-      try {
-        const client = adapter.getTransactionConnection(txId);
-        if (!client) {
-          throw new ValidationError(
-            isJoiningExisting
-              ? `Transaction not found: ${txId}`
-              : "Transaction connection lost",
-          );
-        }
-
-        for (const stmt of statements) {
-          const result = await adapter.executeOnConnection(
-            client,
-            stmt.sql,
-            stmt.params,
-          );
-          results.push({
-            sql: stmt.sql,
-            rowsAffected:
-              typeof result.rowsAffected === "string"
-                ? parseInt(result.rowsAffected, 10)
-                : (result.rowsAffected ?? 0),
-            rowCount: result.rows?.length ?? 0,
-            // Include returned rows when using RETURNING clause
-            ...(result.rows &&
-              result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
-          });
-        }
-
-        // Only auto-commit if we created a new transaction
-        // If joining an existing transaction, let the caller control commit/rollback
-        if (!isJoiningExisting) {
-          await adapter.commitTransaction(txId);
-        }
-
-        return {
-          success: true,
-          statementsExecuted: statements.length,
-          results,
-          // Include transactionId in response when joining existing transaction
-          // so caller knows transaction is still open
-          ...(isJoiningExisting && { transactionId: txId }),
-        };
-      } catch (error: unknown) {
-        // Only auto-rollback if we created a new transaction
-        // If joining an existing transaction, let the caller control cleanup
-        if (!isJoiningExisting) {
-          try {
-            await adapter.rollbackTransaction(txId);
-          } catch {
-            // Best effort rollback — connection may already be broken
-          }
-        }
-
-        // Build structured error response with partial results and rollback context
-        const errResponse = formatHandlerErrorResponse(error, {
-          tool: "pg_transaction_execute",
-        });
-
-        return {
-          ...errResponse,
-          error: `${errResponse.error}${!isJoiningExisting ? " Transaction was automatically rolled back." : ""}`,
-          statementsExecuted: results.length,
-          statementsTotal: statements.length,
-          failedStatement: statements[results.length]?.sql,
-          ...(isJoiningExisting
-            ? { transactionId: txId }
-            : { autoRolledBack: true }),
-        };
-      }
-    },
+    handler: async (params: unknown, context: RequestContext) =>
+      handleTransactionExecute(adapter, params, context),
   };
 }

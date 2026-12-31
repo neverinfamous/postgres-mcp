@@ -5,22 +5,12 @@
  */
 
 import { z } from "zod";
-import { ErrorResponseFields } from "./error-response-fields.js";
+import { isRecord } from "../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
+import { coerceLimitFallback } from "./performance-coerce.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
-
-/**
- * P507: Coerce string-typed numbers to actual numbers for z.preprocess().
- * Returns undefined for non-numeric strings so .optional() defaults kick in.
- * Prevents NaN leaking into SQL via z.coerce.number().
- */
-const coerceNumber = (val: unknown): unknown =>
-  typeof val === "string"
-    ? isNaN(Number(val))
-      ? undefined
-      : Number(val)
-    : val;
 
 /**
  * Preprocess explain params to normalize aliases.
@@ -28,10 +18,10 @@ const coerceNumber = (val: unknown): unknown =>
  */
 export function preprocessExplainParams(input: unknown): unknown {
   const normalized = input ?? {};
-  if (typeof normalized !== "object" || normalized === null) {
+  if (!isRecord(normalized)) {
     return normalized;
   }
-  const result = { ...(normalized as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...normalized };
 
   // Alias: query → sql
   if (result["query"] !== undefined && result["sql"] === undefined) {
@@ -47,10 +37,10 @@ export function preprocessExplainParams(input: unknown): unknown {
  */
 export function preprocessTableAliasParams(input: unknown): unknown {
   const normalized = input ?? {};
-  if (typeof normalized !== "object" || normalized === null) {
+  if (!isRecord(normalized)) {
     return normalized;
   }
-  const result = { ...(normalized as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...normalized };
 
   // Alias: tableName, name → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
@@ -62,9 +52,7 @@ export function preprocessTableAliasParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Base Schema (for MCP inputSchema visibility - no preprocess)
-// =============================================================================
 
 /**
  * Base schema for EXPLAIN tools - used for MCP inputSchema visibility.
@@ -78,14 +66,17 @@ export const ExplainSchemaBase = z.object({
   analyze: z.boolean().optional().describe("Run EXPLAIN ANALYZE"),
   buffers: z.boolean().optional().describe("Include buffer usage"),
   format: z
-    .enum(["text", "json", "xml", "yaml"])
+    .string()
     .optional()
-    .describe("Output format"),
+    .describe("Output format: text, json, xml, or yaml"),
 });
 
-// =============================================================================
+export const ExplainToolInputSchemaBase = ExplainSchemaBase.omit({
+  analyze: true,
+  buffers: true,
+});
+
 // Full Schema (with preprocess - for handler parsing)
-// =============================================================================
 
 /**
  * Full schema with preprocessing for alias support.
@@ -93,7 +84,9 @@ export const ExplainSchemaBase = z.object({
  */
 export const ExplainSchema = z.preprocess(
   preprocessExplainParams,
-  ExplainSchemaBase,
+  ExplainSchemaBase.extend({
+    format: z.enum(["text", "json", "xml", "yaml"]).optional(),
+  }),
 );
 
 export const IndexStatsSchemaBase = z.object({
@@ -107,6 +100,7 @@ export const IndexStatsSchemaBase = z.object({
     .describe("Max rows to return (default: 10, max: 100, use 0 for max 100)"),
 });
 
+// [BOUNDARY]: Handlers clamp `limit`/`topN` to documented 100/50 caps while Zod permits up to 10_000/1000.
 export const IndexStatsSchema = z.preprocess(
   (input) => {
     const tableMapped = preprocessTableAliasParams(input);
@@ -115,7 +109,7 @@ export const IndexStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -138,12 +132,12 @@ export const TableStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
 export const VacuumStatsSchemaBase = z.object({
-  schema: z.string().optional().describe("Schema to filter"),
+  schema: z.unknown().optional().describe("Schema to filter"),
   table: z.string().optional().describe("Table name to filter"),
   limit: z
     .unknown()
@@ -156,7 +150,7 @@ export const VacuumStatsSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     table: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -171,15 +165,15 @@ export const StatStatementsSchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
 });
 
 export const StatStatementsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
     orderBy: z.string().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -191,19 +185,19 @@ export const StatActivitySchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
   limit: z
     .unknown()
     .optional()
-    .describe("Max connections to return (default: 100, use 0 for all)"),
+    .describe("Max connections to return (default: 100, max: 100, use 0 for max 100)"),
 });
 
 export const StatActivitySchema = z.preprocess(
   defaultToEmpty,
   z.object({
     includeIdle: z.boolean().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -217,14 +211,14 @@ export const QueryPlanStatsSchemaBase = z.object({
   truncateQuery: z
     .unknown()
     .optional()
-    .describe("Max query length in chars (default: 100, use 0 for full text)"),
+    .describe("Max query length in chars (default: 100, max: 4096, use 0 for up to 4096 chars)"),
 });
 
 export const QueryPlanStatsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().optional()),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -236,14 +230,14 @@ export const LocksSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max locks to return (default: 100, use 0 for all)"),
+    .describe("Max locks to return (default: 100, max: 100, use 0 for max 100)"),
 });
 
 export const LocksSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     showBlocked: z.boolean().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -256,7 +250,7 @@ export const BloatCheckSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max rows to return (default: 20, use 0 for all)"),
+    .describe("Max rows to return (default: 20, max: 100; 0 uses max 100)"),
 });
 
 export const BloatCheckSchema = z.preprocess(
@@ -264,7 +258,7 @@ export const BloatCheckSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(100).optional()),
   }),
 );
 
@@ -285,7 +279,7 @@ export const DiagnoseInputSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    topN: z.preprocess(coerceNumber, z.number().optional()),
+    topN: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -298,713 +292,47 @@ export const SeqScanTablesSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max rows to return (default: 50, use 0 for all)"),
+    .describe("Max rows to return (default: 20, max: 100, use 0 for 100)"),
 });
 
 export const SeqScanTablesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    minScans: z.preprocess(coerceNumber, z.number().optional()),
+    minScans: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(1_000_000_000).refine(Number.isSafeInteger).optional()),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
 export const IndexRecommendationsInputSchemaBase = z.object({
-  table: z.unknown().optional().describe("Table name to analyze"),
+  table: z.string().optional().describe("Table name to analyze"),
   sql: z
-    .unknown()
+    .string()
     .optional()
     .describe("SQL query to analyze for index recommendations"),
   query: z
-    .unknown()
+    .string()
     .optional()
     .describe("Alias for sql - SQL query to analyze"),
   params: z
-    .unknown()
+    .array(z.unknown())
     .optional()
     .describe("Query parameters for $1, $2, etc. placeholders"),
-  schema: z.unknown().optional().describe("Schema name (default: public)"),
+  schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
 export const IndexRecommendationsInputSchema = z.preprocess((input) => {
-  const normalized = (input ?? {}) as Record<string, unknown>;
-  const result = { ...normalized };
+  const normalized = input ?? {};
+  if (!isRecord(normalized)) {
+    return normalized;
+  }
+  const result: Record<string, unknown> = { ...normalized };
   if (result["sql"] === undefined && result["query"] !== undefined) {
     result["sql"] = result["query"];
   }
   return result;
 }, IndexRecommendationsInputSchemaBase);
 
-// =============================================================================
-// Migrated Input Schemas (from handlers)
-// =============================================================================
-
-export const PerformanceBaselineSchemaBase = z.object({
-  name: z.unknown().optional().describe("Baseline name for reference"),
-});
-
-export const PerformanceBaselineSchema = z.preprocess(
-  defaultToEmpty,
-  PerformanceBaselineSchemaBase,
-);
-
-export const ConnectionPoolOptimizeInputSchemaBase = z.object({}).strict();
-export const ConnectionPoolOptimizeInputSchema =
-  ConnectionPoolOptimizeInputSchemaBase;
-
-export const PartitionStrategySchemaBase = z.object({
-  table: z.unknown().optional().describe("Table to analyze"),
-  schema: z.unknown().optional().describe("Schema name"),
-});
-
-export const PartitionStrategySchema = z.preprocess((input) => {
-  const defaultObj = defaultToEmpty(input);
-  return preprocessTableAliasParams(defaultObj);
-}, PartitionStrategySchemaBase);
-
-export const UnusedIndexesSchemaBase = z.object({
-  schema: z
-    .unknown()
-    .optional()
-    .describe("Schema to filter (default: all user schemas)"),
-  minSize: z
-    .unknown()
-    .optional()
-    .describe('Minimum index size to include (e.g., "1 MB")'),
-  limit: z
-    .unknown()
-    .optional()
-    .describe("Max indexes to return (default: 20, use 0 for all)"),
-  summary: z
-    .unknown()
-    .optional()
-    .describe("Return aggregated summary instead of full list"),
-});
-
-export const UnusedIndexesSchema = z.preprocess(
-  defaultToEmpty,
-  z.object({
-    schema: z.string().optional(),
-    minSize: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
-    summary: z.boolean().optional(),
-  }),
-);
-
-export const DuplicateIndexesSchemaBase = z.object({
-  schema: z
-    .string()
-    .optional()
-    .describe("Schema to filter (default: all user schemas)"),
-  limit: z
-    .number()
-    .optional()
-    .describe("Max rows to return (default: 50, use 0 for all)"),
-});
-
-export const DuplicateIndexesSchema = z.preprocess(
-  defaultToEmpty,
-  z.object({
-    schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
-  }),
-);
-
-export const ConnectionSpikeInputBase = z.object({
-  warningPercent: z
-    .unknown()
-    .optional()
-    .describe("Percentage threshold for flagging concentration (default: 70)"),
-});
-
-export const ConnectionSpikeInput = z.preprocess(
-  defaultToEmpty,
-  z.object({
-    warningPercent: z.preprocess(coerceNumber, z.number().optional()),
-  }),
-);
-
-export const QueryPlanCompareSchemaBase = z.object({
-  query1: z.unknown().optional().describe("First SQL query"),
-  query2: z.unknown().optional().describe("Second SQL query"),
-  sql1: z.unknown().optional().describe("Alias for query1"),
-  sql2: z.unknown().optional().describe("Alias for query2"),
-  sqlA: z.unknown().optional().describe("Alias for query1"),
-  sqlB: z.unknown().optional().describe("Alias for query2"),
-  queryA: z.unknown().optional().describe("Alias for query1"),
-  queryB: z.unknown().optional().describe("Alias for query2"),
-  params1: z
-    .unknown()
-    .optional()
-    .describe("Parameters for first query ($1, $2, etc.)"),
-  params2: z
-    .unknown()
-    .optional()
-    .describe("Parameters for second query ($1, $2, etc.)"),
-  analyze: z
-    .unknown()
-    .optional()
-    .describe("Run EXPLAIN ANALYZE (executes queries)"),
-  compact: z
-    .unknown()
-    .optional()
-    .describe("Omit full execution plans from output to save tokens"),
-});
-
-export const QueryPlanCompareSchema = z.preprocess((input) => {
-  if (typeof input !== "object" || input === null) return input;
-  const obj = input as Record<string, unknown>;
-  const result = { ...obj };
-  if (result["query1"] === undefined) {
-    if (result["sql1"] !== undefined) result["query1"] = result["sql1"];
-    else if (result["sqlA"] !== undefined) result["query1"] = result["sqlA"];
-    else if (result["queryA"] !== undefined)
-      result["query1"] = result["queryA"];
-  }
-  if (result["query2"] === undefined) {
-    if (result["sql2"] !== undefined) result["query2"] = result["sql2"];
-    else if (result["sqlB"] !== undefined) result["query2"] = result["sqlB"];
-    else if (result["queryB"] !== undefined)
-      result["query2"] = result["queryB"];
-  }
-  return result;
-}, QueryPlanCompareSchemaBase);
-
-export const QueryAnomaliesInputBase = z.object({
-  threshold: z
-    .unknown()
-    .optional()
-    .describe(
-      "Standard deviation multiplier for anomaly detection (default: 2.0)",
-    ),
-  minCalls: z
-    .unknown()
-    .optional()
-    .describe("Minimum call count to filter noise (default: 10)"),
-  limit: z
-    .unknown()
-    .optional()
-    .describe("Max anomalies to return (default: 20, max: 50)"),
-});
-
-export const QueryAnomaliesInput = z.preprocess(
-  defaultToEmpty,
-  z.object({
-    threshold: z.preprocess(coerceNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceNumber, z.number().optional()),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
-  }),
-);
-
-export const BloatRiskInputBase = z.object({
-  schema: z
-    .string()
-    .optional()
-    .describe("Filter to a specific schema (default: all user schemas)"),
-  minRows: z
-    .unknown()
-    .optional()
-    .describe("Minimum live rows to include (default: 1000)"),
-});
-
-export const BloatRiskInput = z.preprocess(
-  defaultToEmpty,
-  z.object({
-    schema: z.string().optional(),
-    minRows: z.preprocess(coerceNumber, z.number().optional()),
-  }),
-);
-
-// =============================================================================
-// Output Schemas
-// =============================================================================
-
-// Common schema for explain plan output
-export const ExplainOutputSchema = z
-  .object({
-    plan: z.unknown().optional().describe("Query execution plan"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_index_stats
-export const IndexStatsOutputSchema = z
-  .object({
-    indexes: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Index statistics"),
-    count: z.number().optional().describe("Number of items returned"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_table_stats
-export const TableStatsOutputSchema = z
-  .object({
-    tables: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Table statistics"),
-    count: z.number().optional().describe("Number of items returned"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_stat_statements
-export const StatStatementsOutputSchema = z
-  .object({
-    statements: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Query statistics"),
-    count: z.number().optional().describe("Number of items returned"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_stat_activity
-export const StatActivityOutputSchema = z
-  .object({
-    connections: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Active connections"),
-    count: z.number().optional().describe("Number of connections"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    backgroundWorkers: z
-      .number()
-      .optional()
-      .describe("Number of filtered background worker processes"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_locks
-export const LocksOutputSchema = z
-  .object({
-    locks: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Lock information"),
-    count: z.number().optional().describe("Number of locks returned"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_bloat_check
-export const BloatCheckOutputSchema = z
-  .object({
-    tables: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Tables with bloat"),
-    count: z.number().optional().describe("Number of tables with bloat"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_cache_hit_ratio
-export const CacheHitRatioOutputSchema = z
-  .object({
-    heap_read: z
-      .number()
-      .nullable()
-      .optional()
-      .describe("Heap blocks read from disk"),
-    heap_hit: z
-      .number()
-      .nullable()
-      .optional()
-      .describe("Heap blocks hit in cache"),
-    cache_hit_ratio: z
-      .number()
-      .nullable()
-      .optional()
-      .describe("Cache hit ratio percentage"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_seq_scan_tables
-export const SeqScanTablesOutputSchema = z
-  .object({
-    tables: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Tables with sequential scans"),
-    count: z.number().optional().describe("Number of tables"),
-    minScans: z.number().optional().describe("Minimum scan threshold used"),
-    hint: z.string().optional().describe("Recommendation hint"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_index_recommendations
-export const IndexRecommendationsOutputSchema = z
-  .object({
-    queryAnalysis: z
-      .boolean()
-      .optional()
-      .describe("Whether query was analyzed"),
-    recommendations: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Index recommendations"),
-    hypopgAvailable: z
-      .boolean()
-      .optional()
-      .describe("HypoPG extension available"),
-    baselineCost: z
-      .number()
-      .nullable()
-      .optional()
-      .describe("Baseline query cost"),
-    hint: z.string().optional().describe("Recommendation hint"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_query_plan_compare
-export const QueryPlanCompareOutputSchema = z
-  .object({
-    query1: z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe("Query 1 plan metrics"),
-    query2: z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe("Query 2 plan metrics"),
-    analysis: z
-      .object({
-        costDifference: z
-          .number()
-          .nullable()
-          .describe("Cost difference between plans"),
-        recommendation: z.string().describe("Comparison recommendation"),
-      })
-      .optional()
-      .describe("Plan comparison analysis"),
-    fullPlans: z
-      .object({
-        plan1: z.unknown().optional().describe("Full plan for query 1"),
-        plan2: z.unknown().optional().describe("Full plan for query 2"),
-      })
-      .optional()
-      .describe("Full execution plans"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_performance_baseline
-export const PerformanceBaselineOutputSchema = z
-  .object({
-    name: z.string().optional().describe("Baseline name"),
-    timestamp: z.string().optional().describe("Capture timestamp"),
-    metrics: z
-      .object({
-        cache: z
-          .record(z.string(), z.unknown())
-          .nullable()
-          .describe("Cache metrics"),
-        tables: z
-          .record(z.string(), z.unknown())
-          .nullable()
-          .describe("Table metrics"),
-        indexes: z
-          .record(z.string(), z.unknown())
-          .nullable()
-          .describe("Index metrics"),
-        connections: z
-          .record(z.string(), z.unknown())
-          .nullable()
-          .describe("Connection metrics"),
-        databaseSize: z
-          .record(z.string(), z.unknown())
-          .nullable()
-          .describe("Database size"),
-      })
-      .optional(),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_connection_pool_optimize
-export const ConnectionPoolOptimizeOutputSchema = z
-  .object({
-    current: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .optional()
-      .describe("Current connection stats"),
-    config: z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe("Connection settings"),
-    waitEvents: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Wait event statistics"),
-    recommendations: z
-      .array(z.string())
-      .optional()
-      .describe("Optimization recommendations"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_partition_strategy_suggest
-export const PartitionStrategySuggestOutputSchema = z
-  .object({
-    table: z.string().optional().describe("Table analyzed"),
-    tableStats: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .optional()
-      .describe("Table statistics"),
-    tableSize: z
-      .record(z.string(), z.unknown())
-      .nullable()
-      .optional()
-      .describe("Table size info"),
-    partitioningRecommended: z
-      .boolean()
-      .optional()
-      .describe("Whether partitioning is recommended"),
-    reason: z.string().optional().describe("Reason for recommendation"),
-    suggestions: z
-      .array(
-        z.object({
-          strategy: z.string().describe("Partition strategy type"),
-          column: z.string().describe("Recommended partition column"),
-          reason: z.string().describe("Reason for suggestion"),
-        }),
-      )
-      .optional()
-      .describe("Partition strategy suggestions"),
-    note: z.string().optional().describe("Additional guidance"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_unused_indexes (supports both summary and list modes)
-export const UnusedIndexesOutputSchema = z
-  .object({
-    unusedIndexes: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Unused indexes"),
-    summary: z.boolean().optional().describe("Summary mode indicator"),
-    bySchema: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Summary by schema"),
-    totalCount: z.number().optional().describe("Total unused indexes"),
-    totalSizeBytes: z.number().optional().describe("Total size in bytes"),
-    count: z.number().optional().describe("Number of indexes returned"),
-    hint: z.string().optional().describe("Guidance hint"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_duplicate_indexes
-export const DuplicateIndexesOutputSchema = z
-  .object({
-    duplicateIndexes: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Duplicate index pairs"),
-    count: z.number().optional().describe("Number of duplicate pairs"),
-    hint: z.string().optional().describe("Guidance hint"),
-    totalCount: z.number().optional().describe("Total pairs if truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_vacuum_stats
-export const VacuumStatsOutputSchema = z
-  .object({
-    tables: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Vacuum statistics per table"),
-    count: z.number().optional().describe("Number of items returned"),
-    totalCount: z
-      .number()
-      .optional()
-      .describe("Total count if results truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-export const QueryPlanStatsOutputSchema = z
-  .object({
-    queryPlanStats: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Query plan statistics"),
-    count: z.number().optional().describe("Number of queries"),
-    hint: z.string().optional().describe("Interpretation hint"),
-    totalCount: z.number().optional().describe("Total if truncated"),
-    truncated: z
-      .boolean()
-      .optional()
-      .describe("Whether results were truncated"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_diagnose_database_performance
-export const DiagnoseOutputSchema = z
-  .object({
-    sections: z
-      .object({
-        slowQueries: z.record(z.string(), z.unknown()),
-        blockingLocks: z.record(z.string(), z.unknown()),
-        connectionPressure: z.record(z.string(), z.unknown()),
-        cacheHitRatio: z.record(z.string(), z.unknown()),
-        diskUsage: z.record(z.string(), z.unknown()),
-        topTables: z.record(z.string(), z.unknown()),
-      })
-      .optional()
-      .describe("Per-section diagnostic results"),
-    overallScore: z
-      .number()
-      .optional()
-      .describe("Aggregate health score (0-100)"),
-    overallStatus: z
-      .enum(["healthy", "warning", "critical"])
-      .optional()
-      .describe("Overall health status"),
-    totalRecommendations: z
-      .number()
-      .optional()
-      .describe("Total recommendation count"),
-    allRecommendations: z
-      .array(z.string())
-      .optional()
-      .describe("All recommendations across sections"),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_detect_query_anomalies
-export const DetectQueryAnomaliesOutputSchema = z
-  .object({
-    anomalies: z.array(z.record(z.string(), z.unknown())).optional(),
-    riskLevel: z.enum(["low", "moderate", "high", "critical"]).optional(),
-    totalAnalyzed: z.number().optional(),
-    anomalyCount: z.number().optional(),
-    summary: z.string().optional(),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_detect_bloat_risk
-export const DetectBloatRiskOutputSchema = z
-  .object({
-    tables: z.array(z.record(z.string(), z.unknown())).optional(),
-    highRiskCount: z.number().optional(),
-    totalAnalyzed: z.number().optional(),
-    summary: z.string().optional(),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
-
-// pg_detect_connection_spike
-export const DetectConnectionSpikeOutputSchema = z
-  .object({
-    totalConnections: z.number().optional(),
-    maxConnections: z.number().optional(),
-    usagePercent: z.number().optional(),
-    byState: z.array(z.record(z.string(), z.unknown())).optional(),
-    concentrations: z.array(z.record(z.string(), z.unknown())).optional(),
-    warnings: z.array(z.string()).optional(),
-    riskLevel: z.enum(["low", "moderate", "high", "critical"]).optional(),
-    summary: z.string().optional(),
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape);
+export * from "./performance-input-extra.js";
+export * from "./performance-output-core.js";
+export * from "./performance-output-diagnostics.js";

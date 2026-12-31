@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { readFile, rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { AuditLogger } from "./logger.js";
-import type { AuditEntry, AuditConfig } from "./types.js";
+import type { AuditEntry } from "./types.js";
 
 /** Helper: create a temp directory scoped to this test run (atomic, no TOCTOU) */
 async function createTempDir(): Promise<string> {
@@ -394,6 +394,130 @@ describe("AuditLogger", () => {
       // (it contains only the 2 entries written after rotation)
       const currentStat = await stat(logPath);
       expect(currentStat.size).toBeLessThan(rotatedStat.size);
+
+      await logger.close();
+    });
+  });
+
+  describe("hardening & JSONL fallback", () => {
+    it("should cap oversized audit lines below TAIL_READ_BYTES and preserve inputTokens/errorCategory", async () => {
+      const logPath = join(dir, "audit.jsonl");
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 0,
+      });
+
+      logger.log(
+        fakeEntry({
+          requestId: "oversized-1",
+          success: false,
+          error: "permission denied",
+          errorCategory: "permission",
+          inputTokens: 42,
+          tokenEstimate: 120,
+          args: { sql: "SELECT ".repeat(15_000) },
+        }),
+      );
+      await logger.flush();
+
+      const raw = await readFile(logPath, "utf-8");
+      expect(Buffer.byteLength(raw.trim(), "utf-8")).toBeLessThan(65_536);
+
+      const recent = await logger.recent(10);
+      expect(recent).toHaveLength(1);
+      expect(recent[0]!.requestId).toBe("oversized-1");
+      expect(recent[0]!.args).toEqual({ _truncated: true });
+      expect(recent[0]!.inputTokens).toBe(42);
+      expect(recent[0]!.errorCategory).toBe("permission");
+
+      await logger.close();
+    });
+
+    it("should return oldest-first chronological order from systemDb.recent() matching JSONL fallback", async () => {
+      const logPath = join(dir, "audit-sqlite.jsonl");
+      const mockSystemDb = {
+        isReady: () => true,
+        insertAuditBatch: () => undefined,
+        queryRecentAuditLogs: () => [
+          fakeEntry({ requestId: "req-2", timestamp: "2026-01-01T00:00:02.000Z" }),
+          fakeEntry({ requestId: "req-1", timestamp: "2026-01-01T00:00:01.000Z" }),
+        ],
+      };
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 0,
+      });
+      logger.setSystemDb(mockSystemDb as never);
+
+      const recent = await logger.recent(2);
+      expect(recent.map((e) => e.requestId)).toEqual(["req-1", "req-2"]);
+
+      await logger.close();
+    });
+
+    it("should refuse to rotate a symlinked audit log path", async () => {
+      const { symlink, writeFile } = await import("node:fs/promises");
+      const targetPath = join(dir, "real-target.jsonl");
+      const linkPath = join(dir, "symlink-audit.jsonl");
+      await writeFile(targetPath, "x".repeat(512), "utf-8");
+
+      let symlinkCreated = false;
+      try {
+        await symlink(targetPath, linkPath);
+        symlinkCreated = true;
+      } catch {
+        // Windows without Developer Mode/admin cannot create symlinks; skip assertion cleanly
+      }
+      if (!symlinkCreated) return;
+
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath: linkPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 100,
+      });
+
+      logger.log(fakeEntry({ requestId: "sym-1" }));
+      await logger.flush();
+
+      const { lstat } = await import("node:fs/promises");
+      const rotated = await lstat(`${linkPath}.1`).catch(() => null);
+      expect(rotated).toBeNull();
+
+      await logger.close();
+    });
+
+    it("should serialize 3+ concurrent flush() calls without duplicating entries", async () => {
+      const logPath = join(dir, "concurrent-flush.jsonl");
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 1024 * 1024,
+      });
+
+      logger.log(fakeEntry({ requestId: "conc-1" }));
+      const p1 = logger.flush();
+      logger.log(fakeEntry({ requestId: "conc-2" }));
+      const p2 = logger.flush();
+      const p3 = logger.flush();
+      await Promise.all([p1, p2, p3]);
+
+      const raw = await readFile(logPath, "utf-8");
+      const parsed = raw
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { requestId: string });
+      expect(parsed.map((e) => e.requestId)).toEqual(["conc-1", "conc-2"]);
 
       await logger.close();
     });

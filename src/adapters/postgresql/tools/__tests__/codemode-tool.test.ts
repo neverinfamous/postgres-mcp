@@ -10,55 +10,65 @@ import {
   getCodeModeTools,
   cleanupCodeMode,
 } from "../codemode/index.js";
+import { registerTrackedTransaction } from "../../transaction-operations.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 
-// Shared mock instances — controllable per-test
-const mockPoolInstance = {
-  initialize: vi.fn(),
-  execute: vi.fn().mockResolvedValue({
-    success: true,
-    result: { test: "result" },
-    metrics: { wallTimeMs: 10, cpuTimeMs: 8, memoryUsedMb: 1 },
+// Shared mock instances — hoisted so Vitest 4 vi.mock factories can reference them
+const { mockPoolInstance, mockSecurityInstance, mockCreatePgApi } = vi.hoisted(
+  () => ({
+    mockPoolInstance: {
+      initialize: vi.fn(),
+      execute: vi.fn().mockResolvedValue({
+        success: true,
+        result: { test: "result" },
+        metrics: { wallTimeMs: 10, cpuTimeMs: 8, memoryUsedMb: 1 },
+      }),
+      dispose: vi.fn(),
+      getStats: vi.fn().mockReturnValue({ available: 5, inUse: 0, max: 5 }),
+    },
+    mockSecurityInstance: {
+      validateCode: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+      checkRateLimit: vi.fn().mockReturnValue(true),
+      sanitizeResult: vi.fn((result: unknown) => result),
+      createExecutionRecord: vi.fn().mockReturnValue({}),
+      auditLog: vi.fn(),
+      dispose: vi.fn(),
+    },
+    mockCreatePgApi: vi.fn().mockReturnValue({
+      createSandboxBindings: vi
+        .fn()
+        .mockReturnValue({ core: { listTables: () => [] } }),
+    }),
   }),
-  dispose: vi.fn(),
-  getStats: vi.fn().mockReturnValue({ available: 5, inUse: 0, max: 5 }),
-};
-
-const mockSecurityInstance = {
-  validateCode: vi.fn().mockReturnValue({ valid: true, errors: [] }),
-  checkRateLimit: vi.fn().mockReturnValue(true),
-  sanitizeResult: vi.fn((result: unknown) => result),
-  createExecutionRecord: vi.fn().mockReturnValue({}),
-  auditLog: vi.fn(),
-};
-
-const mockCreatePgApi = vi.fn().mockReturnValue({
-  createSandboxBindings: vi
-    .fn()
-    .mockReturnValue({ core: { listTables: () => [] } }),
-});
+);
 
 // Mock the dependencies using shared instances
-vi.mock("../../../codemode/sandbox.js", () => ({
+vi.mock("../../../../codemode/sandbox.js", () => ({
   CodeModeSandbox: {},
-  SandboxPool: vi.fn().mockImplementation(() => mockPoolInstance),
+  SandboxPool: vi.fn().mockImplementation(function () {
+    return mockPoolInstance;
+  }),
 }));
 
-vi.mock("../../../codemode/security.js", () => ({
-  CodeModeSecurityManager: vi
-    .fn()
-    .mockImplementation(() => mockSecurityInstance),
+vi.mock("../../../../codemode/sandbox-factory.js", () => ({
+  createSandboxPool: vi.fn(() => mockPoolInstance),
 }));
 
-vi.mock("../../../codemode/api.js", () => ({
+vi.mock("../../../../codemode/security.js", () => ({
+  CodeModeSecurityManager: vi.fn().mockImplementation(function () {
+    return mockSecurityInstance;
+  }),
+}));
+
+vi.mock("../../../../codemode/api/index.js", () => ({
   createPgApi: mockCreatePgApi,
 }));
 
-vi.mock("../../../utils/icons.js", () => ({
+vi.mock("../../../../utils/icons.js", () => ({
   getToolIcons: vi.fn().mockReturnValue([]),
 }));
 
-vi.mock("../../../utils/logger.js", () => ({
+vi.mock("../../../../utils/logger.js", () => ({
   logger: {
     debug: vi.fn(),
     info: vi.fn(),
@@ -86,6 +96,8 @@ function createMockAdapter(): Partial<PostgresAdapter> {
       .mockResolvedValue({ rows: [], rowsAffected: 0, executionTimeMs: 1 }),
     getToolDefinitions: vi.fn().mockReturnValue([]),
     getAuditInterceptor: vi.fn().mockReturnValue(null),
+    getEnabledToolNames: vi.fn().mockReturnValue(null),
+    getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
     // Transaction cleanup for code mode error recovery
     getActiveTransactionIds: vi.fn().mockReturnValue([]),
     cleanupTransaction: vi.fn().mockResolvedValue(false),
@@ -248,18 +260,14 @@ describe("Code Mode Tool", () => {
     });
 
     it("should cleanup orphaned transactions on execution failure", async () => {
-      const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
-        typeof vi.fn
-      >;
-      // Before execution: no active transactions
-      getActiveIds.mockReturnValueOnce([]);
-      // After failed execution: orphaned transactions
-      getActiveIds.mockReturnValueOnce(["tx-orphan-1", "tx-orphan-2"]);
-
-      mockPoolInstance.execute.mockResolvedValueOnce({
-        success: false,
-        error: "Runtime error",
-        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+      mockPoolInstance.execute.mockImplementationOnce(async () => {
+        registerTrackedTransaction("tx-orphan-1");
+        registerTrackedTransaction("tx-orphan-2");
+        return {
+          success: false,
+          error: "Runtime error",
+          metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+        };
       });
 
       const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
@@ -274,6 +282,29 @@ describe("Code Mode Tool", () => {
       );
       expect(mockAdapter.cleanupTransaction).toHaveBeenCalledWith(
         "tx-orphan-2",
+      );
+    });
+
+    it("should not cleanup other principals' active transactions on execution failure", async () => {
+      const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
+        typeof vi.fn
+      >;
+      getActiveIds.mockReturnValue(["tx-other-principal"]);
+      mockPoolInstance.execute.mockResolvedValueOnce({
+        success: false,
+        error: "Runtime error",
+        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+      });
+
+      const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
+      const result = (await tool.handler(
+        { code: "throw new Error('fail')" },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean };
+
+      expect(result.success).toBe(false);
+      expect(mockAdapter.cleanupTransaction).not.toHaveBeenCalledWith(
+        "tx-other-principal",
       );
     });
 
@@ -312,6 +343,15 @@ describe("Code Mode Tool", () => {
       // Original metrics fields are preserved alongside tokenEstimate
       expect(typeof result.metrics?.wallTimeMs).toBe("number");
       expect(typeof result.metrics?.cpuTimeMs).toBe("number");
+    });
+
+    it("should coerce strict positive integer string timeout", async () => {
+      const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
+      const result = (await tool.handler(
+        { code: "return 1", timeout: "5000" },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean };
+      expect(result.success).toBe(true);
     });
   });
 });

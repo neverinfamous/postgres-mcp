@@ -1,0 +1,11 @@
+packages:
+  - '.'
+
+allowBuilds:
+  '@swc/core': true
+  better-sqlite3: true
+  esbuild: true
+  isolated-vm: true
+
+overrides:
+  minimatch: ^11.0.12

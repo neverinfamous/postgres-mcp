@@ -5,12 +5,12 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
-// Compare Schema
-// =============================================================================
+// Extension & Compare Schemas
 
 export const CitextCreateExtensionSchemaBase = z.object({
   schema: z
@@ -27,7 +27,6 @@ export const CitextCreateExtensionSchema = z.preprocess(
 /**
  * Base schema for MCP visibility - shows parameters with optional types for framework passthrough.
  */
-
 export const CitextCompareSchemaBase = z.object({
   value1: z.string().optional().describe("First value to compare"),
   value2: z.string().optional().describe("Second value to compare"),
@@ -40,15 +39,13 @@ export const CitextCompareSchemaBase = z.object({
 export const CitextCompareSchema = z
   .preprocess(normalizeOptionalParams, CitextCompareSchemaBase)
   .refine((data) => typeof data.value1 === "string", {
-    message: "value1 is required",
+    error: "value1 is required",
   })
   .refine((data) => typeof data.value2 === "string", {
-    message: "value2 is required",
+    error: "value2 is required",
   });
 
-// =============================================================================
 // Preprocessors
-// =============================================================================
 
 /**
  * Preprocess citext table parameters:
@@ -57,21 +54,17 @@ export const CitextCompareSchema = z
  * - Parse schema.table format
  */
 export function preprocessCitextTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const obj = input as Record<string, unknown>;
-  const result = { ...obj };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName -> table
   if (result["table"] === undefined && result["tableName"] !== undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Alias: col -> column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&
@@ -90,9 +83,7 @@ export function preprocessCitextTableParams(input: unknown): unknown {
   return result;
 }
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 /**
  * Base schema for MCP visibility (shows all parameters including aliases).
@@ -115,7 +106,7 @@ export const CitextConvertColumnSchemaBase = z.object({
 });
 
 /**
- * Transformed schema for converting a text column to citext.
+ * Transformed schema for converting a text column from/to citext.
  * Resolves aliases, parses schema.table format, and validates required fields.
  */
 export const CitextConvertColumnSchema = z
@@ -127,10 +118,10 @@ export const CitextConvertColumnSchema = z
     toType: data.toType?.toLowerCase() ?? "citext",
   }))
   .refine((data) => data.table !== "", {
-    message: "table is required",
+    error: "table is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });
 
 /**
@@ -144,7 +135,7 @@ export const CitextListColumnsSchemaBase = z.object({
   table: z.string().optional().describe("Table name to filter"),
   tableName: z.string().optional().describe("Alias for table name"),
   limit: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Maximum number of columns to return (default: 50, max 100)"),
 });
@@ -154,15 +145,21 @@ export const CitextListColumnsSchemaBase = z.object({
  * Preprocesses to handle empty/null params and table name aliases.
  */
 export const CitextListColumnsSchema = z
-  .preprocess((input) => {
-    const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-    if (typeof obj === "object" && obj !== null && "limit" in obj) {
-      (obj as Record<string, unknown>)["limit"] = coerceNumber(
-        (obj as Record<string, unknown>)["limit"],
-      );
-    }
-    return obj;
-  }, CitextListColumnsSchemaBase)
+  .preprocess(
+    (input) => preprocessCitextTableParams(normalizeOptionalParams(input)),
+    CitextListColumnsSchemaBase.extend({
+      limit: z.preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int("limit must be an integer between 1 and 100")
+          .min(1, "limit must be an integer between 1 and 100")
+          .max(100, "limit must be an integer between 1 and 100")
+          .refine(Number.isSafeInteger, "limit must be a safe integer")
+          .optional(),
+      ),
+    }),
+  )
   .transform((data) => ({
     schema: data.schema,
     table: data.table ?? data.tableName,
@@ -186,9 +183,9 @@ export const CitextAnalyzeCandidatesSchemaBase = z.object({
     .describe("Table name to filter (analyzes single table)"),
   tableName: z.string().optional().describe("Alias for table"),
   limit: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum number of candidates to return"),
+    .describe("Maximum number of candidates to return (default: 50, max 100)"),
   excludeSystemSchemas: z
     .boolean()
     .optional()
@@ -201,15 +198,21 @@ export const CitextAnalyzeCandidatesSchemaBase = z.object({
  * Schema for analyzing candidate columns for citext conversion.
  * Preprocesses to handle empty/null params.
  */
-export const CitextAnalyzeCandidatesSchema = z.preprocess((input) => {
-  const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-  if (typeof obj === "object" && obj !== null && "limit" in obj) {
-    (obj as Record<string, unknown>)["limit"] = coerceNumber(
-      (obj as Record<string, unknown>)["limit"],
-    );
-  }
-  return obj;
-}, CitextAnalyzeCandidatesSchemaBase);
+export const CitextAnalyzeCandidatesSchema = z.preprocess(
+  (input) => preprocessCitextTableParams(normalizeOptionalParams(input)),
+  CitextAnalyzeCandidatesSchemaBase.extend({
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer between 1 and 100")
+        .min(1, "limit must be an integer between 1 and 100")
+        .max(100, "limit must be an integer between 1 and 100")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    ),
+  }),
+);
 
 /**
  * Base schema for MCP visibility (shows all parameters including aliases).
@@ -236,12 +239,10 @@ export const CitextSchemaAdvisorSchema = z
     compact: data.compact ?? true,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   });
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * Output schema for pg_citext_create_extension
@@ -253,6 +254,7 @@ export const CitextCreateExtensionOutputSchema = z
     usage: z.string().optional().describe("Usage information"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("citext extension creation result");
 
 /**
@@ -285,6 +287,7 @@ export const CitextConvertColumnOutputSchema = z
       .optional()
       .describe("Views affected by conversion"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Column conversion result");
 
 /**
@@ -305,6 +308,7 @@ export const CitextListColumnsOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("List of citext columns");
 
 /**
@@ -341,6 +345,7 @@ export const CitextAnalyzeCandidatesOutputSchema = z
       .describe("Search patterns used"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Candidate analysis result");
 
 /**
@@ -361,6 +366,7 @@ export const CitextCompareOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Comparison result");
 
 /**
@@ -397,4 +403,5 @@ export const CitextSchemaAdvisorOutputSchema = z
     nextSteps: z.array(z.string()).optional().describe("Suggested next steps"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Schema advisor result");

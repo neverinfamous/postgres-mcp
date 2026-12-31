@@ -14,8 +14,13 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
-  // Output schemas
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../../metadata-fencing.js";
+import { ValidationError } from "../../../../types/errors.js";
+import {
   TextNormalizeOutputSchema,
   TextToVectorOutputSchema,
   TextToQueryOutputSchema,
@@ -29,9 +34,6 @@ import {
   TextSearchConfigSchemaBase,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_text_normalize
-// =============================================================================
 
 export function createTextNormalizeTool(
   adapter: PostgresAdapter,
@@ -49,14 +51,27 @@ export function createTextNormalizeTool(
       try {
         const parsed = NormalizeSchema.parse(params ?? {});
 
-        // Ensure unaccent extension is available
-        await adapter.executeQuery("CREATE EXTENSION IF NOT EXISTS unaccent");
-
-        const result = await adapter.executeQuery(
-          `SELECT unaccent($1) as normalized`,
-          [parsed.text],
-        );
-        return { success: true, normalized: result.rows?.[0]?.["normalized"] };
+        try {
+          const result = await adapter.executeQuery(
+            `SELECT unaccent($1) as normalized`,
+            [parsed.text],
+          );
+          return {
+            success: true,
+            normalized: result.rows?.[0]?.["normalized"],
+          };
+        } catch (queryError: unknown) {
+          if (
+            queryError instanceof Error &&
+            queryError.message.includes("function unaccent") &&
+            queryError.message.includes("does not exist")
+          ) {
+            throw new ValidationError(
+              "EXTENSION_MISSING: PostgreSQL 'unaccent' extension is not installed. An administrator must run CREATE EXTENSION IF NOT EXISTS unaccent.",
+            );
+          }
+          throw queryError;
+        }
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_text_normalize",
@@ -66,9 +81,6 @@ export function createTextNormalizeTool(
   };
 }
 
-// =============================================================================
-// pg_text_to_vector
-// =============================================================================
 
 export function createTextToVectorTool(
   adapter: PostgresAdapter,
@@ -101,9 +113,6 @@ export function createTextToVectorTool(
   };
 }
 
-// =============================================================================
-// pg_text_to_query
-// =============================================================================
 
 export function createTextToQueryTool(
   adapter: PostgresAdapter,
@@ -131,6 +140,7 @@ export function createTextToQueryTool(
           case "websearch":
             fn = "websearch_to_tsquery";
             break;
+          case "plain":
           default:
             fn = "plainto_tsquery";
         }
@@ -149,9 +159,6 @@ export function createTextToQueryTool(
   };
 }
 
-// =============================================================================
-// pg_text_search_config
-// =============================================================================
 
 export function createTextSearchConfigTool(
   adapter: PostgresAdapter,
@@ -177,10 +184,23 @@ export function createTextSearchConfigTool(
                 JOIN pg_namespace n ON n.oid = c.cfgnamespace
                 ORDER BY c.cfgname
             `);
+        const nonce = createResponseFenceNonce();
+        const configs = (result.rows ?? []).map((row) => ({
+          ...row,
+          ...(typeof row["name"] === "string"
+            ? { name: fenceMetadataIdentifier(row["name"], nonce) }
+            : {}),
+          ...(typeof row["schema"] === "string"
+            ? { schema: fenceMetadataIdentifier(row["schema"], nonce) }
+            : {}),
+          ...(typeof row["description"] === "string"
+            ? { description: fenceMetadataComment(row["description"], nonce) }
+            : {}),
+        }));
         return {
           success: true,
-          configs: result.rows ?? [],
-          count: result.rows?.length ?? 0,
+          configs,
+          count: configs.length,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

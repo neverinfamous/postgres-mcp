@@ -58,6 +58,7 @@ describe("pg_dump_table", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -92,6 +93,35 @@ describe("pg_dump_table", () => {
     expect(result.ddl).toContain('"id" integer');
     expect(result.ddl).toContain("NOT NULL");
     expect(result.note).toContain("pg_get_indexes");
+  });
+
+  it("should respect ColumnInfo.notNull when nullable is omitted", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "r" }],
+    });
+    mockAdapter.describeTable.mockResolvedValueOnce({
+      name: "profiles",
+      schema: "public",
+      type: "table",
+      columns: [
+        { name: "id", type: "integer", notNull: true, primaryKey: true },
+        { name: "bio", type: "text", notNull: false },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      {
+        table: "profiles",
+      },
+      mockContext,
+    )) as {
+      ddl: string;
+    };
+
+    expect(result.ddl).toContain('"id" integer NOT NULL');
+    expect(result.ddl).toContain('"bio" text');
+    expect(result.ddl).not.toContain('"bio" text NOT NULL');
   });
 
   it("should return ddl field with note about limitations", async () => {
@@ -365,6 +395,42 @@ describe("pg_dump_table", () => {
     expect(result).toBeDefined();
   });
 
+  it("should emit NULL for Invalid Date values when includeData is true", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "r" }],
+    });
+    mockAdapter.describeTable.mockResolvedValueOnce({
+      name: "events",
+      schema: "public",
+      type: "table",
+      columns: [
+        { name: "id", type: "integer", nullable: false },
+        { name: "created_at", type: "timestamptz", nullable: true },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // ownedSeqsResult
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { id: 1, created_at: new Date("2026-01-02T03:04:05.000Z") },
+        { id: 2, created_at: new Date(Number.NaN) },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      {
+        table: "events",
+        includeData: true,
+      },
+      mockContext,
+    )) as {
+      insertStatements?: string;
+    };
+
+    expect(result.insertStatements).toContain("2026-01-02 03:04:05.000Z");
+    expect(result.insertStatements).toContain("VALUES (2, NULL);");
+  });
+
   it("should generate sequence DDL for relkind=S", async () => {
     // First call: relkind check → 'S' (sequence)
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -421,6 +487,35 @@ describe("pg_dump_table", () => {
     expect(result.ddl).toContain("INCREMENT 10");
     expect(result.ddl).toContain("CYCLE");
     expect(result.warning).toContain("includeData is ignored");
+  });
+
+  it("should preserve sequence bounds returned as decimal strings by node-postgres", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "S" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          start_value: "100",
+          increment_by: "5",
+          min_value: "10",
+          max_value: "999999",
+          cycle: false,
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      { table: "custom_seq" },
+      mockContext,
+    )) as { ddl: string; type: string };
+
+    expect(result.type).toBe("sequence");
+    expect(result.ddl).toContain("START 100");
+    expect(result.ddl).toContain("INCREMENT 5");
+    expect(result.ddl).toContain("MINVALUE 10");
+    expect(result.ddl).toContain("MAXVALUE 999999");
   });
 
   it("should fallback sequence DDL when pg_sequence query fails", async () => {
@@ -494,11 +589,27 @@ describe("pg_dump_table", () => {
     const result = (await tool.handler(
       { table: "broken_view" },
       mockContext,
-    )) as { ddl: string; type: string; note: string };
+    )) as { ddl: string; type: string; note: string; partial?: boolean };
 
     expect(result.type).toBe("view");
+    expect(result.partial).toBe(true);
     expect(result.ddl).toContain("Unable to retrieve");
     expect(result.note).toContain("could not be retrieved");
+  });
+
+  it("should reject invalid/out-of-range limit values in pg_dump_table", async () => {
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const badSci = (await tool.handler(
+      { table: "users", includeData: true, limit: 1e21 },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badSci.success).toBe(false);
+
+    const badStr = (await tool.handler(
+      { table: "users", includeData: false, limit: "abc" },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badStr.success).toBe(false);
   });
 
   it("should generate partitioned table DDL with RANGE partition", async () => {
@@ -580,6 +691,14 @@ describe("pg_dump_table", () => {
     expect(result.ddl).toContain('"myschema"."users"');
   });
 
+  it("should reject blank or whitespace-only schema fail-closed in parseDumpTarget", async () => {
+    const { parseDumpTarget } = await import("../dump-helpers.js");
+    expect(() => parseDumpTarget("users", "")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("users", "   ")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("app.users", "")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("app.users", "   ")).toThrow(/blank/i);
+  });
+
   it("should return validation error for empty table parameter", async () => {
     const tool = tools.find((t) => t.name === "pg_dump_table")!;
     const result = (await tool.handler({ table: "" }, mockContext)) as {
@@ -600,6 +719,7 @@ describe("pg_copy_export — text format edge cases", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -646,19 +766,35 @@ describe("pg_copy_export — text format edge cases", () => {
     expect(result.rowCount).toBe(1);
   });
 
-  it("should mark text format results as truncated when limit matches", async () => {
+  it("should mark text format results as truncated when limit+1 rows returned", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array.from({ length: 500 }, (_, i) => ({ id: i + 1 })),
+      rows: Array.from({ length: 501 }, (_, i) => ({ id: i + 1 })),
     });
 
     const tool = tools.find((t) => t.name === "pg_copy_export")!;
     const result = (await tool.handler(
       { table: "big_table", format: "text" },
       mockContext,
-    )) as { truncated?: boolean; limit?: number };
+    )) as { truncated?: boolean; limit?: number; rowCount?: number };
 
     expect(result.truncated).toBe(true);
     expect(result.limit).toBe(500);
+    expect(result.rowCount).toBe(500);
+  });
+
+  it("should not mark text format results as truncated when row count equals limit exactly", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: Array.from({ length: 500 }, (_, i) => ({ id: i + 1 })),
+    });
+
+    const tool = tools.find((t) => t.name === "pg_copy_export")!;
+    const result = (await tool.handler(
+      { table: "exact_table", format: "text" },
+      mockContext,
+    )) as { truncated?: boolean; rowCount?: number };
+
+    expect(result.truncated).toBeUndefined();
+    expect(result.rowCount).toBe(500);
   });
 
   it("should exclude header when header=false in text format", async () => {
@@ -686,6 +822,7 @@ describe("pg_copy_import — format extensions and options", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -761,6 +898,7 @@ describe("pg_dump_schema", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -814,6 +952,7 @@ describe("pg_copy_export", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -961,7 +1100,7 @@ describe("pg_copy_export", () => {
       mockContext,
     )) as { data: string };
 
-    expect(result.data).toContain('{"key":"value"}');
+    expect(result.data).toContain('"{""key"":""value""}"');
   });
 
   it("should return tab-delimited data for text format", async () => {
@@ -1049,7 +1188,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'SELECT * FROM "public"."users" LIMIT 500',
+      'SELECT * FROM "public"."users" LIMIT 501',
     );
   });
 
@@ -1070,7 +1209,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'SELECT * FROM "inventory"."products" LIMIT 500',
+      'SELECT * FROM "inventory"."products" LIMIT 501',
     );
   });
 
@@ -1090,7 +1229,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied to custom queries too
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      "SELECT 1 as id LIMIT 500",
+      "SELECT * FROM (\nSELECT 1 as id\n) AS _mcp_export LIMIT 501",
     );
   });
 
@@ -1129,6 +1268,23 @@ describe("pg_copy_export", () => {
       error: expect.stringContaining("Binary format is not supported"),
     });
   });
+
+  it("should escape formula and delimiter characters in CSV headers", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      fields: [{ name: "=SUM(A1)" }, { name: 'a,"b"' }],
+      rows: [{ "=SUM(A1)": "ok", 'a,"b"': 1 }],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_copy_export")!;
+    const result = (await tool.handler(
+      { query: "SELECT 1", format: "csv", header: true },
+      mockContext,
+    )) as { success: boolean; data: string };
+
+    expect(result.success).toBe(true);
+    const [headerLine] = result.data.split("\n");
+    expect(headerLine).toBe(`'=SUM(A1),"a,""b"""`);
+  });
 });
 
 describe("pg_dump_table timestamp serialization", () => {
@@ -1139,6 +1295,7 @@ describe("pg_dump_table timestamp serialization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1247,6 +1404,7 @@ describe("pg_copy_import", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1324,6 +1482,7 @@ describe("pg_create_backup_plan", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1392,6 +1551,7 @@ describe("pg_restore_command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1439,6 +1599,7 @@ describe("pg_backup_physical", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1467,6 +1628,7 @@ describe("pg_restore_validate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1494,6 +1656,7 @@ describe("pg_backup_schedule_optimize", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1651,6 +1814,7 @@ describe("pg_backup_physical extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1720,6 +1884,7 @@ describe("pg_restore_validate extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1770,6 +1935,7 @@ describe("pg_restore_command extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1848,6 +2014,7 @@ describe("pg_create_backup_plan extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1901,6 +2068,7 @@ describe("pg_dump_table - structured error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1932,6 +2100,7 @@ describe("pg_copy_export - structured error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1967,6 +2136,7 @@ describe("pg_create_backup_plan", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2087,6 +2257,7 @@ describe("pg_restore_command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2182,6 +2353,7 @@ describe("pg_backup_physical", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2271,6 +2443,7 @@ describe("pg_restore_validate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2324,6 +2497,7 @@ describe("pg_backup_schedule_optimize", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2419,5 +2593,17 @@ describe("pg_backup_schedule_optimize", () => {
     };
 
     expect(result.success).toBe(false);
+  });
+
+  it("should reject unknown args fail-closed", async () => {
+    const tool = tools.find((t) => t.name === "pg_backup_schedule_optimize")!;
+    const result = (await tool.handler({ target: "users" }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
+
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });

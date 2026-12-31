@@ -1,7 +1,8 @@
 /**
- * postgres-mcp - Schema Re-exports: Core & Transactions
+ * postgres-mcp - Schema Re-exports: Core & DBA Modules
  *
- * Core tool schemas and transaction schemas.
+ * Re-exports schemas for core, performance, admin, monitoring, backup,
+ * schema-mgmt, stats, introspection, migration, security, roles, and docstore.
  */
 
 // Core tool schemas (queries, tables, indexes, transactions)
@@ -42,6 +43,7 @@ export {
 export {
   ExplainSchema,
   ExplainSchemaBase,
+  ExplainToolInputSchemaBase,
   preprocessExplainParams,
   IndexStatsSchemaBase,
   IndexStatsSchema,
@@ -149,6 +151,8 @@ export {
   AlertThresholdSetSchema,
   CapacityPlanningSchemaBase,
   CapacityPlanningSchema,
+  SystemHealthSchemaBase,
+  SystemHealthSchema,
   // Output schemas
   DatabaseSizeOutputSchema,
   TableSizesOutputSchema,
@@ -159,8 +163,6 @@ export {
   UptimeOutputSchema,
   RecoveryStatusOutputSchema,
   CapacityPlanningOutputSchema,
-  SystemHealthSchemaBase,
-  SystemHealthSchema,
   SystemHealthOutputSchema,
   AlertThresholdOutputSchema,
 } from "./monitoring.js";
@@ -173,6 +175,7 @@ export {
   CreateBackupPlanSchema,
   PhysicalBackupSchemaBase,
   PhysicalBackupSchema,
+  DumpSchemaSchemaBase,
   DumpSchemaSchema,
   AuditListBackupsSchemaBase,
   AuditListBackupsSchema,
@@ -181,6 +184,7 @@ export {
   AuditDiffBackupSchema,
   DumpTableSchemaBase,
   DumpTableSchema,
+  CopyImportSchemaBase,
   CopyImportSchema,
   RestoreCommandSchema,
   RestoreValidateSchema,
@@ -206,27 +210,27 @@ export {
   CreateSchemaSchema,
   DropSchemaSchemaBase,
   DropSchemaSchema,
-  // Sequence schemas - Split Schema pattern for MCP visibility
+  // Sequence schemas
   CreateSequenceSchemaBase,
   CreateSequenceSchema,
   DropSequenceSchemaBase,
   DropSequenceSchema,
   ListSequencesSchemaBase,
   ListSequencesSchema,
-  // View schemas - Split Schema pattern for MCP visibility
+  // View schemas
   CreateViewSchemaBase,
   CreateViewSchema,
   DropViewSchemaBase,
   DropViewSchema,
   ListViewsSchemaBase,
   ListViewsSchema,
-  // List functions schemas - Split Schema pattern for MCP visibility
+  // List functions schemas
   ListFunctionsSchemaBase,
   ListFunctionsSchema,
-  // List triggers schemas - Split Schema pattern for MCP visibility
+  // List triggers schemas
   ListTriggersSchemaBase,
   ListTriggersSchema,
-  // List constraints schemas - Split Schema pattern for MCP visibility
+  // List constraints schemas
   ListConstraintsSchemaBase,
   ListConstraintsSchema,
   // Output schemas

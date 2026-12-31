@@ -5,8 +5,7 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -14,10 +13,21 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
-  IDENTIFIER_RE,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
+import {
+  isRecord,
+  asNumber,
+  asOptionalString,
+} from "../../../../utils/type-guards.js";
+import {
+  isValidSqlIdentifier,
   checkCollectionExists,
   escapeTableRef,
+  normalizeDocSchema,
 } from "./helpers.js";
 import {
   ListCollectionsSchema,
@@ -28,16 +38,20 @@ import {
   DropCollectionSchemaBase,
   CollectionInfoSchema,
   CollectionInfoSchemaBase,
-  // Output schemas
   ListCollectionsOutputSchema,
   CreateCollectionOutputSchema,
   DropCollectionOutputSchema,
   CollectionInfoOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_doc_list_collections
-// =============================================================================
+function getFallbackCollectionName(params: unknown): string {
+  if (!isRecord(params)) return "unknown";
+  return (
+    asOptionalString(params["collection"]) ??
+    asOptionalString(params["name"]) ??
+    "unknown"
+  );
+}
 
 export function createListCollectionsTool(
   adapter: PostgresAdapter,
@@ -53,56 +67,59 @@ export function createListCollectionsTool(
     icons: getToolIcons("docstore", readOnly("List Collections")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { schema } = ListCollectionsSchema.parse(params) as {
-          schema?: string;
-        };
+        const raw: unknown = ListCollectionsSchema.parse(params);
+        const schema = normalizeDocSchema(
+          isRecord(raw) ? asOptionalString(raw["schema"]) : undefined,
+        );
 
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-            [schema],
+        const schemaCheck = await adapter.executeQuery(
+          "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+          [schema],
+        );
+        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+          return formatHandlerErrorResponse(
+            new Error(`Schema '${schema}' does not exist`),
+            { tool: "pg_doc_list_collections" },
           );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${schema}' does not exist`),
-              { tool: "pg_doc_list_collections" },
-            );
-          }
         }
 
         const query = `
           SELECT
-            t.table_name AS name,
-            pg_stat_get_live_tuples(c.oid)::int AS "rowCount",
+            c.relname AS name,
+            COALESCE(NULLIF(pg_stat_get_live_tuples(c.oid), 0), GREATEST(c.reltuples::bigint, 0))::int AS "rowCount",
             pg_size_pretty(pg_total_relation_size(c.oid)) AS size
-          FROM information_schema.tables t
-          JOIN pg_class c ON c.relname = t.table_name
-          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema
-          WHERE t.table_schema = COALESCE($1, current_schema())
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1
+            AND c.relkind IN ('r', 'p', 'm')
             AND EXISTS (
-              SELECT 1 FROM information_schema.columns c1
-              WHERE c1.table_schema = t.table_schema AND c1.table_name = t.table_name
-                AND c1.column_name = 'doc' AND c1.udt_name = 'jsonb'
+              SELECT 1 FROM pg_catalog.pg_attribute a1
+              JOIN pg_catalog.pg_type t1 ON t1.oid = a1.atttypid
+              WHERE a1.attrelid = c.oid AND a1.attnum > 0 AND NOT a1.attisdropped
+                AND a1.attname = 'doc' AND t1.typname = 'jsonb'
             )
             AND EXISTS (
-              SELECT 1 FROM information_schema.columns c2
-              WHERE c2.table_schema = t.table_schema AND c2.table_name = t.table_name
-                AND c2.column_name = '_id'
+              SELECT 1 FROM pg_catalog.pg_attribute a2
+              WHERE a2.attrelid = c.oid AND a2.attnum > 0 AND NOT a2.attisdropped
+                AND a2.attname = '_id'
             )
-          ORDER BY t.table_name`;
+          ORDER BY c.relname
+          LIMIT 500`;
 
-        const result = await adapter.executeQuery(query, [schema ?? null]);
+        const result = await adapter.executeQuery(query, [schema]);
+        const nonce = createResponseFenceNonce();
+        const collections = (result.rows ?? []).map((row) => ({
+          ...row,
+          ...(typeof row["name"] === "string"
+            ? { name: fenceMetadataIdentifier(row["name"], nonce) }
+            : {}),
+        }));
         return {
           success: true,
-          collections: result.rows ?? [],
-          count: result.rows?.length ?? 0,
+          collections,
+          count: collections.length,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_list_collections",
-          });
-        }
         return formatHandlerErrorResponse(err, {
           tool: "pg_doc_list_collections",
         });
@@ -111,9 +128,41 @@ export function createListCollectionsTool(
   };
 }
 
-// =============================================================================
-// pg_doc_create_collection
-// =============================================================================
+// [INVARIANT]: Existing relations with `relkind` outside ('r', 'p') must fail closed instead of returning `skipped: true`.
+async function assertCollectionPrecheck(
+  adapter: PostgresAdapter,
+  name: string,
+  schema: string | undefined,
+): Promise<Record<string, unknown> | null> {
+  const check = await checkCollectionExists(adapter, name, schema);
+  if (check.exists) {
+    if (
+      check.relkind !== undefined &&
+      check.relkind !== "r" &&
+      check.relkind !== "p"
+    ) {
+      return formatHandlerErrorResponse(
+        new Error(
+          `Cannot create collection '${name}': relation already exists with incompatible type (relkind='${check.relkind}').`,
+        ),
+        { tool: "pg_doc_create_collection" },
+      );
+    }
+    return {
+      success: true,
+      collection: name,
+      skipped: true,
+      reason: "Collection already exists",
+    };
+  }
+  if (check.reason === "schema") {
+    return formatHandlerErrorResponse(
+      new Error(`Schema '${check.name}' does not exist`),
+      { tool: "pg_doc_create_collection" },
+    );
+  }
+  return null;
+}
 
 export function createCreateCollectionTool(
   adapter: PostgresAdapter,
@@ -131,38 +180,28 @@ export function createCreateCollectionTool(
       try {
         const { name, schema, ifNotExists } =
           CreateCollectionSchema.parse(params);
-        if (!IDENTIFIER_RE.test(name)) {
+        if (!isValidSqlIdentifier(name)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_create_collection" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_create_collection",
           });
         }
-
-        // P154: Pre-check existence
         if (ifNotExists) {
-          const check = await checkCollectionExists(adapter, name, schema);
-          if (check.exists) {
-            return {
-              success: true,
-              collection: name,
-              skipped: true,
-              reason: "Collection already exists",
-            };
-          }
-          if (!check.exists && check.reason === "schema") {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${check.name}' does not exist`),
-              { tool: "pg_doc_create_collection" },
-            );
-          }
+          const precheckResult = await assertCollectionPrecheck(
+            adapter,
+            name,
+            schemaName,
+          );
+          if (precheckResult !== null) return precheckResult;
         }
 
-        const tableRef = escapeTableRef(name, schema);
+        const tableRef = escapeTableRef(name, schemaName);
         const createClause = ifNotExists
           ? "CREATE TABLE IF NOT EXISTS"
           : "CREATE TABLE";
@@ -176,16 +215,11 @@ export function createCreateCollectionTool(
         adapter.invalidateSchemaCache();
         return { success: true, collection: name };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_create_collection",
-          });
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.toLowerCase().includes("already exists")) {
+        const sqlState = getPgSqlState(err);
+        if (sqlState === "42P07") {
           return formatHandlerErrorResponse(
             new Error(
-              `Collection '${(params as { collection?: string })?.collection ?? (params as { name?: string })?.name ?? "unknown"}' already exists`,
+              `Collection '${getFallbackCollectionName(params)}' already exists`,
             ),
             { tool: "pg_doc_create_collection" },
           );
@@ -197,10 +231,6 @@ export function createCreateCollectionTool(
     },
   };
 }
-
-// =============================================================================
-// pg_doc_drop_collection
-// =============================================================================
 
 export function createDropCollectionTool(
   adapter: PostgresAdapter,
@@ -216,61 +246,58 @@ export function createDropCollectionTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { name, schema, ifExists } = DropCollectionSchema.parse(params);
-        if (!IDENTIFIER_RE.test(name)) {
+        if (!isValidSqlIdentifier(name)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_drop_collection" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_drop_collection",
           });
         }
-
-        // P154: Schema existence check
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${schema}' does not exist`),
-              { tool: "pg_doc_drop_collection" },
-            );
-          }
-        }
-
-        // Pre-check existence when ifExists is true
         if (ifExists) {
-          const check = await checkCollectionExists(adapter, name, schema);
+          const check = await checkCollectionExists(adapter, name, schemaName);
           if (!check.exists) {
+            if (check.reason === "schema") {
+              return formatHandlerErrorResponse(
+                new Error(`Schema '${check.name}' does not exist`),
+                { tool: "pg_doc_drop_collection" },
+              );
+            }
             return {
               success: true,
               collection: name,
               message: "Collection did not exist",
             };
           }
+        } else {
+          const schemaCheck = await adapter.executeQuery(
+            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+            [schemaName],
+          );
+          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+            return formatHandlerErrorResponse(
+              new Error(`Schema '${schemaName}' does not exist`),
+              { tool: "pg_doc_drop_collection" },
+            );
+          }
         }
 
-        const tableRef = escapeTableRef(name, schema);
+        const tableRef = escapeTableRef(name, schemaName);
         await adapter.executeQuery(
           `DROP TABLE ${ifExists ? "IF EXISTS " : ""}${tableRef}`,
         );
         adapter.invalidateSchemaCache();
         return { success: true, collection: name };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_drop_collection",
-          });
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.toLowerCase().includes("does not exist")) {
+        const sqlState = getPgSqlState(err);
+        if (sqlState === "42P01") {
           return formatHandlerErrorResponse(
             new Error(
-              `Collection '${(params as { collection?: string })?.collection ?? (params as { name?: string })?.name ?? "unknown"}' does not exist`,
+              `Collection '${getFallbackCollectionName(params)}' does not exist`,
             ),
             { tool: "pg_doc_drop_collection" },
           );
@@ -283,9 +310,104 @@ export function createDropCollectionTool(
   };
 }
 
-// =============================================================================
-// pg_doc_collection_info
-// =============================================================================
+async function fetchCollectionStats(
+  adapter: PostgresAdapter,
+  collection: string,
+  schema: string,
+): Promise<Record<string, unknown>> {
+  const tableRef = escapeTableRef(collection, schema);
+
+  const [countResult, sizeResult, indexResult] = await Promise.all([
+    adapter.executeQuery(`SELECT COUNT(*) AS "rowCount" FROM ${tableRef}`),
+    adapter.executeQuery(
+      `SELECT
+        pg_size_pretty(pg_total_relation_size(c.oid)) AS "totalSize",
+        pg_size_pretty(pg_relation_size(c.oid)) AS "tableSize",
+        pg_size_pretty(pg_indexes_size(c.oid)) AS "indexSize"
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relname = $1
+        AND n.nspname = $2`,
+      [collection, schema],
+    ),
+    adapter.executeQuery(
+      `SELECT
+        i.relname AS "indexName",
+        ix.indisunique AS "isUnique",
+        pg_get_indexdef(ix.indexrelid) AS "definition"
+      FROM pg_index ix
+      JOIN pg_class i ON i.oid = ix.indexrelid
+      JOIN pg_class t ON t.oid = ix.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE t.relname = $1
+        AND n.nspname = $2`,
+      [collection, schema],
+    ),
+  ]);
+  const rowCount = asNumber(countResult.rows?.[0]?.["rowCount"]);
+  const sizeRow = sizeResult.rows?.[0];
+
+  const nonce = createResponseFenceNonce();
+  const indexes = (indexResult.rows ?? []).map((row) => ({
+    ...row,
+    ...(typeof row["indexName"] === "string"
+      ? { indexName: fenceMetadataIdentifier(row["indexName"], nonce) }
+      : {}),
+    ...(typeof row["definition"] === "string"
+      ? { definition: fenceMetadataSqlExpr(row["definition"], nonce) }
+      : {}),
+  }));
+
+  return {
+    success: true,
+    collection,
+    stats: {
+      rowCount,
+      totalSize: sizeRow?.["totalSize"],
+      tableSize: sizeRow?.["tableSize"],
+      indexSize: sizeRow?.["indexSize"],
+    },
+    indexes,
+  };
+}
+
+async function handleCollectionInfo(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const { collection, schema } = CollectionInfoSchema.parse(params);
+    if (!isValidSqlIdentifier(collection)) {
+      return formatHandlerErrorResponse(new Error("Invalid collection name"), {
+        tool: "pg_doc_collection_info",
+      });
+    }
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
+      return formatHandlerErrorResponse(new Error("Invalid schema name"), {
+        tool: "pg_doc_collection_info",
+      });
+    }
+    const infoCheck = await checkCollectionExists(adapter, collection, schemaName);
+    if (!infoCheck.exists) {
+      return infoCheck.reason === "schema"
+        ? formatHandlerErrorResponse(
+            new Error(`Schema '${infoCheck.name}' does not exist`),
+            { tool: "pg_doc_collection_info" },
+          )
+        : formatHandlerErrorResponse(
+            new Error(`Collection '${collection}' does not exist`),
+            { tool: "pg_doc_collection_info" },
+          );
+    }
+
+    return await fetchCollectionStats(adapter, collection, schemaName);
+  } catch (err) {
+    return formatHandlerErrorResponse(err, {
+      tool: "pg_doc_collection_info",
+    });
+  }
+}
 
 export function createCollectionInfoTool(
   adapter: PostgresAdapter,
@@ -299,101 +421,7 @@ export function createCollectionInfoTool(
     outputSchema: CollectionInfoOutputSchema,
     annotations: readOnly("Collection Info"),
     icons: getToolIcons("docstore", readOnly("Collection Info")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { collection, schema } = CollectionInfoSchema.parse(params);
-        if (!IDENTIFIER_RE.test(collection)) {
-          return formatHandlerErrorResponse(
-            new Error("Invalid collection name"),
-            { tool: "pg_doc_collection_info" },
-          );
-        }
-
-        // P154: Check collection existence
-        const infoCheck = await checkCollectionExists(
-          adapter,
-          collection,
-          schema,
-        );
-        if (!infoCheck.exists) {
-          return infoCheck.reason === "schema"
-            ? formatHandlerErrorResponse(
-                new Error(`Schema '${infoCheck.name}' does not exist`),
-                { tool: "pg_doc_collection_info" },
-              )
-            : formatHandlerErrorResponse(
-                new Error(`Collection '${collection}' does not exist`),
-                { tool: "pg_doc_collection_info" },
-              );
-        }
-
-        const tableRef = escapeTableRef(collection, schema);
-
-        // Get accurate row count
-        const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*) AS "rowCount" FROM ${tableRef}`,
-        );
-        const countRow = countResult.rows?.[0] as
-          | { rowCount: string | number }
-          | undefined;
-        const rowCount =
-          typeof countRow?.rowCount === "string"
-            ? parseInt(countRow.rowCount, 10)
-            : (countRow?.rowCount ?? 0);
-
-        // Get size info
-        const sizeResult = await adapter.executeQuery(
-          `SELECT
-            pg_size_pretty(pg_total_relation_size(c.oid)) AS "totalSize",
-            pg_size_pretty(pg_relation_size(c.oid)) AS "tableSize",
-            pg_size_pretty(pg_indexes_size(c.oid)) AS "indexSize"
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE c.relname = $1
-            AND n.nspname = COALESCE($2, current_schema())`,
-          [collection, schema ?? null],
-        );
-
-        const sizeRow = sizeResult.rows?.[0] as
-          | Record<string, string>
-          | undefined;
-
-        // Get indexes
-        const indexResult = await adapter.executeQuery(
-          `SELECT
-            i.relname AS "indexName",
-            ix.indisunique AS "isUnique",
-            pg_get_indexdef(ix.indexrelid) AS "definition"
-          FROM pg_index ix
-          JOIN pg_class i ON i.oid = ix.indexrelid
-          JOIN pg_class t ON t.oid = ix.indrelid
-          JOIN pg_namespace n ON n.oid = t.relnamespace
-          WHERE t.relname = $1
-            AND n.nspname = COALESCE($2, current_schema())`,
-          [collection, schema ?? null],
-        );
-
-        return {
-          success: true,
-          collection,
-          stats: {
-            rowCount,
-            totalSize: sizeRow?.["totalSize"],
-            tableSize: sizeRow?.["tableSize"],
-            indexSize: sizeRow?.["indexSize"],
-          },
-          indexes: indexResult.rows ?? [],
-        };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_collection_info",
-          });
-        }
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_doc_collection_info",
-        });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleCollectionInfo(adapter, params),
   };
 }

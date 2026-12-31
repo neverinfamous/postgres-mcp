@@ -1,17 +1,29 @@
 /**
  * postgres-mcp - Core Transaction Schemas
  *
- * Input validation schemas for transaction operations.
+ * Input validation and output schemas for transaction operations.
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 import { defaultToEmpty } from "./queries.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
 // Transaction Schemas
-// =============================================================================
+
+const ISOLATION_LEVEL_MAP: ReadonlyMap<string, string> = new Map<
+  string,
+  string
+>([
+  ["RU", "READ UNCOMMITTED"],
+  ["RC", "READ COMMITTED"],
+  ["RR", "REPEATABLE READ"],
+  ["S", "SERIALIZABLE"],
+  ["READUNCOMMITTED", "READ UNCOMMITTED"],
+  ["READCOMMITTED", "READ COMMITTED"],
+  ["REPEATABLEREAD", "REPEATABLE READ"],
+]);
 
 /**
  * Preprocess transaction begin params:
@@ -19,7 +31,9 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  * - Handle shorthand forms (ru → READ UNCOMMITTED, etc.)
  */
 function preprocessBeginParams(input: unknown): unknown {
-  const normalized = defaultToEmpty(input) as Record<string, unknown>;
+  const raw = defaultToEmpty(input);
+  if (!isRecord(raw)) return raw;
+  const normalized: Record<string, unknown> = { ...raw };
   if (
     normalized["isolation_level"] !== undefined &&
     normalized["isolationLevel"] === undefined
@@ -28,17 +42,8 @@ function preprocessBeginParams(input: unknown): unknown {
   }
   if (typeof normalized["isolationLevel"] === "string") {
     const level = normalized["isolationLevel"].toUpperCase().trim();
-    // Map shorthands
-    const levelMap: Record<string, string> = {
-      RU: "READ UNCOMMITTED",
-      RC: "READ COMMITTED",
-      RR: "REPEATABLE READ",
-      S: "SERIALIZABLE",
-      READUNCOMMITTED: "READ UNCOMMITTED",
-      READCOMMITTED: "READ COMMITTED",
-      REPEATABLEREAD: "REPEATABLE READ",
-    };
-    normalized["isolationLevel"] = levelMap[level.replace(/\s+/g, "")] ?? level;
+    normalized["isolationLevel"] =
+      ISOLATION_LEVEL_MAP.get(level.replace(/\s+/g, "")) ?? level;
   }
   return normalized;
 }
@@ -72,10 +77,33 @@ const BeginTransactionValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
 });
 
+// [INVARIANT]: Conflicting read_only/readOnly aliases fail closed to true; non-booleans forward to read_only for Zod rejection.
+function resolveFailSafeReadOnly(
+  normalized: Record<string, unknown>,
+): Record<string, unknown> {
+  const roSnake = normalized["read_only"];
+  const roCamel = normalized["readOnly"];
+  delete normalized["readOnly"];
+  if (roSnake !== undefined && typeof roSnake !== "boolean") {
+    normalized["read_only"] = roSnake;
+    return normalized;
+  }
+  if (roCamel !== undefined && typeof roCamel !== "boolean") {
+    normalized["read_only"] = roCamel;
+    return normalized;
+  }
+  if (roSnake === true || roCamel === true) {
+    normalized["read_only"] = true;
+  } else if (roSnake === false || roCamel === false) {
+    normalized["read_only"] = false;
+  }
+  return normalized;
+}
+
 export const BeginTransactionSchema = z.preprocess((val) => {
-  const obj = preprocessBeginParams(val) as Record<string, unknown>;
-  if (obj["readOnly"] !== undefined && obj["read_only"] === undefined) {
-    obj["read_only"] = obj["readOnly"];
+  const obj = preprocessBeginParams(val);
+  if (isRecord(obj)) {
+    return resolveFailSafeReadOnly(obj);
   }
   return obj;
 }, BeginTransactionValidationSchema);
@@ -97,7 +125,7 @@ export const TransactionIdSchema = z
     transactionId: data.transactionId ?? data.txId ?? data.tx ?? "",
   }))
   .refine((data) => data.transactionId !== "", {
-    message:
+    error:
       'transactionId is required. Get one from pg_transaction_begin first, then pass {transactionId: "..."}',
   });
 
@@ -118,18 +146,18 @@ export const SavepointSchema = z
     name: data.name ?? data.savepoint ?? "",
   }))
   .refine((data) => data.transactionId !== "" && data.name !== "", {
-    message:
+    error:
       'Both transactionId and name are required. Example: {transactionId: "...", name: "sp1"}',
   })
   .refine(
     (data) => data.name === "" || /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(data.name),
     {
-      message:
+      error:
         "Savepoint name must be a valid SQL identifier (letters, numbers, underscores only)",
     },
   );
 
-// Base schema for MCP visibility — uses z.record() for statement items and
+// Base schema for MCP visibility — uses z.unknown() for statements and
 // z.string() for isolationLevel so invalid values reach the handler's try/catch.
 export const TransactionExecuteSchemaBase = z.object({
   statements: z
@@ -163,7 +191,7 @@ export const TransactionExecuteSchemaBase = z.object({
   limit: z
     .number()
     .optional()
-    .describe("Maximum number of rows to return per statement (default: 1000)"),
+    .describe("Maximum number of rows to return per statement (default: 1000, range: 1-10000)"),
 });
 
 // Internal schema with strict validation (used inside handler try/catch)
@@ -203,19 +231,19 @@ const TransactionExecuteValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
   limit: z
     .number()
+    .int()
+    .min(1)
+    .max(10000)
     .optional()
-    .describe("Maximum number of rows to return per statement (default: 1000)"),
+    .describe("Maximum number of rows to return per statement (1-10000, default: 1000)"),
 });
 
-// Schema with undefined handling for pg_transaction_execute
+// Normalizes aliases/isolationLevel, applies fail-safe read_only, and validates non-empty statements for pg_transaction_execute
 export const TransactionExecuteSchema = z
   .preprocess((val: unknown) => {
-    const obj = preprocessBeginParams(defaultToEmpty(val)) as Record<
-      string,
-      unknown
-    >;
-    if (obj["readOnly"] !== undefined && obj["read_only"] === undefined) {
-      obj["read_only"] = obj["readOnly"];
+    const obj = preprocessBeginParams(defaultToEmpty(val));
+    if (isRecord(obj)) {
+      return resolveFailSafeReadOnly({ ...obj });
     }
     return obj;
   }, TransactionExecuteValidationSchema)
@@ -230,103 +258,91 @@ export const TransactionExecuteSchema = z
     limit: data.limit ?? 1000,
   }))
   .refine((data) => data.statements.length > 0, {
-    message:
+    error:
       'statements is required. Format: {statements: [{sql: "INSERT INTO..."}, {sql: "UPDATE..."}]}. Each statement must be an object with "sql" property, not a raw string.',
   })
   .refine((data) => data.statements.every((s) => s.sql !== ""), {
-    message:
+    error:
       'Each statement must have "sql" (or "query" alias). Format: {statements: [{sql: "INSERT INTO..."}]}',
   });
 
-// =============================================================================
 // Transaction Output Schemas
-// =============================================================================
 
 // Output schema for pg_transaction_begin
-export const TransactionBeginOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("False when the operation failed (omitted on success)"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z
-      .string()
-      .optional()
-      .describe("Unique transaction ID for subsequent operations"),
-    isolationLevel: z
-      .string()
-      .optional()
-      .describe("Transaction isolation level"),
-    read_only: z
-      .boolean()
-      .optional()
-      .describe("Whether transaction is read-only"),
-    message: z.string().optional().describe("Confirmation message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionBeginOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the transaction started successfully"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Unique transaction ID for subsequent operations"),
+  isolationLevel: z
+    .string()
+    .optional()
+    .describe("Transaction isolation level"),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe("Whether transaction is read-only"),
+  message: z.string().optional().describe("Confirmation message"),
+});
 
 // Output schema for pg_transaction_commit, pg_transaction_rollback
-export const TransactionResultOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z
-      .string()
-      .optional()
-      .describe("Transaction ID that was operated on"),
-    message: z.string().optional().describe("Result message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionResultOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Transaction ID that was operated on"),
+  message: z.string().optional().describe("Result message"),
+});
 
 // Output schema for pg_transaction_status
-export const TransactionStatusOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .optional()
-      .describe("False when the operation failed (omitted on success)"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    status: z
-      .enum(["active", "aborted", "not_found"])
-      .optional()
-      .describe(
-        "Transaction state: active (ready for ops), aborted (needs rollback), or not_found (already ended)",
-      ),
-    transactionId: z.string().optional().describe("Transaction ID queried"),
-    active: z
-      .boolean()
-      .optional()
-      .describe("Whether the transaction connection still exists"),
-    message: z
-      .string()
-      .optional()
-      .describe("Human-readable status description"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionStatusOutputSchema = ErrorResponseFields.extend({
+  success: z
+    .boolean()
+    .describe(
+      "True for active, aborted, and not_found status results; false on error",
+    ),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  status: z
+    .enum(["active", "aborted", "not_found"])
+    .optional()
+    .describe(
+      "Transaction state: active (ready for ops), aborted (needs rollback), or not_found (already ended)",
+    ),
+  transactionId: z.string().optional().describe("Transaction ID queried"),
+  active: z
+    .boolean()
+    .optional()
+    .describe("Whether the transaction connection still exists"),
+  message: z
+    .string()
+    .optional()
+    .describe("Human-readable status description"),
+});
 
 // Output schema for pg_transaction_savepoint, pg_transaction_release, pg_transaction_rollback_to
-export const SavepointResultOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z.string().optional().describe("Transaction ID"),
-    savepoint: z.string().optional().describe("Savepoint name"),
-    message: z.string().optional().describe("Result message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const SavepointResultOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z.string().optional().describe("Transaction ID"),
+  savepoint: z.string().optional().describe("Savepoint name"),
+  message: z.string().optional().describe("Result message"),
+});
 
 // Statement result schema for transaction execute
 const StatementResultSchema = z.object({
@@ -340,27 +356,26 @@ const StatementResultSchema = z.object({
 });
 
 // Output schema for pg_transaction_execute
-export const TransactionExecuteOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .describe("Whether all statements executed successfully"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    statementsExecuted: z
-      .number()
-      .optional()
-      .describe("Number of statements executed"),
-    statementsTotal: z
-      .number()
-      .optional()
-      .describe("Total number of statements attempted"),
-    failedStatement: z
-      .string()
-      .optional()
-      .describe("SQL of the statement that failed"),
+export const TransactionExecuteOutputSchema = ErrorResponseFields.extend({
+  success: z
+    .boolean()
+    .describe("Whether all statements executed successfully"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  statementsExecuted: z
+    .number()
+    .optional()
+    .describe("Number of statements executed"),
+  statementsTotal: z
+    .number()
+    .optional()
+    .describe("Total number of statements attempted"),
+  failedStatement: z
+    .string()
+    .optional()
+    .describe("SQL of the statement that failed"),
     autoRolledBack: z
       .boolean()
       .optional()
@@ -377,5 +392,4 @@ export const TransactionExecuteOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether new transaction is read-only"),
-  })
-  .extend(ErrorResponseFields.shape);
+  });

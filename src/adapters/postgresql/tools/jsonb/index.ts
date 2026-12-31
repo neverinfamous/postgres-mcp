@@ -80,7 +80,6 @@ export function getJsonbTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createJsonbExtractTool,
   createJsonbSetTool,

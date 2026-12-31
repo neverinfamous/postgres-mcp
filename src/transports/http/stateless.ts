@@ -1,21 +1,79 @@
 /**
  * postgres-mcp - Stateless HTTP Transport Handler
  *
- * Handles stateless HTTP requests on `/mcp`.
+ * [BOUNDARY]: Handles stateless HTTP requests on `/mcp` with RPC scope guarding.
  * Each request creates a fresh transport — no sessions, no SSE stream.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import type { Transport } from "@modelcontextprotocol/server";
 import { DEFAULTS, readBody } from "./security.js";
+import { BodyReadError, validatePostContentType } from "./body-and-bind.js";
+import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import type { HttpTransportConfig } from "./types.js";
+import { logger } from "../../utils/logger.js";
+
+async function closeStatelessTransport(
+  transport: NodeStreamableHTTPServerTransport,
+): Promise<void> {
+  try {
+    await transport.close();
+  } catch (closeErr: unknown) {
+    logger.debug("Error closing stateless HTTP transport", {
+      error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+    });
+  }
+}
+
+async function readStatelessPostBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBodySize: number,
+): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    return { ok: true, body: await readBody(req, res, maxBodySize) };
+  } catch (readError) {
+    if (readError instanceof BodyReadError) {
+      if (readError.kind === "payload_too_large") {
+        return { ok: false };
+      }
+      if (readError.kind === "invalid_request") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32600, message: `Invalid Request: ${readError.message}` },
+            id: null,
+          }),
+        );
+        return { ok: false };
+      }
+    }
+    if (
+      readError instanceof Error &&
+      readError.message === "Payload too large"
+    ) {
+      return { ok: false };
+    }
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: { code: -32700, message: "Parse error: Invalid JSON" },
+        id: null,
+      }),
+    );
+    return { ok: false };
+  }
+}
 
 /**
  * Handle stateless HTTP requests on `/mcp`.
  *
  * Each request creates a fresh transport — no sessions, no SSE stream.
- * Only POST is supported; GET (SSE) and DELETE (terminate) return errors.
+ * `POST` and `DELETE` (204 no-op) are allowed; `GET` (SSE) and other methods
+ * return `405` with `Allow: "POST, DELETE"`.
  */
 export async function handleStatelessRequest(
   req: IncomingMessage,
@@ -24,7 +82,10 @@ export async function handleStatelessRequest(
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
   if (req.method === "GET") {
-    res.writeHead(405, { "Content-Type": "application/json" });
+    res.writeHead(405, {
+      "Content-Type": "application/json",
+      Allow: "POST, DELETE",
+    });
     res.end(
       JSON.stringify({
         error: {
@@ -43,41 +104,38 @@ export async function handleStatelessRequest(
   }
 
   if (req.method !== "POST") {
-    res.writeHead(405, { "Content-Type": "application/json" });
+    res.writeHead(405, {
+      "Content-Type": "application/json",
+      Allow: "POST, DELETE",
+    });
     res.end(JSON.stringify({ error: { message: "Method not allowed" } }));
     return;
   }
 
-  const maxBodySize = config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-  let body: unknown;
-  try {
-    body = await readBody(req, res, maxBodySize);
-  } catch (readError) {
-    if (
-      readError instanceof Error &&
-      readError.message === "Payload too large"
-    ) {
-      return;
-    }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+  if (!validatePostContentType(req, res)) {
     return;
   }
 
-  // Create a fresh transport for each request (no session persistence)
-  // Omitting sessionIdGenerator tells the SDK to run in stateless mode
-  const transport = new StreamableHTTPServerTransport({});
+  const maxBodySize = config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
+  const parsed = await readStatelessPostBody(req, res, maxBodySize);
+  if (!parsed.ok) {
+    return;
+  }
+  const { body } = parsed;
 
-  if (onConnect) {
-    await onConnect(transport as unknown as Transport);
+  if (!enforceHttpRpcScopeGuard(body, res, config.databaseName)) {
+    return;
   }
 
-  await transport.handleRequest(req, res, body);
-  await transport.close();
+  // Omitting sessionIdGenerator tells the SDK to run in stateless mode
+  const transport = new NodeStreamableHTTPServerTransport({});
+
+  try {
+    if (onConnect) {
+      await onConnect(transport);
+    }
+    await transport.handleRequest(req, res, body);
+  } finally {
+    await closeStatelessTransport(transport);
+  }
 }

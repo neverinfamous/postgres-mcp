@@ -10,6 +10,6 @@ Core: `init()`, `record()`, `apply()`, `rollback()`, `history()`, `status()`
 - `pg_migration_history`: Query migration history. Params: `status?` ('applied'|'recorded'|'rolled_back'|'failed'), `sourceSystem?`, `limit?`, `offset?`. Returns `{success, records, total, limit, offset, error?}`
 - `pg_migration_status`: Aggregate dashboard. Params: `schema?`. Returns `{success, initialized, latestVersion, latestAppliedAt, counts, sourceSystems, error?}`
 
-> **Note**: All tools support P154 Structured Errors and will return `{success: false, error: "...", code: "...", category: "...", recoverable: boolean}` on failure rather than throwing raw MCP exceptions.
+> **Note**: All tools return structured errors `{success: false, error: "...", code: "...", category: "...", recoverable: boolean}` on failure rather than throwing raw MCP exceptions.
 
 **Discovery**: `pg.migration.help()` returns `{methods, methodAliases, examples}`

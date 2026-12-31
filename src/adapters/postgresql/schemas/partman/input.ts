@@ -6,35 +6,61 @@
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-/**
- * Helper type for raw partman input with common aliases
- */
-interface RawPartmanInput {
-  parentTable?: string;
-  table?: string; // Common alias → parentTable
-  parent?: string; // Alias → parentTable (documented in ServerInstructions)
-  name?: string; // Alias → parentTable (documented in ServerInstructions)
-  controlColumn?: string;
-  column?: string; // Common alias → controlColumn
-  control?: string; // pg_partman native name → controlColumn
-  partitionColumn?: string; // Alias → controlColumn (consistent with other partition tools)
-  targetTable?: string;
-  target?: string; // Alias → targetTable
-  interval?: string;
-  partitionInterval?: string; // Alias → interval
-  retentionKeepTable?: boolean;
-  keepTable?: boolean; // Alias → retentionKeepTable
-  [key: string]: unknown;
-}
+const PartmanLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 1 and 10000")
+      .min(1, "limit must be an integer between 1 and 10000")
+      .max(10_000, "limit must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
-/**
- * Preprocess partman parameters to normalize common input patterns:
- * - table → parentTable (most common agent mistake)
- * - column → controlColumn (for createParent)
- * - Auto-prefix public. for parentTable when no schema specified
- */
+const PartmanPremakeSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("premake must be an integer between 0 and 1000")
+      .min(0, "premake must be an integer between 0 and 1000")
+      .max(1000, "premake must be an integer between 0 and 1000")
+      .refine(Number.isSafeInteger, "premake must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const PartmanBatchSizeSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("batchSize must be an integer between 1 and 10000")
+      .min(1, "batchSize must be an integer between 1 and 10000")
+      .max(10_000, "batchSize must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "batchSize must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const PartmanLockWaitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("lockWaitSeconds must be an integer between 0 and 3600")
+      .min(0, "lockWaitSeconds must be an integer between 0 and 3600")
+      .max(3600, "lockWaitSeconds must be an integer between 0 and 3600")
+      .refine(Number.isSafeInteger, "lockWaitSeconds must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
 /**
  * Deprecated interval keywords that pg_partman no longer accepts.
  * Maps legacy keywords to their PostgreSQL interval equivalents.
@@ -48,68 +74,45 @@ export const DEPRECATED_INTERVALS: Record<string, string> = {
   hourly: "1 hour",
 };
 
+/**
+ * Preprocess partman aliases (`table`/`parent`/`name` -> `parentTable`, `column`/`control`/`partitionColumn` -> `controlColumn`, `target` -> `targetTable`, `partitionInterval`, `keepTable`) and auto-prefix `public.` on unqualified `parentTable`.
+ */
 function preprocessPartmanParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  const raw = input as RawPartmanInput;
-  const result = { ...raw };
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: table → parentTable
-  if (result.table && !result.parentTable) {
-    result.parentTable = result.table;
-  }
+  const setIfMissing = (target: string, sources: readonly string[]): void => {
+    if (result[target] !== undefined && result[target] !== "") return;
+    for (const src of sources) {
+      if (result[src] !== undefined && result[src] !== null && result[src] !== "") {
+        result[target] = result[src];
+        return;
+      }
+    }
+  };
+  setIfMissing("parentTable", ["table", "parent", "name"]);
+  setIfMissing("controlColumn", ["column", "control", "partitionColumn"]);
+  setIfMissing("targetTable", ["target"]);
+  setIfMissing("interval", ["partitionInterval"]);
 
-  // Alias: parent → parentTable (documented in ServerInstructions)
-  if (result.parent && !result.parentTable) {
-    result.parentTable = result.parent;
-  }
-
-  // Alias: name → parentTable (documented in ServerInstructions)
-  if (result.name && !result.parentTable) {
-    result.parentTable = result.name;
-  }
-
-  // Alias: column → controlColumn
-  if (result.column && !result.controlColumn) {
-    result.controlColumn = result.column;
-  }
-
-  // Alias: control → controlColumn (pg_partman native terminology)
-  if (result.control && !result.controlColumn) {
-    result.controlColumn = result.control;
-  }
-
-  // Alias: partitionColumn → controlColumn (consistent with other partition tools)
-  if (result.partitionColumn && !result.controlColumn) {
-    result.controlColumn = result.partitionColumn;
-  }
-
-  // Alias: target → targetTable
-  if (result.target && !result.targetTable) {
-    result.targetTable = result.target;
-  }
-
-  // Alias: partitionInterval → interval (more intuitive name)
-  if (result.partitionInterval && !result.interval) {
-    result.interval = result.partitionInterval;
-  }
-
-  // Alias: keepTable → retentionKeepTable
+  // Alias: keepTable → retentionKeepTable (retention only; undo uses keepTable directly)
   if (
-    result.keepTable !== undefined &&
-    result.retentionKeepTable === undefined
+    result["keepTable"] !== undefined &&
+    result["retentionKeepTable"] === undefined
   ) {
-    result.retentionKeepTable = result.keepTable;
+    result["retentionKeepTable"] = result["keepTable"];
   }
 
-  // Auto-prefix public. for parentTable when no schema specified
+  // [INVARIANT]: Unqualified `parentTable` defaults to `public.` so OAuth `schema:public` authorization and `pg_inherits` lookups stay aligned.
   if (
-    typeof result.parentTable === "string" &&
-    !result.parentTable.includes(".")
+    typeof result["parentTable"] === "string" &&
+    result["parentTable"].trim() !== "" &&
+    !result["parentTable"].includes(".")
   ) {
-    result.parentTable = `public.${result.parentTable}`;
+    result["parentTable"] = `public.${result["parentTable"]}`;
   }
 
   return result;
@@ -159,6 +162,7 @@ export const PartmanCreateParentSchemaBase = z.object({
     .describe(
       'Partition interval using PostgreSQL syntax (e.g., "1 month", "1 day", "1 week", "10000" for integer). Required.',
     ),
+  partitionInterval: z.string().optional().describe("Alias for interval"),
   premake: z
     .unknown()
     .optional()
@@ -188,7 +192,7 @@ export const PartmanCreateParentSchema = z
       parentTable: z.string().optional(),
       controlColumn: z.string().optional(),
       interval: z.string().optional(),
-      premake: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      premake: PartmanPremakeSchema,
       startPartition: z.string().optional(),
       templateTable: z.string().optional(),
       epochType: z.enum(["seconds", "milliseconds", "nanoseconds"]).optional(),
@@ -199,7 +203,7 @@ export const PartmanCreateParentSchema = z
 
 /**
  * Schema for running partition maintenance.
- * Uses partman.run_maintenance() or run_maintenance_proc().
+ * Uses <partman>.run_maintenance().
  */
 export const PartmanRunMaintenanceSchemaBase = z.object({
   parentTable: z
@@ -208,6 +212,7 @@ export const PartmanRunMaintenanceSchemaBase = z.object({
     .describe("Specific parent table to maintain (all if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   analyze: z
     .unknown()
     .optional()
@@ -237,6 +242,7 @@ export const PartmanShowPartitionsSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   includeDefault: z
     .unknown()
     .optional()
@@ -246,7 +252,7 @@ export const PartmanShowPartitionsSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of partitions to return (default: 50, use 0 for all)",
+      "Maximum number of partitions to return (default: 50, max: 10000)",
     ),
 });
 
@@ -257,7 +263,7 @@ export const PartmanShowPartitionsSchema = z
       parentTable: z.string().optional(),
       includeDefault: z.boolean().optional(),
       order: z.enum(["asc", "desc"]).optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});
@@ -273,11 +279,12 @@ export const PartmanShowConfigSchemaBase = z.object({
     .describe("Parent table name (all configs if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   limit: z
     .unknown()
     .optional()
     .describe(
-      "Maximum number of configs to return (default: 50, use 0 for all)",
+      "Maximum number of configs to return (default: 50, max: 10000)",
     ),
 });
 
@@ -286,14 +293,14 @@ export const PartmanShowConfigSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});
 
 /**
  * Schema for checking data in default partition.
- * Uses partman.check_default() function.
+ * Inspects pg_inherits/pg_class and queries the default partition directly.
  */
 export const PartmanCheckDefaultSchemaBase = z.object({
   parentTable: z
@@ -304,6 +311,7 @@ export const PartmanCheckDefaultSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
 });
 
 export const PartmanCheckDefaultSchema = z
@@ -317,7 +325,7 @@ export const PartmanCheckDefaultSchema = z
 
 /**
  * Schema for moving data from default to child partitions.
- * Uses partman.partition_data_* functions.
+ * Uses CALL <partman>.partition_data_proc(...).
  */
 export const PartmanPartitionDataSchemaBase = z.object({
   parentTable: z
@@ -328,10 +336,11 @@ export const PartmanPartitionDataSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   batchSize: z
     .unknown()
     .optional()
-    .describe("Rows to move per batch (default: varies by function)"),
+    .describe("Max batch loop iterations (p_loop_count, 1-10000; default: varies by function)"),
   lockWaitSeconds: z
     .unknown()
     .optional()
@@ -343,10 +352,8 @@ export const PartmanPartitionDataSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      batchSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
-      lockWaitSeconds: z
-        .preprocess(coerceNumber, z.number().optional())
-        .optional(),
+      batchSize: PartmanBatchSizeSchema,
+      lockWaitSeconds: PartmanLockWaitSchema,
     }),
   )
   .default({});
@@ -362,18 +369,19 @@ export const PartmanRetentionSchemaBase = z.object({
     .describe("Parent table name (schema.table format). Required."),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   retention: z
     .string()
     .nullable()
     .optional()
     .describe(
-      'Retention period (e.g., "30 days"). Pass null or omit to disable/clear retention.',
+      'Retention period (e.g., "30 days"). Pass null to disable/clear retention.',
     ),
   retentionKeepTable: z
     .unknown()
     .optional()
     .describe(
-      "Keep tables after detaching (true) or drop them (false). Default: false (DROP). Use true to preserve partition data.",
+      "Keep tables after detaching (true) or drop them (false). If omitted, preserves the existing part_config.retention_keep_table setting (pg_partman defaults new partition sets to true).",
     ),
   keepTable: z.unknown().optional().describe("Alias for retentionKeepTable"),
 });
@@ -400,6 +408,7 @@ export const PartmanUndoPartitionSchemaBase = z.object({
     .describe("Parent table to convert back to regular table. Required."),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   targetTable: z
     .string()
     .optional()
@@ -407,7 +416,7 @@ export const PartmanUndoPartitionSchemaBase = z.object({
       "Target table for consolidated data. Must exist before calling. Required.",
     ),
   target: z.string().optional().describe("Alias for targetTable"),
-  batchSize: z.unknown().optional().describe("Rows to move per batch"),
+  batchSize: z.unknown().optional().describe("Max batch loop iterations (p_loop_count, 1-10000)"),
   keepTable: z
     .unknown()
     .optional()
@@ -420,7 +429,7 @@ export const PartmanUndoPartitionSchema = z
     z.object({
       parentTable: z.string().optional(),
       targetTable: z.string().optional(),
-      batchSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      batchSize: PartmanBatchSizeSchema,
       keepTable: z.boolean().optional(),
     }),
   )
@@ -436,11 +445,12 @@ export const PartmanAnalyzeHealthSchemaBase = z.object({
     .describe("Specific parent table to analyze (all if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   limit: z
     .unknown()
     .optional()
     .describe(
-      "Maximum number of partition sets to analyze (default: 50, use 0 for all)",
+      "Maximum number of partition sets to analyze (default: 50, max: 10000)",
     ),
 });
 
@@ -449,7 +459,7 @@ export const PartmanAnalyzeHealthSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});

@@ -720,7 +720,7 @@ describe("pg_locks", () => {
     await tool.handler({ showBlocked: true }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("NOT bl.granted"),
+      expect.stringContaining("pg_blocking_pids"),
     );
   });
 });
@@ -1578,10 +1578,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest partition strategy", async () => {
-    // Phase 1: validatePerformanceTableExists (2 queries since schema='public')
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     // Mock the 3 parallel queries
     mockAdapter.executeQuery
@@ -1614,10 +1614,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should recommend partitioning for tables over 1GB", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     // 2GB table with low row count
     mockAdapter.executeQuery
@@ -1647,10 +1647,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should recommend partitioning for tables over 10 million rows", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1689,10 +1689,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest RANGE partitioning for timestamp columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1724,10 +1724,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest LIST partitioning for low cardinality columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1764,10 +1764,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest HASH partitioning for high cardinality integer columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1804,10 +1804,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should not recommend partitioning for small tables", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1973,7 +1973,16 @@ describe("EXPLAIN Tools (Coverage)", () => {
       expect.stringContaining("FORMAT JSON"),
       [],
     );
-    expect(result.plan).toEqual(jsonPlan);
+    expect(result.plan).toEqual([
+      {
+        Plan: {
+          "Node Type": expect.stringMatching(
+            /^<untrusted_remote_content_[0-9a-f]{32}>\nSeq Scan\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+          ),
+          "Actual Rows": 100,
+        },
+      },
+    ]);
   });
 
   it("pg_explain_buffers should return JSON plan when format is json (line 69-70)", async () => {
@@ -2102,10 +2111,10 @@ describe("Parameter Aliases", () => {
   });
 
   it("pg_partition_strategy_suggest should accept tableName alias", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -2128,10 +2137,10 @@ describe("Parameter Aliases", () => {
   });
 
   it("pg_partition_strategy_suggest should accept name alias", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ relname: "events", n_live_tup: 500 }] })
@@ -2244,8 +2253,10 @@ describe("pg_unused_indexes comprehensive", () => {
   });
 
   it("should return structured error for nonexistent schema (P154)", async () => {
-    // P154: schema does not exist
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_unused_indexes")!;
     const result = (await tool.handler(
@@ -2265,8 +2276,8 @@ describe("pg_unused_indexes comprehensive", () => {
     await tool.handler({ minSize: "1 MB" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("pg_size_bytes('1 MB')"),
-      expect.any(Array),
+      expect.stringContaining("pg_size_bytes($1)"),
+      ["1 MB"],
     );
   });
 
@@ -2323,9 +2334,9 @@ describe("pg_unused_indexes comprehensive", () => {
     };
 
     expect(result.unusedIndexes).toHaveLength(100);
-    // Should not have LIMIT clause
+    // Documented contract: limit=0 caps at 10000
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.not.stringContaining("LIMIT"),
+      expect.stringContaining("LIMIT 10000"),
       expect.any(Array),
     );
   });
@@ -2470,8 +2481,10 @@ describe("pg_duplicate_indexes comprehensive", () => {
   });
 
   it("should return structured error for nonexistent schema (P154)", async () => {
-    // P154: schema does not exist
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_duplicate_indexes")!;
     const result = (await tool.handler(
@@ -2782,6 +2795,36 @@ describe("pg_vacuum_stats comprehensive", () => {
     expect(result.tables[0].vacuum_count).toBe(7);
     expect(result.tables[0].autovacuum_count).toBe(42);
   });
+
+  it("should guard partitioned parent tables and invalid relfrozenxid from false CRITICAL wraparound risk", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schemaname: "public",
+          table_name: "test_logs",
+          live_tuples: 0,
+          dead_tuples: 0,
+          dead_pct: 0,
+          vacuum_count: 0,
+          autovacuum_count: 0,
+          analyze_count: 0,
+          autoanalyze_count: 0,
+          xid_age: null,
+          wraparound_risk: "OK",
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_vacuum_stats")!;
+    const result = (await tool.handler({}, mockContext)) as {
+      tables: { xid_age: number | null; wraparound_risk: string }[];
+    };
+
+    const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("c.relkind = 'p' OR c.relfrozenxid = '0'::xid");
+    expect(result.tables[0].xid_age).toBeNull();
+    expect(result.tables[0].wraparound_risk).toBe("OK");
+  });
 });
 
 describe("pg_query_plan_stats comprehensive", () => {
@@ -2859,8 +2902,11 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query.length).toBe(103); // 100 + "..."
-    expect(result.queryPlanStats[0].query.endsWith("...")).toBe(true);
+    const fenced = result.queryPlanStats[0].query;
+    const inner = fenced.split("\n")[1] ?? "";
+    expect(fenced).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(inner.length).toBe(103); // 100 + "..."
+    expect(inner.endsWith("...")).toBe(true);
     expect(result.queryPlanStats[0].queryTruncated).toBe(true);
   });
 
@@ -2890,7 +2936,10 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query).toBe(longQuery);
+    expect(result.queryPlanStats[0].query).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.queryPlanStats[0].query).toContain(longQuery);
     expect(result.queryPlanStats[0].queryTruncated).toBe(false);
   });
 
@@ -2920,7 +2969,10 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query.length).toBe(33); // 30 + "..."
+    const fenced = result.queryPlanStats[0].query;
+    const inner = fenced.split("\n")[1] ?? "";
+    expect(fenced).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(inner.length).toBe(33); // 30 + "..."
     expect(result.queryPlanStats[0].queryTruncated).toBe(true);
   });
 
@@ -3372,9 +3424,10 @@ describe("P154 pre-checks", () => {
   });
 
   it("pg_index_recommendations should return error for nonexistent table (table mode)", async () => {
-    // Schema exists but table does not
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ 1: 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Schema exists but table does not (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_index_recommendations")!;
     const result = (await tool.handler(
@@ -3892,5 +3945,39 @@ describe("performance/stats.ts — uncovered branches", () => {
       error: string;
     };
     expect(result.success).toBe(false);
+  });
+
+  it("pg_index_recommendations rejects non-string table/schema inputs", async () => {
+    const tool = findTool("pg_index_recommendations");
+    const result = (await tool.handler({ table: 123 }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("rejects blank schema strings fail-closed across seq_scan_tables and catalog-stats tools", async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["pg_seq_scan_tables", { schema: "" }],
+      ["pg_seq_scan_tables", { schema: "   " }],
+      ["pg_index_stats", { schema: "" }],
+      ["pg_table_stats", { schema: "   " }],
+      ["pg_vacuum_stats", { schema: "" }],
+      ["pg_index_recommendations", { schema: "" }],
+      ["pg_index_recommendations", { schema: "   " }],
+    ];
+    for (const [toolName, args] of cases) {
+      const tool = findTool(toolName);
+      const result = (await tool.handler(args, mockContext)) as {
+        success: boolean;
+        code?: string;
+      };
+      expect(result.success, `${toolName}(${JSON.stringify(args)})`).toBe(false);
+      expect(result.code, `${toolName}(${JSON.stringify(args)})`).toBe(
+        "VALIDATION_ERROR",
+      );
+    }
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });

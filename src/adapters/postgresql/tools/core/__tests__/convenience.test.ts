@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getConvenienceTools } from "../utility.js";
+import { BatchInsertSchema, UpsertSchema } from "../convenience-schemas.js";
 import type { PostgresAdapter } from "../../../postgres-adapter.js";
 import {
   createMockPostgresAdapter,
@@ -31,12 +32,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_count", () => {
     it("should return structured error for nonexistent table", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty (table not found)
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_count")!;
       const result = (await tool.handler(
@@ -67,13 +66,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should execute normally when table exists", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: actual COUNT query
       mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -86,16 +81,14 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
       };
 
       expect(result.count).toBe(42);
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
     });
 
     it("should use custom schema in existence check", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_count")!;
       const result = (await tool.handler(
@@ -108,13 +101,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should return structured error for query execution failure", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: COUNT query fails (e.g., invalid column expression)
       mockAdapter.executeQuery.mockRejectedValueOnce(
@@ -138,12 +127,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_exists", () => {
     it("should return structured error for nonexistent table", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_exists")!;
       const result = (await tool.handler(
@@ -173,13 +160,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should execute normally when table exists", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: actual EXISTS query
       mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -203,12 +186,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_upsert", () => {
     it("should return structured error for nonexistent table", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_upsert")!;
       const result = (await tool.handler(
@@ -247,13 +228,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should execute normally when table exists", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: actual UPSERT query
       mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -282,12 +259,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_batch_insert", () => {
     it("should return structured error for nonexistent table", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_batch_insert")!;
       const result = (await tool.handler(
@@ -324,13 +299,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should execute normally when table exists", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: actual INSERT query
       mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -358,12 +329,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_truncate", () => {
     it("should return structured error for nonexistent table", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_truncate")!;
       const result = (await tool.handler(
@@ -393,13 +362,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should execute normally when table exists", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: COUNT query
       mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -422,12 +387,10 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
     });
 
     it("should use custom schema in existence check", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check: schema exists, table missing
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: false }],
       });
-      // Mock 2: table check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
       const tool = tools.find((t) => t.name === "pg_truncate")!;
       const result = (await tool.handler(
@@ -446,13 +409,9 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
   describe("pg_batch_insert - structured error handling", () => {
     it("should return structured error for unique constraint violation (23505)", async () => {
-      // Mock 1: schema check passes
+      // Combined schema+table check passes
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
-      });
-      // Mock 2: table check passes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ "?column?": 1 }],
+        rows: [{ schema_exists: true, table_exists: true }],
       });
       // Mock 3: INSERT fails with unique constraint violation
       const pgError = new Error(
@@ -475,6 +434,44 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/Unique constraint violated/);
+    });
+
+    it("should sanitize control characters in missing schema/table errors (M2)", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ schema_exists: false, table_exists: false }],
+      });
+      const tool = tools.find((t) => t.name === "pg_count")!;
+      const result = (await tool.handler(
+        { table: "events", schema: "bad\u001b[31mschema\n" },
+        mockContext,
+      )) as { success: boolean; error: string };
+      expect(result.success).toBe(false);
+      expect(result.error).not.toContain("\u001b");
+      expect(result.error).not.toContain("\n");
+    });
+
+    it("should reject own __proto__ keys in UpsertSchema and BatchInsertSchema", () => {
+      const poisoned = JSON.parse('{"__proto__":"x"}') as Record<string, unknown>;
+      expect(
+        UpsertSchema.safeParse({
+          table: "users",
+          data: poisoned,
+          conflictColumns: ["id"],
+        }).success,
+      ).toBe(false);
+      expect(
+        UpsertSchema.safeParse({
+          table: "users",
+          values: poisoned,
+          conflictColumns: ["id"],
+        }).success,
+      ).toBe(false);
+      expect(
+        BatchInsertSchema.safeParse({
+          table: "users",
+          rows: [poisoned],
+        }).success,
+      ).toBe(false);
     });
   });
 });

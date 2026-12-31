@@ -7,10 +7,7 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/index.js";
-
-// =============================================================================
-// Internal types
-// =============================================================================
+import { asString, asStringArray } from "../../../../utils/type-guards.js";
 
 export interface FkEdge {
   constraintName: string;
@@ -30,10 +27,6 @@ export interface TableNode {
   rowCount?: number;
   sizeBytes?: number;
 }
-
-// =============================================================================
-// Shared queries
-// =============================================================================
 
 /**
  * Fetch all foreign key relationships across user schemas
@@ -60,10 +53,10 @@ export async function fetchForeignKeys(
       c.conname AS constraint_name,
       src_ns.nspname AS from_schema,
       src_t.relname AS from_table,
-      array_agg(DISTINCT src_a.attname ORDER BY src_a.attname) AS from_columns,
+      array_agg(src_a.attname ORDER BY k.ord) AS from_columns,
       ref_ns.nspname AS to_schema,
       ref_t.relname AS to_table,
-      array_agg(DISTINCT ref_a.attname ORDER BY ref_a.attname) AS to_columns,
+      array_agg(ref_a.attname ORDER BY k.ord) AS to_columns,
       CASE c.confdeltype
         WHEN 'a' THEN 'NO ACTION' WHEN 'r' THEN 'RESTRICT'
         WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL'
@@ -79,8 +72,9 @@ export async function fetchForeignKeys(
     JOIN pg_namespace src_ns ON src_ns.oid = src_t.relnamespace
     JOIN pg_class ref_t ON ref_t.oid = c.confrelid
     JOIN pg_namespace ref_ns ON ref_ns.oid = ref_t.relnamespace
-    JOIN pg_attribute src_a ON src_a.attrelid = src_t.oid AND src_a.attnum = ANY(c.conkey)
-    JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = ANY(c.confkey)
+    CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(src_attnum, ref_attnum, ord)
+    JOIN pg_attribute src_a ON src_a.attrelid = src_t.oid AND src_a.attnum = k.src_attnum
+    JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = k.ref_attnum
     WHERE c.contype = 'f'
       AND src_ns.nspname NOT IN ('pg_catalog', 'information_schema')
       AND src_ns.nspname !~ '^pg_toast'
@@ -95,15 +89,15 @@ export async function fetchForeignKeys(
   );
 
   return (result.rows ?? []).map((row) => ({
-    constraintName: row["constraint_name"] as string,
-    fromSchema: row["from_schema"] as string,
-    fromTable: row["from_table"] as string,
+    constraintName: asString(row["constraint_name"]),
+    fromSchema: asString(row["from_schema"]),
+    fromTable: asString(row["from_table"]),
     fromColumns: parseArrayColumn(row["from_columns"]),
-    toSchema: row["to_schema"] as string,
-    toTable: row["to_table"] as string,
+    toSchema: asString(row["to_schema"]),
+    toTable: asString(row["to_table"]),
     toColumns: parseArrayColumn(row["to_columns"]),
-    onDelete: row["on_delete"] as string,
-    onUpdate: row["on_update"] as string,
+    onDelete: asString(row["on_delete"]),
+    onUpdate: asString(row["on_update"]),
   }));
 }
 
@@ -114,6 +108,7 @@ export async function fetchTableNodes(
   adapter: PostgresAdapter,
   schemaFilter?: string,
   excludeExtensionSchemas?: boolean,
+  includeRowCounts = true,
 ): Promise<TableNode[]> {
   const params: unknown[] = [];
   let schemaClause = "";
@@ -127,16 +122,24 @@ export async function fetchTableNodes(
       ? "AND n.nspname NOT IN ('cron', 'topology', 'tiger', 'tiger_data')"
       : "";
 
+  const statsSelect = includeRowCounts
+    ? `CASE WHEN c.reltuples = -1 THEN COALESCE(s.n_live_tup, 0)
+           ELSE c.reltuples END::bigint AS row_count,
+      pg_table_size(c.oid) AS size_bytes`
+    : `0::bigint AS row_count,
+      0::bigint AS size_bytes`;
+  const statsJoin = includeRowCounts
+    ? "LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid"
+    : "";
+
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema,
       c.relname AS table_name,
-      CASE WHEN c.reltuples = -1 THEN COALESCE(s.n_live_tup, 0)
-           ELSE c.reltuples END::bigint AS row_count,
-      pg_table_size(c.oid) AS size_bytes
+      ${statsSelect}
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+    ${statsJoin}
     WHERE c.relkind IN ('r', 'p')
       AND NOT c.relispartition
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -148,26 +151,42 @@ export async function fetchTableNodes(
   );
 
   return (result.rows ?? []).map((row) => ({
-    schema: row["schema"] as string,
-    table: row["table_name"] as string,
+    schema: asString(row["schema"]),
+    table: asString(row["table_name"]),
     rowCount: Number(row["row_count"]) || 0,
     sizeBytes: Number(row["size_bytes"]) || 0,
   }));
 }
 
-// =============================================================================
-// Utility functions
-// =============================================================================
-
 /**
  * Parse PostgreSQL array column (handles both native arrays and string format)
  */
 export function parseArrayColumn(value: unknown): string[] {
-  if (Array.isArray(value)) return value as string[];
+  if (Array.isArray(value)) return asStringArray(value);
   if (typeof value === "string") {
-    const trimmed = value.replace(/^{|}$/g, "");
+    const trimmed = value.replace(/^\{|\}$/g, "");
     if (trimmed === "") return [];
-    return trimmed.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const items: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    let escaped = false;
+    for (const ch of trimmed) {
+      if (escaped) {
+        current += ch;
+        escaped = false;
+      } else if (ch === "\\" && inQuotes) {
+        escaped = true;
+      } else if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (ch === "," && !inQuotes) {
+        items.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    items.push(current.trim());
+    return items;
   }
   return [];
 }
@@ -181,7 +200,7 @@ export function qualifiedName(schema: string, table: string): string {
 
 /**
  * Check if a schema exists in the database.
- * Returns null if schema exists or no filter specified, or error response if nonexistent.
+ * Resolves if the schema exists or no filter is specified; throws ValidationError if nonexistent.
  */
 export async function checkSchemaExists(
   adapter: PostgresAdapter,
@@ -201,7 +220,7 @@ export async function checkSchemaExists(
 
 /**
  * Check if a table exists in the database.
- * Returns null if table exists or no filter specified, or error response if nonexistent.
+ * Resolves if the table exists or no filter is specified; throws ValidationError if nonexistent.
  */
 export async function checkTableExists(
   adapter: PostgresAdapter,

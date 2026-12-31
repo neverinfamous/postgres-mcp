@@ -1,0 +1,79 @@
+{
+  "title": "Postgres-MCP & PostgreSQL Live Logs",
+  "description": "Centralized live log triage across PostgreSQL 18 server logs, postgres-mcp JSONL audit trail, and postgres-mcp application errors.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "notify_list": [],
+  "template_variables": [
+    {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "title": "PostgreSQL Server Errors & Warnings",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "$scope source:postgresql status:(error OR warn OR critical)"
+            },
+            "columns": [
+              { "field": "status_line", "width": "auto" },
+              { "field": "timestamp", "width": "auto" },
+              { "field": "content", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 0, "width": 6, "height": 5 }
+    },
+    {
+      "definition": {
+        "title": "Postgres-MCP Application Errors",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "$scope source:postgres_mcp status:(error OR warn)"
+            },
+            "columns": [
+              { "field": "status_line", "width": "auto" },
+              { "field": "timestamp", "width": "auto" },
+              { "field": "content", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 0, "width": 6, "height": 5 }
+    },
+    {
+      "definition": {
+        "title": "Postgres-MCP Tool Audit Trail",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "$scope source:postgres_mcp"
+            },
+            "columns": [
+              { "field": "timestamp", "width": "auto" },
+              { "field": "service", "width": "auto" },
+              { "field": "content", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 5, "width": 12, "height": 5 }
+    }
+  ]
+}

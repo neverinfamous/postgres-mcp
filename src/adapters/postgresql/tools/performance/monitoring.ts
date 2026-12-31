@@ -2,14 +2,22 @@
  * PostgreSQL Performance Tools - Monitoring
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { fenceSqlField } from "./helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LocksSchemaBase,
@@ -21,9 +29,34 @@ import {
   CacheHitRatioInputSchema,
   CacheHitRatioOutputSchema,
 } from "../../schemas/index.js";
-import { toNum, validatePerformanceTableExists } from "./helpers.js";
+import {
+  resolveTotalCount,
+  toNum,
+  validatePerformanceTableExists,
+} from "./helpers.js";
 
-// ─── pg_locks ────────────────────────────────────────────────────────────────
+
+function formatLockRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  return {
+    ...row,
+    ...(typeof row["usename"] === "string"
+      ? { usename: fenceMetadataIdentifier(row["usename"], nonce) }
+      : {}),
+    ...(typeof row["relation"] === "string"
+      ? { relation: fenceMetadataQualifiedIdentifier(row["relation"], nonce) }
+      : {}),
+    ...("query" in row ? { query: fenceSqlField(row["query"], nonce, 500) } : {}),
+    ...("blocked_query" in row
+      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce, 500) }
+      : {}),
+    ...("blocking_query" in row
+      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce, 500) }
+      : {}),
+  };
+}
 
 export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -40,38 +73,48 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
         const showBlocked = parsed.showBlocked === true;
         const rawLimit = parsed.limit;
+        // [BOUNDARY]: `limit: 0` is a sentinel capped at 100.
         const userLimit =
           rawLimit === undefined ? 100 : rawLimit === 0 ? null : rawLimit;
         const limit = userLimit === null ? 100 : Math.min(userLimit, 100);
 
         let sql: string;
         if (showBlocked) {
-          sql = `SELECT blocked.pid as blocked_pid, blocked.query as blocked_query,
-                        blocking.pid as blocking_pid, blocking.query as blocking_query
+          // [INVARIANT]: LEFT(..., 756) gives formatLockRow()'s 500-char preview + 256-char lookahead so redactPgSqlLiterals() completes before slicing.
+          sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 756) as blocked_query,
+                        blocking.pid as blocking_pid, LEFT(blocking.query, 756) as blocking_query
                         FROM pg_stat_activity blocked
-                        JOIN pg_locks bl ON blocked.pid = bl.pid
-                        JOIN pg_locks lk ON bl.locktype = lk.locktype
-                            AND bl.relation = lk.relation
-                            AND bl.pid != lk.pid
-                        JOIN pg_stat_activity blocking ON lk.pid = blocking.pid
-                        WHERE NOT bl.granted
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS blocker(pid)
+                        JOIN pg_stat_activity blocking ON blocking.pid = blocker.pid
+                        WHERE blocked.pid != pg_backend_pid()
+                        LIMIT ${String(limit + 1)}`;
         } else {
-          sql = `SELECT l.locktype, l.relation::regclass, l.mode, l.granted,
-                        a.pid, a.usename, a.query, a.state
+          sql = `SELECT l.locktype,
+                        CASE
+                          WHEN l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                          THEN l.relation::regclass
+                          ELSE NULL
+                        END as relation,
+                        l.mode, l.granted,
+                        a.pid, a.usename, LEFT(a.query, 756) as query, a.state
                         FROM pg_locks l
                         JOIN pg_stat_activity a ON l.pid = a.pid
                         WHERE l.pid != pg_backend_pid()
                         ORDER BY l.granted, l.pid
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit + 1)}`;
         }
 
         const result = await adapter.executeQuery(sql);
+        const allRows = result.rows ?? [];
+        const truncated = allRows.length > limit;
+        const rawLocks = truncated ? allRows.slice(0, limit) : allRows;
+        const nonce = createResponseFenceNonce();
+        const locks = rawLocks.map((row) => formatLockRow(row, nonce));
         return {
           success: true as const,
-          locks: result.rows,
-          count: result.rows?.length ?? 0,
-          truncated: limit !== null && (result.rows?.length ?? 0) === limit,
+          locks,
+          count: locks.length,
+          truncated,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_locks" });
@@ -80,13 +123,30 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// ─── pg_bloat_check ──────────────────────────────────────────────────────────
+
+function parseBloatTarget(
+  table: string | undefined,
+  schema: string | undefined,
+): { tableName: string | undefined; schemaName: string | undefined } {
+  if (table?.trim() === "" || schema?.trim() === "") {
+    throw new ValidationError("table and schema must not be blank");
+  }
+  if (!table?.includes(".")) return { tableName: table, schemaName: schema };
+  const parts = table.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new ValidationError(`Invalid table identifier "${table}": expected "table" or "schema.table"`);
+  }
+  if (schema !== undefined && schema !== parts[0]) {
+    throw new ValidationError(`Conflicting schema "${schema}" and qualified table "${table}"`);
+  }
+  return { tableName: parts[1], schemaName: parts[0] };
+}
 
 export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_bloat_check",
     description:
-      "Check for table and index bloat. Returns tables with dead tuples.",
+      "Check for table bloat. Returns tables with dead tuples.",
     group: "performance",
     inputSchema: BloatCheckSchemaBase,
     outputSchema: BloatCheckOutputSchema,
@@ -95,14 +155,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = BloatCheckSchema.parse(params);
-        // Parse schema from table if it contains a dot (e.g., 'myschema.orders')
-        let tableName = parsed.table;
-        let schemaName = parsed.schema;
-        if (tableName?.includes(".")) {
-          const parts = tableName.split(".");
-          schemaName = schemaName ?? parts[0];
-          tableName = parts[1] ?? tableName;
-        }
+        const { tableName, schemaName } = parseBloatTarget(parsed.table, parsed.schema);
         let whereClause = "n_dead_tup > 0";
         if (!schemaName && !tableName) {
           whereClause +=
@@ -118,30 +171,40 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           whereClause += ` AND relname = $${String(queryParams.length)}`;
         }
 
-        // P154: Validate table/schema existence before querying (throws ValidationError on failure)
         await validatePerformanceTableExists(adapter, tableName, schemaName);
 
         const rawLimit = parsed.limit;
-        const limit =
-          rawLimit === undefined ? 20 : rawLimit === 0 ? null : rawLimit;
+        const limit = rawLimit === undefined ? 20 : rawLimit === 0 ? 100 : Math.min(rawLimit, 100);
 
-        const sql = `SELECT schemaname, relname as table_name,
-                        n_live_tup as live_tuples, n_dead_tup as dead_tuples,
-                        CASE WHEN n_live_tup > 0 THEN round((100.0 * n_dead_tup / n_live_tup)::numeric, 2) ELSE 0 END as dead_pct,
-                        pg_size_pretty(pg_table_size(relid)) as table_size
+        const sql = `WITH top_bloat AS (
+                        SELECT schemaname, relname as table_name,
+                               n_live_tup as live_tuples, n_dead_tup as dead_tuples,
+                               CASE WHEN n_live_tup > 0 THEN round((100.0 * n_dead_tup / n_live_tup)::numeric, 2) ELSE 0 END as dead_pct,
+                               relid, COUNT(*) OVER() as total_count
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY n_dead_tup DESC
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit)}
+                      )
+                      SELECT schemaname, table_name, live_tuples, dead_tuples, dead_pct,
+                             pg_size_pretty(pg_table_size(relid)) as table_size, total_count
+                      FROM top_bloat`;
 
         const result = await adapter.executeQuery(sql, queryParams);
-        // Coerce numeric fields to JavaScript numbers
+        const rowTotal = result.rows?.[0]?.["total_count"];
+        const nonce = createResponseFenceNonce();
         const tables = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            ...row,
-            live_tuples: toNum(row["live_tuples"]),
-            dead_tuples: toNum(row["dead_tuples"]),
-            dead_pct: toNum(row["dead_pct"]),
+          ({ total_count: _tc, ...rest }) => ({
+            ...rest,
+            ...(typeof rest["schemaname"] === "string"
+              ? { schemaname: fenceMetadataIdentifier(rest["schemaname"], nonce) }
+              : {}),
+            ...(typeof rest["table_name"] === "string"
+              ? { table_name: fenceMetadataIdentifier(rest["table_name"], nonce) }
+              : {}),
+            live_tuples: toNum(rest["live_tuples"]),
+            dead_tuples: toNum(rest["dead_tuples"]),
+            dead_pct: toNum(rest["dead_pct"]),
           }),
         );
         const response: Record<string, unknown> = {
@@ -149,12 +212,10 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           tables,
           count: tables.length,
         };
-        // Add totalCount if results were limited
-        if (limit !== null && tables.length === limit) {
-          const countSql = `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`;
-          const countResult = await adapter.executeQuery(countSql, queryParams);
-          response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-          response["truncated"] = true;
+        if (tables.length === limit) {
+          const totalCount = await resolveTotalCount(adapter, rowTotal, `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`, queryParams);
+          response["totalCount"] = totalCount;
+          response["truncated"] = (totalCount ?? 0) > limit;
         }
         return response;
       } catch (error: unknown) {
@@ -164,7 +225,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// ─── pg_cache_hit_ratio ──────────────────────────────────────────────────────
 
 export function createCacheHitRatioTool(
   adapter: PostgresAdapter,
@@ -177,8 +237,9 @@ export function createCacheHitRatioTool(
     outputSchema: CacheHitRatioOutputSchema,
     annotations: readOnly("Cache Hit Ratio"),
     icons: getToolIcons("performance", readOnly("Cache Hit Ratio")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        z.object({}).strict().parse(params ?? {});
         const sql = `SELECT
                         sum(heap_blks_read) as heap_read,
                         sum(heap_blks_hit) as heap_hit,
@@ -189,7 +250,6 @@ export function createCacheHitRatioTool(
 
         const result = await adapter.executeQuery(sql);
         const row = result.rows?.[0];
-        // Always return an object with nullable fields (never return null)
         return {
           success: true as const,
           heap_read: row ? toNum(row["heap_read"]) : null,

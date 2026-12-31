@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   timeout: 60000, // Mitigation for erratic CI pipeline and environment startup lags
@@ -6,16 +6,23 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 4 : undefined,
+  workers: 4,
   globalSetup: "./tests/e2e/global-setup.ts",
-  reporter: [["list"], ["json", { outputFile: "playwright-results.json" }]],
+  globalTeardown: "./tests/e2e/global-teardown.ts",
+  outputDir: ".test-output/playwright-artifacts",
+  reporter: [["list"], ["json", { outputFile: ".test-output/playwright-results.json" }]],
   use: {
     trace: "on-first-retry",
   },
   projects: [
     {
       name: "api",
-      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /ecosystem-live\.spec\.ts/,
+    },
+    {
+      name: "ecosystem",
+      testMatch: /ecosystem-live\.spec\.ts/,
+      workers: 1,
     },
   ],
 });

@@ -1,8 +1,11 @@
 /**
- * Insights Resource
+ * PostgreSQL Insights Resource (`postgres://insights`)
  *
- * Exposes the business insights memo via the postgres://insights URI.
- * Insights are collected via the pg_append_insight tool.
+ * [INTENT]: Exposes the active principal's per-principal insights memo
+ * recorded via `pg_append_insight`.
+ * [BOUNDARY]: Strictly pull-only (`ttlMs: 0`, `cacheScope: "private"`,
+ * non-subscribable) so cached responses and `resources/subscribe` broadcasts
+ * can never leak across authenticated principals.
  */
 
 import type {
@@ -17,9 +20,11 @@ export function createInsightsResource(): ResourceDefinition {
     uri: "postgres://insights",
     name: "Business Insights Memo",
     description:
-      "Synthesized memo of business insights discovered during database analysis. Populated via pg_append_insight tool.",
+      "Per-principal memo of business insights discovered during database analysis. Populated via pg_append_insight.",
     mimeType: "text/plain",
     annotations: ASSISTANT_FOCUSED,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const memo = await Promise.resolve(insightsManager.synthesizeMemo());
       return memo;

@@ -7,19 +7,24 @@
 
 import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { ValidationError } from "../../../../types/errors.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  CONFLICTING_SCHEMA_MSG,
+  isUnqualifiedTableName,
+} from "../../schemas/core/queries.js";
+import { safeUnknownRecordSchema } from "../../schemas/prototype-guard.js";
 import {
   ErrorCategory,
   type ErrorResponse,
 } from "../../../../types/error-types.js";
 
-// =============================================================================
-// Table Existence Validation (P154 Pattern)
-// =============================================================================
 
 /**
  * Validate that a table exists before executing operations.
- * Throws a high-signal error instead of letting raw PostgreSQL
- * "relation does not exist" errors propagate.
+ * Returns a structured `ErrorResponse` for missing schemas/tables (or `null`
+ * when valid), and throws `ValidationError` on an invalid/expired `transactionId`.
  */
 export async function validateTableExists(
   adapter: PostgresAdapter,
@@ -27,20 +32,27 @@ export async function validateTableExists(
   schema: string,
   transactionId?: string,
 ): Promise<ErrorResponse | null> {
-  const client = transactionId
-    ? adapter.getTransactionConnection(transactionId)
-    : undefined;
+  const client =
+    transactionId !== undefined
+      ? adapter.getTransactionConnection(transactionId)
+      : undefined;
+  if (transactionId !== undefined && !client) {
+    throw new ValidationError(
+      `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
+    );
+  }
 
-  // Check if the schema exists first for granular error messages
-  const schemaSql = `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`;
-  const schemaResult = client
-    ? await adapter.executeOnConnection(client, schemaSql, [schema])
-    : await adapter.executeQuery(schemaSql, [schema]);
+  // Check schema and table existence in a single pg_catalog query (bypasses information_schema view overhead)
+  const existsSql = `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`;
+  const existsResult = client
+    ? await adapter.executeOnConnection(client, existsSql, [schema, table])
+    : await adapter.executeQuery(existsSql, [schema, table]);
+  const existsRow = existsResult.rows?.[0];
 
-  if (!schemaResult.rows || schemaResult.rows.length === 0) {
+  if (!existsRow || existsRow["schema_exists"] === false) {
     return {
       success: false,
-      error: `Schema '${schema}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+      error: `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
       code: "SCHEMA_NOT_FOUND",
       category: ErrorCategory.RESOURCE,
       suggestion:
@@ -50,15 +62,10 @@ export async function validateTableExists(
     };
   }
 
-  const tableSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
-  const result = client
-    ? await adapter.executeOnConnection(client, tableSql, [schema, table])
-    : await adapter.executeQuery(tableSql, [schema, table]);
-
-  if (!result.rows || result.rows.length === 0) {
+  if (existsRow["table_exists"] === false) {
     return {
       success: false,
-      error: `Table '${schema}.${table}' not found. Use pg_list_tables to see available tables.`,
+      error: `Table '${sanitizeLogText(schema)}.${sanitizeLogText(table)}' not found. Use pg_list_tables to see available tables.`,
       code: "TABLE_NOT_FOUND",
       category: ErrorCategory.RESOURCE,
       suggestion:
@@ -70,9 +77,6 @@ export async function validateTableExists(
   return null;
 }
 
-// =============================================================================
-// Common Preprocessors
-// =============================================================================
 
 /**
  * Preprocess table parameters:
@@ -80,26 +84,24 @@ export async function validateTableExists(
  * - Parse schema.table format
  */
 export function preprocessTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name → table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
     else if (result["name"] !== undefined) result["table"] = result["name"];
   }
 
-  // Parse schema.table format
-  if (
-    typeof result["table"] === "string" &&
-    result["table"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
-      result["schema"] = parts[0];
-      result["table"] = parts[1];
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
     }
   }
 
@@ -113,28 +115,24 @@ export function preprocessTableParams(input: unknown): unknown {
  */
 function preprocessUpsertParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
-  // Alias: values → data
-  if (obj["data"] === undefined && obj["values"] !== undefined) {
-    obj["data"] = obj["values"];
+  if (result["data"] === undefined && result["values"] !== undefined) {
+    result["data"] = result["values"];
   }
 
-  return obj;
+  return result;
 }
 
-// =============================================================================
-// Upsert Schema
-// =============================================================================
 
-// MCP visibility schema - table OR tableName required, data OR values required
+// MCP visibility schema - all fields optional; requiredness enforced in UpsertSchema
 export const UpsertSchemaBase = z.object({
   table: z
     .string()
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   data: z
     .record(z.string(), z.unknown())
@@ -155,35 +153,15 @@ export const UpsertSchemaBase = z.object({
       "Columns to update on conflict (default: all except conflict columns)",
     ),
   returning: z.array(z.string()).optional().describe("Columns to return"),
-});
-
-// Internal parsing schema - optional fields for alias resolution
-const UpsertParseSchema = z.object({
-  table: z
+  transactionId: z
     .string()
     .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  data: z
-    .record(z.string(), z.unknown())
-    .optional()
-    .describe("Column-value pairs to insert"),
-  values: z
-    .record(z.string(), z.unknown())
-    .optional()
-    .describe("Alias for data"),
-  conflictColumns: z
-    .array(z.string())
-    .optional()
-    .describe("Columns that form the unique constraint (ON CONFLICT)"),
-  updateColumns: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Columns to update on conflict (default: all except conflict columns)",
-    ),
-  returning: z.array(z.string()).optional().describe("Columns to return"),
+    .describe("Optional transaction ID to execute within"),
+});
+
+const UpsertParseSchema = UpsertSchemaBase.extend({
+  data: safeUnknownRecordSchema().optional(),
+  values: safeUnknownRecordSchema().optional(),
 });
 
 export const UpsertSchema = z
@@ -195,49 +173,51 @@ export const UpsertSchema = z
     conflictColumns: d.conflictColumns ?? [],
   }))
   .refine((d) => d.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_upsert({ table: "users", data: { name: "John" }, conflictColumns: ["id"] })',
   })
-  .refine((d) => Object.keys(d.data).length > 0, {
-    message: "data (or values alias) is required",
-  })
+  .refine(
+    (d) => {
+      for (const k in d.data) {
+        if (Object.hasOwn(d.data, k)) return true;
+      }
+      return false;
+    },
+    {
+      error: "data (or values alias) is required",
+    },
+  )
   .refine((d) => d.conflictColumns.length > 0, {
-    message:
+    error:
       "conflictColumns must not be empty - specify columns for ON CONFLICT clause",
+  })
+  .refine((d) => isUnqualifiedTableName(d.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
-// =============================================================================
-// BatchInsert Schema
-// =============================================================================
 
-// MCP visibility schema - table OR tableName required
+// MCP visibility schema - all fields optional; requiredness enforced in BatchInsertSchema
 export const BatchInsertSchemaBase = z.object({
   table: z
     .string()
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   rows: z
     .array(z.record(z.string(), z.unknown()))
     .optional()
     .describe("Array of row objects to insert"),
   returning: z.array(z.string()).optional().describe("Columns to return"),
-});
-
-// Internal parsing schema - table optional for alias resolution
-const BatchInsertParseSchema = z.object({
-  table: z
+  transactionId: z
     .string()
     .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  rows: z
-    .array(z.record(z.string(), z.unknown()))
-    .optional()
-    .describe("Array of row objects to insert"),
-  returning: z.array(z.string()).optional().describe("Columns to return"),
+    .describe("Optional transaction ID to execute within"),
+});
+
+const BatchInsertParseSchema = BatchInsertSchemaBase.extend({
+  rows: z.array(safeUnknownRecordSchema()).optional(),
 });
 
 export const BatchInsertSchema = z
@@ -248,25 +228,26 @@ export const BatchInsertSchema = z
     rows: data.rows ?? [],
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_batch_insert({ table: "users", rows: [{ name: "John" }, { name: "Jane" }] })',
   })
   .refine((data) => data.rows.length > 0, {
-    message:
+    error:
       'rows must not be empty. Provide at least one row to insert, e.g., rows: [{ column: "value" }]',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
-// =============================================================================
-// Count Schema
-// =============================================================================
 
-// MCP visibility schema - table OR tableName required
+// MCP visibility schema - all fields optional; requiredness enforced in CountSchema
 export const CountSchemaBase = z.object({
   table: z
     .string()
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z
     .string()
@@ -291,19 +272,17 @@ export const CountSchemaBase = z.object({
  */
 function preprocessCountParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
-  // Alias: condition/filter → where
-  if (obj["where"] === undefined) {
-    if (obj["condition"] !== undefined) obj["where"] = obj["condition"];
-    else if (obj["filter"] !== undefined) obj["where"] = obj["filter"];
+  if (result["where"] === undefined) {
+    if (result["condition"] !== undefined) result["where"] = result["condition"];
+    else if (result["filter"] !== undefined) result["where"] = result["filter"];
   }
 
-  return obj;
+  return result;
 }
 
-// Internal parsing schema - table optional for alias resolution
+// Internal parsing schema — narrows params to unknown[] and omits the `name` alias folded into `table` by preprocessTableParams
 const CountParseSchema = z.object({
   table: z
     .string()
@@ -338,21 +317,22 @@ export const CountSchema = z
     where: data.where ?? data.condition ?? data.filter,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_count({ table: "users" }) or pg_count({ table: "users", where: "active = true" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
-// =============================================================================
-// Exists Schema
-// =============================================================================
 
-// MCP visibility schema - table OR tableName required
+// MCP visibility schema - all fields optional; requiredness enforced in ExistsSchema
 export const ExistsSchemaBase = z.object({
   table: z
     .string()
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z
     .string()
@@ -366,7 +346,7 @@ export const ExistsSchemaBase = z.object({
   filter: z.string().optional().describe("Alias for where"),
 });
 
-// Internal parsing schema - table optional for alias resolution
+// Internal parsing schema — narrows params to unknown[] and omits the `name` alias folded into `table` by preprocessTableParams
 const ExistsParseSchema = z.object({
   table: z
     .string()
@@ -393,16 +373,14 @@ const ExistsParseSchema = z.object({
  */
 function preprocessExistsParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
-  // Alias: condition/filter → where
-  if (obj["where"] === undefined) {
-    if (obj["condition"] !== undefined) obj["where"] = obj["condition"];
-    else if (obj["filter"] !== undefined) obj["where"] = obj["filter"];
+  if (result["where"] === undefined) {
+    if (result["condition"] !== undefined) result["where"] = result["condition"];
+    else if (result["filter"] !== undefined) result["where"] = result["filter"];
   }
 
-  return obj;
+  return result;
 }
 
 export const ExistsSchema = z
@@ -413,57 +391,43 @@ export const ExistsSchema = z
     where: data.where ?? data.condition ?? data.filter,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_exists({ table: "users" }) or pg_exists({ table: "users", where: "id = 1" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
-// =============================================================================
-// Truncate Schema
-// =============================================================================
 
-// MCP visibility schema - table OR tableName required
+// MCP visibility schema - all fields optional; requiredness enforced in TruncateSchema
 export const TruncateSchemaBase = z.object({
   table: z
     .string()
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   cascade: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Use CASCADE to truncate dependent tables"),
   restartIdentity: z
-    .unknown()
-    .optional()
-    .describe("Restart identity sequences"),
-});
-
-// Internal parsing schema - table optional for alias resolution
-const TruncateParseSchema = z.object({
-  table: z
-    .string()
-    .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  cascade: z
-    .unknown()
-    .optional()
-    .describe("Use CASCADE to truncate dependent tables"),
-  restartIdentity: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Restart identity sequences"),
 });
 
 export const TruncateSchema = z
-  .preprocess(preprocessTableParams, TruncateParseSchema)
+  .preprocess(preprocessTableParams, TruncateSchemaBase)
   .transform((data) => ({
     ...data,
     table: data.table ?? data.tableName ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_truncate({ table: "logs" }) or pg_truncate({ table: "logs", cascade: true })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });

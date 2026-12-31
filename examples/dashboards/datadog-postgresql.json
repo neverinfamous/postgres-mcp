@@ -1,0 +1,346 @@
+{
+  "title": "PostgreSQL 18 Engine & Extension Telemetry",
+  "description": "Deep PostgreSQL 18 observability: connections, TPS, buffer cache hit ratio, scans, locks/deadlocks, bloat, PG 18 checkpointer & WAL, pg_stat_kcache OS CPU/I/O, pg_cron jobs, XID wraparound age, and server error logs.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "notify_list": [],
+  "template_variables": [
+    {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## PostgreSQL 18 Core Throughput, Connections & Cache",
+        "background_color": "vivid_blue",
+        "font_size": "18",
+        "text_align": "left",
+        "vertical_align": "center",
+        "has_padding": true
+      },
+      "layout": { "x": 0, "y": 0, "width": 12, "height": 1 }
+    },
+    {
+      "definition": {
+        "title": "PostgreSQL Connections",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Active Connections", "formula": "conns" },
+              { "alias": "Max Connections", "formula": "max_conns" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "conns", "query": "avg:postgresql.connections{$scope}" },
+              { "data_source": "metrics", "name": "max_conns", "query": "avg:postgresql.max_connections{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 1, "width": 4, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Transactions / sec (Commits vs Rollbacks)",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "Commits/s", "formula": "commits" },
+              { "alias": "Rollbacks/s", "formula": "rollbacks" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "commits", "query": "sum:postgresql.commits{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "rollbacks", "query": "sum:postgresql.rollbacks{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 4, "y": 1, "width": 4, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Buffer Cache Hit Ratio (%)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 2,
+        "custom_unit": "%",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((hit / (hit + read + 0.0000001)) * 100)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "hit", "aggregator": "sum", "query": "sum:postgresql.buffer_hit{$scope}.as_count()" },
+              { "data_source": "metrics", "name": "read", "aggregator": "sum", "query": "sum:postgresql.disk_read{$scope}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 8, "y": 1, "width": 4, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Sequential vs Index Scans",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Index Scans", "formula": "idx" },
+              { "alias": "Seq Scans", "formula": "seq" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "idx", "query": "sum:postgresql.index_scans{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "seq", "query": "sum:postgresql.seq_scans{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 4, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Locks, Deadlocks & Dead Rows",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Active Locks", "formula": "locks" },
+              { "alias": "Deadlocks", "formula": "deadlocks" },
+              { "alias": "Dead Rows", "formula": "dead_rows" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "locks", "query": "sum:postgresql.locks{$scope}" },
+              { "data_source": "metrics", "name": "deadlocks", "query": "sum:postgresql.deadlocks{$scope}.as_count()" },
+              { "data_source": "metrics", "name": "dead_rows", "query": "sum:postgresql.dead_rows{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 4, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "## PG 18 Checkpointer, WAL, pg_stat_kcache, pg_cron & Freeze Age",
+        "background_color": "vivid_green",
+        "font_size": "18",
+        "text_align": "left",
+        "vertical_align": "center",
+        "has_padding": true
+      },
+      "layout": { "x": 0, "y": 7, "width": 12, "height": 1 }
+    },
+    {
+      "definition": {
+        "title": "pg_stat_kcache OS CPU & Physical Disk I/O",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "User CPU (s)", "formula": "ucpu" },
+              { "alias": "Sys CPU (s)", "formula": "scpu" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "ucpu", "query": "sum:postgresql.kcache.user_cpu_seconds{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "scpu", "query": "sum:postgresql.kcache.system_cpu_seconds{$scope}.as_rate()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
+              { "alias": "Phys Read Bytes", "formula": "pread" },
+              { "alias": "Phys Write Bytes", "formula": "pwrite" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "pread", "query": "sum:postgresql.kcache.physical_read_bytes{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "pwrite", "query": "sum:postgresql.kcache.physical_write_bytes{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 8, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "PG 18 Checkpointer & WAL Throughput",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "WAL Bytes/s", "formula": "wal_bytes" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "wal_bytes", "query": "sum:postgresql.wal_ext.bytes{$scope}.as_rate()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
+              { "alias": "Checkpointer Buffers", "formula": "chk_buf" },
+              { "alias": "WAL FPI/s", "formula": "wal_fpi" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "chk_buf", "query": "sum:postgresql.checkpointer_ext.buffers_written{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "wal_fpi", "query": "sum:postgresql.wal_ext.fpi{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 8, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Max XID Freeze Age (Wraparound Watch)",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "xid" }],
+            "queries": [
+              { "data_source": "metrics", "name": "xid", "aggregator": "max", "query": "max:postgresql.health_ext.max_xid_age{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 11, "width": 4, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "pg_cron 1h Failed Runs",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "failed" }],
+            "queries": [
+              { "data_source": "metrics", "name": "failed", "aggregator": "max", "query": "max:postgresql.pg_cron.failed_runs_1h{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 4, "y": 11, "width": 4, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Inactive Replication Slots",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "slots" }],
+            "queries": [
+              { "data_source": "metrics", "name": "slots", "aggregator": "max", "query": "max:postgresql.health_ext.inactive_replication_slots{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 8, "y": 11, "width": 4, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "WAL Archiver Throughput & Failures",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "WAL Archived/s", "formula": "archived" },
+              { "alias": "Archive Failures/s", "formula": "failed" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "archived", "query": "sum:postgresql.archiver_ext.archived_count{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "failed", "query": "sum:postgresql.archiver_ext.failed_count{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 13, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Replication Lag & Retained Slot WAL (bytes)",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Replication Delay (s)", "formula": "delay" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "delay", "query": "max:postgresql.replication_delay{$scope}" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
+              { "alias": "Max Slot Retained WAL (bytes)", "formula": "wal" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "wal", "query": "max:postgresql.health_ext.max_slot_retained_wal_bytes{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 13, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "PostgreSQL Server Error & Warning Logs",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "$scope source:postgresql status:(error OR warn OR critical)"
+            },
+            "columns": [
+              { "field": "status_line", "width": "auto" },
+              { "field": "timestamp", "width": "auto" },
+              { "field": "content", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 16, "width": 12, "height": 4 }
+    }
+  ]
+}

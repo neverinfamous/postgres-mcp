@@ -4,12 +4,6 @@
  * Type definitions for the sandboxed code execution environment.
  */
 
-import type { ToolGroup } from "../types/index.js";
-
-// =============================================================================
-// Sandbox Configuration
-// =============================================================================
-
 /**
  * Options for sandbox execution
  */
@@ -30,7 +24,7 @@ export interface PoolOptions {
   minInstances?: number;
   /** Maximum instances in pool (default: 10) */
   maxInstances?: number;
-  /** Idle timeout before disposing instance (default: 60000ms) */
+  /** Cleanup interval in ms for pruning unhealthy and excess (> minInstances) pool instances (default: 60000ms) */
   idleTimeoutMs?: number;
 }
 
@@ -52,10 +46,6 @@ export const DEFAULT_POOL_OPTIONS: Required<PoolOptions> = {
   idleTimeoutMs: 60000,
 };
 
-// =============================================================================
-// Execution Results
-// =============================================================================
-
 /**
  * Metrics collected during sandbox execution
  */
@@ -64,7 +54,7 @@ export interface ExecutionMetrics {
   wallTimeMs: number;
   /** CPU time consumed in milliseconds */
   cpuTimeMs: number;
-  /** Peak memory usage in MB */
+  /** Used V8 isolate heap memory in MB */
   memoryUsedMb: number;
 }
 
@@ -76,6 +66,8 @@ export interface SandboxResult {
   success: boolean;
   /** Return value from the code (if successful) */
   result?: unknown;
+  /** Serialized UTF-8 byte length from the isolate envelope (if available) */
+  resultBytes?: number | undefined;
   /** Error message (if failed) */
   error?: string | undefined;
   /** Stack trace (if failed) */
@@ -83,10 +75,6 @@ export interface SandboxResult {
   /** Execution metrics */
   metrics: ExecutionMetrics;
 }
-
-// =============================================================================
-// Security Configuration
-// =============================================================================
 
 /**
  * Security configuration for code validation
@@ -98,7 +86,7 @@ export interface SecurityConfig {
   maxExecutionsPerMinute: number;
   /** Rate limit window in milliseconds (default: 60000 = 1 minute) */
   rateLimitWindowMs: number;
-  /** Maximum result size in bytes (default: 10MB) */
+  /** Maximum result size in bytes (default: 100KB) */
   maxResultSize: number;
   /** Maximum characters to include in a truncated result preview */
   resultPreviewLength: number;
@@ -115,25 +103,7 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
   rateLimitWindowMs: 60000, // 1 minute
   maxResultSize: 100 * 1024, // 100KB (approx 25k tokens)
   resultPreviewLength: 1000,
-  blockedPatterns: [
-    /\brequire\s*\(/, // No require()
-    /\bimport\s*\(/, // No dynamic import()
-    /\bprocess\./, // No process access
-    /\bglobal\./, // No global access
-    /\bglobalThis\./, // No globalThis access
-    /\beval\s*\(/, // No eval()
-    /\bFunction\s*\(/, // No Function constructor
-    /\b__proto__\b/, // No prototype pollution
-    /\bconstructor\.constructor/, // No constructor chaining
-    /\bchild_process/, // No child processes
-    /\bfs\./, // No filesystem
-    /\bnet\./, // No networking
-    /\bhttp\./, // No HTTP
-    /\bhttps\./, // No HTTPS
-    /\bnew\s+Proxy\s*\(/, // No Proxy construction
-    /\bReflect\./, // No Reflect API
-    /\bSymbol\./, // No Symbol access
-  ],
+  blockedPatterns: [],
 };
 
 /**
@@ -154,7 +124,7 @@ export interface ExecutionRecord {
   id: string;
   /** Client identifier (for rate limiting) */
   clientId?: string | undefined;
-  /** Timestamp of execution start */
+  /** Timestamp when the execution record was created */
   timestamp: Date;
   /** Code that was executed (truncated for logging) */
   codePreview: string;
@@ -162,72 +132,4 @@ export interface ExecutionRecord {
   result: SandboxResult;
   /** Whether code was in readonly mode */
   readonly: boolean;
-}
-
-// =============================================================================
-// API Types
-// =============================================================================
-
-/**
- * Tool group API interface - each group exposes its tools as methods
- */
-export interface GroupApi {
-  /** Tool group name */
-  readonly groupName: ToolGroup;
-}
-
-/**
- * Options passed to pg_execute_code tool
- */
-export interface ExecuteCodeOptions {
-  /** TypeScript code to execute */
-  code: string;
-  /** Timeout in milliseconds (max 30000) */
-  timeout?: number;
-  /** Restrict to read-only operations */
-  readonly?: boolean;
-}
-
-/**
- * Result returned by pg_execute_code tool
- */
-export interface ExecuteCodeResult {
-  /** Whether execution succeeded */
-  success: boolean;
-  /** Return value from the code */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
-  /** Execution metrics */
-  metrics: ExecutionMetrics;
-}
-
-// =============================================================================
-// Worker RPC Types
-// =============================================================================
-
-/**
- * RPC request sent from worker thread to main thread via MessagePort.
- */
-export interface RpcRequest {
-  /** Unique request identifier */
-  id: number;
-  /** API group name (e.g., 'core', 'admin', or '_topLevel') */
-  group: string;
-  /** Method name within the group */
-  method: string;
-  /** Arguments to pass to the method */
-  args: unknown[];
-}
-
-/**
- * RPC response sent from main thread back to worker thread.
- */
-export interface RpcResponse {
-  /** Matches the request id */
-  id: number;
-  /** Return value (if successful) */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
 }

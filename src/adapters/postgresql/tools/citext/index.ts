@@ -22,9 +22,6 @@ import {
   createCitextSchemaAdvisorTool,
 } from "./candidates-advisor.js";
 
-/**
- * Get all citext tools
- */
 export function getCitextTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createCitextExtensionTool(adapter),
@@ -36,7 +33,6 @@ export function getCitextTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators
 export {
   createCitextExtensionTool,
   createCitextConvertColumnTool,

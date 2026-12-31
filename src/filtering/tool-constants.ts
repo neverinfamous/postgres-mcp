@@ -5,14 +5,14 @@
  *
  * TOOL COUNT NOTES:
  *   Counts and shortcut capacities are validated by unit tests in tool-filter.test.ts.
- *   The 278 "Specialized Tools" total encompasses all tools defined below,
- *   including Code Mode and extension utilities.
+ *   The 320 "Specialized Tools" total encompasses all tools defined below,
+ *   including Code Mode, replication, ecosystem, and extension utilities.
  *
  *   When adding new tools: update the group array below.
  *   Tests will catch inconsistencies automatically.
  */
 
-import type { ToolGroup } from "../types/index.js";
+import type { ToolGroup, MetaGroup } from "../types/index.js";
 
 /**
  * Default tool groups and their member tools.
@@ -41,6 +41,11 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_exists",
     "pg_truncate",
     "pg_drop_index",
+    // Optimistic Concurrency Control (OCC)
+    "pg_enable_versioning",
+    "pg_disable_versioning",
+    "pg_check_version",
+    "pg_conditional_update",
   ],
   transactions: [
     "pg_transaction_begin",
@@ -127,16 +132,16 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_reset_stats",
     "pg_cluster",
     "pg_append_insight",
+    "pg_server_config",
+    "pg_audit_search",
   ],
   monitoring: [
     "pg_database_size",
     "pg_table_sizes",
     "pg_connection_stats",
-    "pg_replication_status",
     "pg_server_version",
     "pg_show_settings",
     "pg_uptime",
-    "pg_recovery_status",
     "pg_capacity_planning",
     "pg_system_health",
     "pg_alert_threshold_set",
@@ -345,5 +350,113 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_doc_remove",
     "pg_doc_create_index",
   ],
+  replication: [
+    "pg_replication_status",
+    "pg_recovery_status",
+    "pg_replication_lag",
+    "pg_replication_slots",
+    "pg_wal_status",
+    "pg_wal_receiver",
+    "pg_logical_replication",
+  ],
+  pgbouncer: [
+    "pg_bouncer_pools",
+    "pg_bouncer_stats",
+    "pg_bouncer_clients",
+    "pg_bouncer_servers",
+    "pg_bouncer_databases",
+    "pg_bouncer_lists",
+    "pg_bouncer_config",
+    "pg_bouncer_reload",
+    "pg_bouncer_pause",
+    "pg_bouncer_resume",
+    "pg_bouncer_reconnect",
+  ],
+  patroni: [
+    "pg_patroni_status",
+    "pg_patroni_cluster",
+    "pg_patroni_health",
+    "pg_patroni_config",
+    "pg_patroni_history",
+    "pg_patroni_switchover",
+    "pg_patroni_failover",
+    "pg_patroni_reinitialize",
+    "pg_patroni_pause",
+    "pg_patroni_resume",
+  ],
+  pgbackrest: [
+    "pg_backrest_version",
+    "pg_backrest_info",
+    "pg_backrest_check",
+    "pg_backrest_verify",
+    "pg_backrest_archive_status",
+    "pg_backrest_backup",
+    "pg_backrest_expire",
+    "pg_backrest_stanza_create",
+    "pg_backrest_stanza_upgrade",
+    "pg_backrest_restore",
+  ],
   codemode: ["pg_execute_code"],
+};
+
+/**
+ * Meta-groups that expand to multiple tool groups for common workloads.
+ * [INVARIANT]: No meta-group may exceed 70 tools so LLM context budgets remain bounded.
+ */
+export const META_GROUPS: Record<MetaGroup, readonly ToolGroup[]> = {
+  // 1. General Development
+  starter: ["core", "transactions", "jsonb", "schema", "codemode"],
+  essential: ["core", "transactions", "codemode"],
+  "dev-power": [
+    "core",
+    "schema",
+    "transactions",
+    "text",
+    "introspection",
+    "codemode",
+  ],
+  "dev-analytics": ["core", "stats", "performance", "codemode"],
+
+  // 2. AI & Data Workloads
+  "ai-data": ["core", "jsonb", "docstore", "text", "codemode"],
+  "ai-vector": ["core", "vector", "text", "codemode"],
+  "ai-spatial": ["core", "postgis", "transactions", "codemode"],
+
+  // 3. DBA Workloads
+  "dba-monitor": ["core", "monitoring", "performance", "kcache", "codemode"],
+  "dba-manage": [
+    "core",
+    "admin",
+    "backup",
+    "partitioning",
+    "cron",
+    "codemode",
+  ],
+  "dba-secure": ["core", "security", "roles", "pgcrypto", "codemode"],
+  "dba-schema": [
+    "core",
+    "schema",
+    "introspection",
+    "migration",
+    "partman",
+    "codemode",
+  ],
+
+  // 4. Extension & Ecosystem Bundles
+  extensions: [
+    "vector",
+    "postgis",
+    "kcache",
+    "citext",
+    "ltree",
+    "pgcrypto",
+    "codemode",
+  ],
+  ecosystem: [
+    "pgbouncer",
+    "patroni",
+    "pgbackrest",
+    "replication",
+    "codemode",
+  ],
 };

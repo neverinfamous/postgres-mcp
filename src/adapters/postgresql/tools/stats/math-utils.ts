@@ -7,10 +7,9 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
+export { validateNumericColumn } from "./validators.js";
 
-// =============================================================================
-// P-Value Calculation Utilities
-// =============================================================================
 
 /**
  * Log gamma function using Lanczos approximation.
@@ -61,7 +60,6 @@ function incompleteBeta(a: number, b: number, x: number): number {
     return 1 - incompleteBeta(b, a, 1 - x);
   }
 
-  // Compute the prefactor
   const lnBeta = logGamma(a) + logGamma(b) - logGamma(a + b);
   const front = Math.exp(
     Math.log(x) * a + Math.log(1 - x) * b - lnBeta - Math.log(a),
@@ -146,7 +144,6 @@ export function calculateTTestPValue(t: number, df: number): number {
  * @returns Probability P(Z <= z) for a standard normal random variable
  */
 function normalCDF(z: number): number {
-  // Approximation using the error function
   const a1 = 0.254829592;
   const a2 = -0.284496736;
   const a3 = 1.421413741;
@@ -176,67 +173,6 @@ export function calculateZTestPValue(z: number): number {
   return 2 * (1 - normalCDF(absZ));
 }
 
-// =============================================================================
-// Validation Helpers
-// =============================================================================
-
-/**
- * Validate that a table exists and a column is numeric.
- * Throws user-friendly error messages for missing table/column.
- */
-export async function validateNumericColumn(
-  adapter: PostgresAdapter,
-  table: string,
-  column: string,
-  schema: string,
-): Promise<void> {
-  const numericTypes = [
-    "integer",
-    "bigint",
-    "smallint",
-    "numeric",
-    "decimal",
-    "real",
-    "double precision",
-    "money",
-  ];
-
-  const typeCheckQuery = `
-    SELECT data_type
-    FROM information_schema.columns
-    WHERE table_schema = $1
-    AND table_name = $2
-    AND column_name = $3
-  `;
-  const typeResult = await adapter.executeQuery(typeCheckQuery, [
-    schema,
-    table,
-    column,
-  ]);
-  const typeRow = typeResult.rows?.[0] as { data_type: string } | undefined;
-
-  if (!typeRow) {
-    // Check if table exists
-    const tableCheckQuery = `
-      SELECT 1 FROM information_schema.tables
-      WHERE table_schema = $1 AND table_name = $2
-    `;
-    const tableResult = await adapter.executeQuery(tableCheckQuery, [
-      schema,
-      table,
-    ]);
-    if (tableResult.rows?.length === 0) {
-      throw new ValidationError(`Table "${schema}.${table}" does not exist`);
-    }
-    throw new ValidationError(`Column "${column}" does not exist`);
-  }
-
-  if (!numericTypes.includes(typeRow.data_type)) {
-    throw new ValidationError(
-      `Column "${column}" is type "${typeRow.data_type}" but must be a numeric type for statistical analysis`,
-    );
-  }
-}
 
 /**
  * Validate that a table exists (for tools that don't require a specific column).
@@ -247,6 +183,8 @@ export async function validateTableExists(
   table: string,
   schema: string,
 ): Promise<void> {
+  validateIdentifier(schema);
+  validateIdentifier(table);
   const tableCheckQuery = `
     SELECT 1 FROM information_schema.tables
     WHERE table_schema = $1 AND table_name = $2

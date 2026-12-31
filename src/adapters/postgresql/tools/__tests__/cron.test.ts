@@ -360,11 +360,7 @@ describe("pg_cron_list_jobs", () => {
   });
 
   it("should list all jobs", async () => {
-    // Mock COUNT query first (for pagination)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 2 }],
-    });
-    // Mock main query
+    // Single query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -372,8 +368,9 @@ describe("pg_cron_list_jobs", () => {
           jobname: "daily_vacuum",
           schedule: "0 2 * * *",
           active: true,
+          _total_count: 2,
         },
-        { jobid: 2, jobname: "cleanup", schedule: "0 0 * * 0", active: true },
+        { jobid: 2, jobname: "cleanup", schedule: "0 0 * * 0", active: true, _total_count: 2 },
       ],
     });
 
@@ -384,7 +381,7 @@ describe("pg_cron_list_jobs", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
+      1,
       expect.stringContaining("FROM cron.job"),
       [],
     );
@@ -392,18 +389,14 @@ describe("pg_cron_list_jobs", () => {
   });
 
   it("should filter by active status", async () => {
-    // Mock COUNT query first (for pagination)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 0 }],
-    });
-    // Mock main query
+    // Single query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_cron_list_jobs")!;
     await tool.handler({ active: true }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
+      1,
       expect.stringContaining("WHERE active = $1"),
       [true],
     );
@@ -759,15 +752,11 @@ describe("pg_cron string jobId coercion", () => {
   });
 
   it("should normalize list_jobs output to numbers", async () => {
-    // Mock COUNT query first (for pagination)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 2 }],
-    });
-    // Mock main query
+    // Single query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { jobid: "1", jobname: "test", schedule: "* * * * *", active: true },
-        { jobid: "2", jobname: "test2", schedule: "0 * * * *", active: false },
+        { jobid: "1", jobname: "test", schedule: "* * * * *", active: true, _total_count: 2 },
+        { jobid: "2", jobname: "test2", schedule: "0 * * * *", active: false, _total_count: 2 },
       ],
     });
 
@@ -935,15 +924,11 @@ describe("cron.ts uncovered branches", () => {
 
   // cron.ts L437: list_jobs active filter in COUNT query
   it("should include active filter in COUNT query when active is set", async () => {
-    // Mock COUNT query
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 3 }],
-    });
-    // Mock main query
+    // Single query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { jobid: 1, jobname: "test", schedule: "* * * * *", active: true },
-        { jobid: 2, jobname: "test2", schedule: "0 * * * *", active: true },
+        { jobid: 1, jobname: "test", schedule: "* * * * *", active: true, _total_count: 3 },
+        { jobid: 2, jobname: "test2", schedule: "0 * * * *", active: true, _total_count: 3 },
       ],
     });
 
@@ -963,15 +948,11 @@ describe("cron.ts uncovered branches", () => {
 
   // cron.ts list_jobs with unnamed jobs hint
   it("should include unnamed jobs hint in list_jobs response", async () => {
-    // Mock COUNT query
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 2 }],
-    });
-    // Mock main query with unnamed jobs
+    // Single query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { jobid: 1, jobname: null, schedule: "* * * * *", active: true },
-        { jobid: 2, jobname: null, schedule: "0 * * * *", active: true },
+        { jobid: 1, jobname: null, schedule: "* * * * *", active: true, _total_count: 2 },
+        { jobid: 2, jobname: null, schedule: "0 * * * *", active: true, _total_count: 2 },
       ],
     });
 
@@ -996,15 +977,11 @@ describe("cron.ts uncovered branches", () => {
     const tool = tools.find((t) => t.name === "pg_cron_list_jobs")!;
     const result = (await tool.handler({ limit: 0 }, mockContext)) as {
       success: boolean;
-      jobs: unknown[];
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(result.jobs.length).toBe(1);
-
-    // There shouldn't be a LIMIT clause when 0 is used
-    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
-    expect(sql).not.toContain("LIMIT");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/>=1|between 1 and 10000/);
   });
 
   // cron.ts L681: cleanup_history negative days validation
@@ -1016,7 +993,7 @@ describe("cron.ts uncovered branches", () => {
     };
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("non-negative");
+    expect(result.error).toContain(">=1");
   });
 
   // cron.ts L715-724: cleanup_history ZodError catch path
@@ -1065,15 +1042,11 @@ describe("cron.ts uncovered branches", () => {
     const tool = tools.find((t) => t.name === "pg_cron_job_run_details")!;
     const result = (await tool.handler({ limit: 0 }, mockContext)) as {
       success: boolean;
-      runs: unknown[];
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(result.runs.length).toBe(1);
-
-    // There shouldn't be a LIMIT clause when 0 is used
-    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
-    expect(sql).not.toContain("LIMIT");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/>=1|between 1 and 10000/);
   });
 
   // cron.ts job_run_details DB error path
@@ -1092,5 +1065,24 @@ describe("cron.ts uncovered branches", () => {
     expect(result.runs).toBeUndefined();
     expect(result.count).toBe(0);
     expect(result.error).toContain("does not exist");
+  });
+
+  it("should never fall back to jobId when jobName takes precedence and lookup misses", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ removed: false }] });
+
+    const tool = tools.find((t) => t.name === "pg_cron_unschedule")!;
+    const result = (await tool.handler(
+      { jobName: "does-not-exist", jobId: 42 },
+      mockContext,
+    )) as { success: boolean; jobId: number | null; usedIdentifier: string };
+
+    expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
+      "SELECT cron.unschedule($1::text) as removed",
+      ["does-not-exist"],
+    );
+    expect(result.success).toBe(false);
+    expect(result.jobId).toBeNull();
+    expect(result.usedIdentifier).toBe("jobName");
   });
 });

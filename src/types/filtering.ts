@@ -32,7 +32,29 @@ export type ToolGroup =
   | "roles" // Role management, grants, membership, RLS
   | "security" // Security auditing, SSL, privileges, data protection
   | "docstore" // Document Store - JSONB document collections
+  | "replication" // Physical & logical replication, WAL, and slots
+  | "pgbouncer" // PgBouncer connection pooler admin console
+  | "patroni" // Patroni HA cluster REST API
+  | "pgbackrest" // pgBackRest physical backup & PITR CLI
   | "codemode"; // Code Mode - sandboxed code execution
+
+/**
+ * Workload meta-group shortcuts expanding to curated sets of tool groups (<= 70 tools each)
+ */
+export type MetaGroup =
+  | "starter"
+  | "essential"
+  | "dev-power"
+  | "dev-analytics"
+  | "ai-data"
+  | "ai-vector"
+  | "ai-spatial"
+  | "dba-monitor"
+  | "dba-manage"
+  | "dba-secure"
+  | "dba-schema"
+  | "extensions"
+  | "ecosystem";
 
 /**
  * Tool filter rule
@@ -60,4 +82,7 @@ export interface ToolFilterConfig {
 
   /** Set of enabled tool names after applying rules */
   enabledTools: Set<string>;
+
+  /** When true (e.g. `readonly` preset), forces Code Mode `pg_execute_code` to run strictly readonly */
+  forceReadonlyCodeMode?: boolean;
 }

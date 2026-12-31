@@ -298,6 +298,44 @@ describe("pg_create_partitioned_table", () => {
     expect(call).toContain("NOT NULL");
   });
 
+  it("should reject incompatible relkind and short-circuit existing partitioned table on ifNotExists", async () => {
+    const tool = tools.find((t) => t.name === "pg_create_partitioned_table")!;
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "v" }],
+    });
+    const conflict = (await tool.handler(
+      {
+        name: "events",
+        columns: [{ name: "id", type: "bigint" }],
+        partitionBy: "hash",
+        partitionKey: "id",
+        ifNotExists: true,
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(conflict.success).toBe(false);
+    expect(conflict.error).toContain("incompatible type");
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "p" }],
+    });
+    const existing = (await tool.handler(
+      {
+        name: "events",
+        columns: [{ name: "id", type: "bigint" }],
+        partitionBy: "hash",
+        partitionKey: "id",
+        ifNotExists: true,
+      },
+      mockContext,
+    )) as { success: boolean; alreadyExists?: boolean; table: string };
+    expect(existing.success).toBe(true);
+    expect(existing.alreadyExists).toBe(true);
+    expect(existing.table).toBe("public.events");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+  });
+
   it("should handle notNull: true column option", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -2342,5 +2380,29 @@ describe("pg_partition_info — uncovered branches", () => {
     expect(result.tableInfo).toBeNull();
     expect(result.partitions).toHaveLength(0);
     expect(result.totalSizeBytes).toBe(0);
+  });
+
+  it("should allow matching embedded and explicit schema on pg_create_partitioned_table", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const tool = tools.find((t) => t.name === "pg_create_partitioned_table")!;
+    const result = (await tool.handler(
+      {
+        name: "analytics.events",
+        schema: "analytics",
+        columns: [
+          { name: "id", type: "bigint", notNull: true },
+          { name: "created_at", type: "timestamptz", notNull: true },
+        ],
+        partitionBy: "range",
+        partitionKey: "created_at",
+      },
+      mockContext,
+    )) as { success: boolean; table?: string };
+
+    expect(result.success).toBe(true);
+    expect(result.table).toBe("analytics.events");
+    const call = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
+    expect(call).toContain('CREATE TABLE "analytics"."events"');
   });
 });

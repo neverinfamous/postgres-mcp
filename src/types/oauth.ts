@@ -34,6 +34,9 @@ export interface OAuthConfig {
 
   /** Paths that bypass authentication */
   publicPaths?: string[];
+
+  /** Explicit public RFC 9728 resource identifier URI (recommended behind TLS reverse proxies) */
+  resourceUri?: string;
 }
 
 /**
@@ -43,6 +46,7 @@ export type OAuthScope =
   | "read" // Read-only access to all databases
   | "write" // Read and write access
   | "admin" // Full administrative access
+  | "full" // Full access across all databases
   | `db:${string}` // Access to specific database
   | `schema:${string}` // Access to specific schema
   | `table:${string}:${string}`; // Access to specific table
@@ -92,6 +96,23 @@ export interface RequestContext {
   /** MCP Server instance for sending notifications */
   server?: unknown;
 
+  /** Request-scoped notification sender (binds relatedRequestId on Streamable HTTP) */
+  sendNotification?: (notification: {
+    method: "notifications/progress";
+    params: {
+      progressToken: string | number;
+      progress: number;
+      total?: number;
+      message?: string;
+    };
+  }) => Promise<void>;
+
   /** Progress token from client request _meta */
   progressToken?: string | number;
+
+  /** Abort signal for request cancellation */
+  signal?: AbortSignal;
+
+  /** True when invoked inside pg_execute_code sandbox */
+  isCodeMode?: boolean;
 }

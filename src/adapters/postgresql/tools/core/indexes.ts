@@ -1,18 +1,27 @@
 /**
  * PostgreSQL Core Tools - Index Operations
  *
- * Index listing and creation tools.
+ * Index listing, creation, and deletion tools.
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "./error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "./error-helpers.js";
+import { fenceIndexColumns } from "../../metadata-fencing.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { ValidationError } from "../../../../types/index.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   GetIndexesSchemaBase,
   GetIndexesSchema,
@@ -23,6 +32,51 @@ import {
   IndexListOutputSchema,
   IndexOperationOutputSchema,
 } from "./schemas/index.js";
+
+const MAX_INDEX_LIMIT = 10_000;
+
+function resolveIndexLimit(
+  raw: number | undefined,
+  defaultLimit: number,
+): number {
+  if (raw === undefined) return defaultLimit;
+  if (!Number.isSafeInteger(raw) || raw < 1 || raw > MAX_INDEX_LIMIT) {
+    throw new ValidationError(
+      `limit must be a positive safe integer up to ${String(MAX_INDEX_LIMIT)}`,
+    );
+  }
+  return raw;
+}
+
+async function listAllIndexes(
+  adapter: PostgresAdapter,
+  schema: string | undefined,
+  limit: number | undefined,
+): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveIndexLimit(limit, 100);
+  let limited: Awaited<ReturnType<PostgresAdapter["getAllIndexes"]>>;
+  let totalCount: number;
+  if (typeof adapter.getIndexesPage === "function") {
+    const page = await adapter.getIndexesPage(schema, effectiveLimit);
+    limited = page.indexes;
+    totalCount = page.totalCount;
+  } else {
+    const indexes = schema !== undefined ? await adapter.getAllIndexes(schema) : await adapter.getAllIndexes();
+    const filtered = schema !== undefined ? indexes.filter((idx) => idx.schemaName === schema) : indexes;
+    limited = filtered.slice(0, effectiveLimit);
+    totalCount = filtered.length;
+  }
+  const fenced = fenceIndexColumns(limited);
+  return {
+    indexes: fenced,
+    count: fenced.length,
+    totalCount,
+    ...(totalCount > effectiveLimit && {
+      truncated: true,
+      hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} indexes. Use 'limit' to see more, 'schema' to filter, or 'table' for specific table.`,
+    }),
+  };
+}
 
 /**
  * Get indexes for a table
@@ -41,65 +95,45 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { table, schema, limit } = GetIndexesSchema.parse(params);
 
-        // If no table specified, list all indexes in the database
         if (table === undefined || table === "") {
-          const indexes = await adapter.getAllIndexes();
-          // Optionally filter by schema
-          const filtered =
-            schema !== undefined
-              ? indexes.filter((idx) => idx.schemaName === schema)
-              : indexes;
-
-          // Apply limit (default 100 for all-indexes query to avoid overwhelming results)
-          const effectiveLimit = limit ?? 100;
-          const limited = filtered.slice(0, effectiveLimit);
-          const totalCount = filtered.length;
-
-          return {
-            indexes: limited,
-            count: limited.length,
-            totalCount,
-            // Add hint about pagination/filtering
-            ...(totalCount > effectiveLimit && {
-              truncated: true,
-              hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} indexes. Use 'limit' to see more, 'schema' to filter, or 'table' for specific table.`,
-            }),
-          };
+          const normalizedSchema =
+            schema !== undefined && schema.trim() !== "" ? schema : undefined;
+          return await listAllIndexes(adapter, normalizedSchema, limit);
         }
 
-        const schemaName = schema ?? "public";
+        const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
+        const effectiveLimit = resolveIndexLimit(limit, 1000);
+        const indexes = await adapter.getTableIndexes(table, schemaName);
 
-        // P154: Validate table exists before querying indexes
-        const schemaCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-          [schemaName],
-        );
-        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-          throw new Error(
-            `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+        // Defer schema/table existence verification until empty result so populated tables skip the pre-flight existence RTT
+        if (indexes.length === 0) {
+          const existsCheck = await adapter.executeQuery(
+            `SELECT
+              EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists,
+              EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`,
+            [schemaName, table],
           );
+          const row = existsCheck.rows?.[0];
+          if (row?.["schema_exists"] !== true) {
+            throw new Error(
+              `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+            );
+          }
+          if (row["table_exists"] !== true) {
+            throw new Error(
+              `Table '${schemaName}.${table}' not found. Use pg_list_tables to see available tables.`,
+            );
+          }
         }
 
-        const tableCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-          [schemaName, table],
-        );
-        if (!tableCheck.rows || tableCheck.rows.length === 0) {
-          throw new Error(
-            `Table '${schemaName}.${table}' not found. Use pg_list_tables to see available tables.`,
-          );
-        }
-
-        const indexes = await adapter.getTableIndexes(table, schema);
-
-        // Apply limit if specified
         const totalCount = indexes.length;
-        const effectiveLimit = limit ?? 1000;
         const limited = indexes.slice(0, effectiveLimit);
 
+        const fenced = fenceIndexColumns(limited);
         return {
-          indexes: limited,
-          count: limited.length,
+          indexes: fenced,
+          count: fenced.length,
           totalCount,
           table: `${schemaName}.${table}`,
           ...(totalCount > effectiveLimit && {
@@ -114,6 +148,119 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+const VALID_INDEX_METHODS = new Set([
+  "btree",
+  "hash",
+  "gin",
+  "gist",
+  "spgist",
+  "brin",
+  "hnsw",
+  "ivfflat",
+]);
+
+function buildCreateIndexSql(options: {
+  name: string;
+  table: string;
+  schema: string | undefined;
+  columns: string[];
+  unique: boolean | undefined;
+  type: string | undefined;
+  where: string | undefined;
+  concurrently: boolean | undefined;
+}): string {
+  const indexName = sanitizeIdentifier(options.name);
+  const schemaName =
+    options.schema !== undefined && options.schema.trim() !== ""
+      ? options.schema
+      : "public";
+  const targetTable = sanitizeTableName(options.table, schemaName);
+  const uniqueClause = options.unique ? "UNIQUE " : "";
+  const concurrentlyClause = options.concurrently ? "CONCURRENTLY " : "";
+  let usingClause = "";
+  if (options.type !== undefined) {
+    const normalizedMethod = options.type.trim().toLowerCase();
+    if (!VALID_INDEX_METHODS.has(normalizedMethod)) {
+      throw new ValidationError(
+        `Invalid index type "${options.type}". Allowed: ${[...VALID_INDEX_METHODS].join(", ")}`,
+      );
+    }
+    usingClause = `USING ${normalizedMethod} `;
+  }
+  const whereClause = options.where
+    ? ` WHERE ${sanitizeWhereClause(options.where)}`
+    : "";
+  const isSimpleIdentifier = (col: string): boolean =>
+    /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(col);
+  const columnList = options.columns
+    .map((c) =>
+      isSimpleIdentifier(c)
+        ? sanitizeIdentifier(c)
+        : assertSafeSqlFragment(c, "index column expression"),
+    )
+    .join(", ");
+  return (
+    `CREATE ${uniqueClause}INDEX ${concurrentlyClause}${indexName} ` +
+    `ON ${targetTable} ${usingClause}(${columnList})${whereClause}`
+  );
+}
+
+async function handleCreateIndex(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  const { name, table, schema, columns, unique, type, where, concurrently, ifNotExists } =
+    CreateIndexSchema.parse(params);
+  const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
+  const wasAutoGenerated =
+    isRecord(params) &&
+    params["name"] === undefined &&
+    params["indexName"] === undefined &&
+    params["index"] === undefined;
+  const existsPayload = {
+    success: true, index: name, indexName: name, table: `${schemaName}.${table}`,
+    ifNotExists: true, alreadyExists: true, message: `Index ${name} already exists`,
+    ...(wasAutoGenerated && { generatedName: true }),
+  };
+
+  if (ifNotExists === true) {
+    const checkResult = await adapter.executeQuery(
+      `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2`,
+      [schemaName, name],
+    );
+    if (checkResult.rows && checkResult.rows.length > 0) return existsPayload;
+  }
+
+  const sql = buildCreateIndexSql({ name, table, schema: schemaName, columns, unique, type, where, concurrently });
+  try {
+    await adapter.executeQuery(sql);
+    return {
+      success: true, index: name, indexName: name, table: `${schemaName}.${table}`, sql,
+      ...(wasAutoGenerated && { generatedName: true }),
+    };
+  } catch (error: unknown) {
+    if (ifNotExists === true && error instanceof Error) {
+      const pgCode = getPgSqlState(error);
+      if (
+        pgCode === "42P07" ||
+        (pgCode === undefined &&
+          error.message.toLowerCase().includes("already exists"))
+      ) {
+        // [INVARIANT]: SQLSTATE 42P07 fires for any pg_class relation collision (e.g. table/sequence); recheck pg_indexes before reporting alreadyExists.
+        const recheck = await adapter.executeQuery(
+          `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2`,
+          [schemaName, name],
+        );
+        if (recheck.rows && recheck.rows.length > 0) {
+          return existsPayload;
+        }
+      }
+    }
+    return formatHandlerErrorResponse(error, { tool: "pg_create_index", index: name, table, schema: schemaName });
+  }
+}
+
 /**
  * Create an index
  */
@@ -123,7 +270,7 @@ export function createCreateIndexTool(
   return {
     name: "pg_create_index",
     description:
-      "Create an index on a table. Supports btree, hash, gin, gist, brin index types.",
+      "Create an index on a table. Supports btree, hash, gin, gist, spgist, brin, hnsw, and ivfflat index types.",
     group: "core",
     inputSchema: CreateIndexSchemaBase,
     outputSchema: IndexOperationOutputSchema,
@@ -131,107 +278,7 @@ export function createCreateIndexTool(
     icons: getToolIcons("core", write("Create Index")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = CreateIndexSchema.parse(params);
-        const {
-          name,
-          table,
-          schema,
-          columns,
-          unique,
-          type,
-          where,
-          concurrently,
-          ifNotExists,
-        } = parsed;
-
-        const schemaName = schema ?? "public";
-
-        // Track if name was auto-generated
-        const rawParams = params as Record<string, unknown> | null;
-        const wasAutoGenerated =
-          rawParams !== null &&
-          rawParams["name"] === undefined &&
-          rawParams["indexName"] === undefined;
-
-        // If ifNotExists is true, check if index already exists BEFORE creating
-        if (ifNotExists === true) {
-          const checkSql = `
-                    SELECT 1 FROM pg_indexes
-                    WHERE schemaname = $1 AND indexname = $2
-                `;
-          const checkResult = await adapter.executeQuery(checkSql, [
-            schemaName,
-            name,
-          ]);
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            return {
-              success: true,
-              index: name,
-              indexName: name, // Alias for clarity
-              table: `${schemaName}.${table}`,
-              ifNotExists: true,
-              alreadyExists: true,
-              message: `Index ${name} already exists`,
-              ...(wasAutoGenerated && { generatedName: true }),
-            };
-          }
-        }
-
-        const schemaPrefix = schema ? `"${schema}".` : "";
-        const uniqueClause = unique ? "UNIQUE " : "";
-        const concurrentlyClause = concurrently ? "CONCURRENTLY " : "";
-        const usingClause = type ? `USING ${type} ` : "";
-        const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
-
-        // Support expression indexes: detect expressions (containing parentheses or operators)
-        // and don't quote them
-        const isExpression = (col: string): boolean => {
-          return col.includes("(") || col.includes(" ") || col.includes("::");
-        };
-        const columnList = columns
-          .map((c) => (isExpression(c) ? c : `"${c}"`))
-          .join(", ");
-
-        const sql =
-          `CREATE ${uniqueClause}INDEX ${concurrentlyClause}"${name}" ` +
-          `ON ${schemaPrefix}"${table}" ${usingClause}(${columnList})${whereClause}`;
-
-        try {
-          await adapter.executeQuery(sql);
-          return {
-            success: true,
-            index: name,
-            indexName: name, // Alias for clarity
-            table: `${schemaName}.${table}`,
-            sql,
-            ...(wasAutoGenerated && { generatedName: true }),
-          };
-        } catch (error: unknown) {
-          // If ifNotExists is true and the error is "already exists", return success with alreadyExists flag
-          // (This handles race conditions where index is created between check and create)
-          if (ifNotExists === true && error instanceof Error) {
-            const msg = error.message.toLowerCase();
-            if (msg.includes("already exists") || msg.includes("duplicate")) {
-              return {
-                success: true,
-                index: name,
-                indexName: name,
-                table: `${schemaName}.${table}`,
-                ifNotExists: true,
-                alreadyExists: true,
-                message: `Index ${name} already exists`,
-                ...(wasAutoGenerated && { generatedName: true }),
-              };
-            }
-          }
-          // Return structured error
-          return formatHandlerErrorResponse(error, {
-            tool: "pg_create_index",
-            index: name,
-            table,
-            schema: schemaName,
-          });
-        }
+        return await handleCreateIndex(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_create_index" });
       }
@@ -239,14 +286,12 @@ export function createCreateIndexTool(
   };
 }
 
-import { z } from "zod";
-
 /**
- * Preprocess table parameters for drop index
+ * Preprocess index parameters for drop index
  */
 function preprocessDropIndexParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: index/indexName → name
   if (result["name"] === undefined) {
@@ -255,14 +300,17 @@ function preprocessDropIndexParams(input: unknown): unknown {
       result["name"] = result["indexName"];
   }
 
-  // Parse schema.name format
-  if (
-    typeof result["name"] === "string" &&
-    result["name"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  // Parse schema.name format only when unambiguous and non-conflicting (invalid/conflicting cases fail in handler)
+  if (typeof result["name"] === "string" && result["name"].includes(".")) {
     const parts = result["name"].split(".");
-    if (parts.length === 2) {
+    if (
+      parts.length === 2 &&
+      parts[0] !== "" &&
+      parts[1] !== "" &&
+      (result["schema"] === undefined ||
+        result["schema"] === "" ||
+        result["schema"] === parts[0])
+    ) {
       result["schema"] = parts[0];
       result["name"] = parts[1];
     }
@@ -295,14 +343,14 @@ export const DropIndexSchemaBase = z.object({
 });
 
 // Transformed schema for handler validation
-const DropIndexSchema = z
+export const DropIndexSchema = z
   .preprocess(preprocessDropIndexParams, DropIndexSchemaBase)
   .transform((data) => ({
     ...data,
     name: data.name ?? data.index ?? data.indexName ?? "",
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or index/indexName alias) is required",
+    error: "name (or index/indexName alias) is required",
   });
 
 /**
@@ -316,14 +364,30 @@ export function createDropIndexTool(adapter: PostgresAdapter): ToolDefinition {
     group: "core",
     inputSchema: DropIndexSchemaBase,
     outputSchema: IndexOperationOutputSchema,
-    annotations: write("Drop Index"),
-    icons: getToolIcons("core", write("Drop Index")),
+    annotations: destructive("Drop Index"),
+    icons: getToolIcons("core", destructive("Drop Index")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { name, schema, ifExists, cascade, concurrently } =
           DropIndexSchema.parse(params);
 
-        const schemaName = schema ?? "public";
+        if (name.includes(".")) {
+          const parts = name.split(".");
+          if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
+            throw new ValidationError(
+              `Invalid index name "${name}": expected "name" or "schema.name"`,
+            );
+          }
+          if (schema !== undefined && schema !== "" && schema !== parts[0]) {
+            throw new ValidationError(
+              `Conflicting schema "${schema}" and qualified index name "${name}"`,
+            );
+          }
+        }
+
+        const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
+        const qualifiedIndex = sanitizeTableName(name, schemaName);
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
         const concurrentlyClause = concurrently === true ? "CONCURRENTLY " : "";
@@ -335,7 +399,7 @@ export function createDropIndexTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const existed = (existsCheck.rows?.length ?? 0) > 0;
 
-        const sql = `DROP INDEX ${concurrentlyClause}${ifExistsClause}"${schemaName}"."${name}"${cascadeClause}`;
+        const sql = `DROP INDEX ${concurrentlyClause}${ifExistsClause}${qualifiedIndex}${cascadeClause}`;
 
         await adapter.executeQuery(sql);
         return {

@@ -8,10 +8,118 @@
 import { ErrorCategory } from "../../../../types/error-types.js";
 import type { ErrorResponse } from "../../../../types/error-types.js";
 import { PostgresMcpError, QueryError } from "../../../../types/errors.js";
+import {
+  isSensitiveKey,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { parsePostgresError } from "./error-parser.js";
 import type { ErrorContext } from "./error-parser.js";
 
-// Re-export for consumers
+const PG_ERROR_TEXT_FIELDS = ["detail", "hint", "where", "schema", "table", "column", "dataType", "constraint"] as const;
+
+/**
+ * Extract the underlying PostgreSQL SQLSTATE (or Node errno) from either a raw
+ * driver error or a `QueryError` wrapping a sanitized `cause`.
+ */
+export function getPgSqlState(error: unknown): string | undefined {
+  if (
+    error instanceof Error &&
+    error.name === "QueryError" &&
+    error.cause !== undefined
+  ) {
+    return getErrnoCode(error.cause);
+  }
+  const direct = getErrnoCode(error);
+  if (direct !== undefined) return direct;
+  if (error instanceof Error && error.cause !== undefined) {
+    return getErrnoCode(error.cause);
+  }
+  return undefined;
+}
+
+/**
+ * [INVARIANT]: Produce a sanitized copy of a raw PG Error before attaching it as
+ * `QueryError.cause` so unwrapping inside `formatHandlerErrorResponse` preserves PG
+ * errno mapping without leaking inline DSNs, secrets, or C0/C1/BiDi control characters.
+ */
+export function sanitizePgErrorCause(error: Error): Error {
+  const sanitized = new Error(sanitizeLogText(error.message));
+  sanitized.name = error.name;
+  const code: unknown = Reflect.get(error, "code");
+  if (typeof code === "string") {
+    Reflect.set(sanitized, "code", code);
+  }
+  for (const field of PG_ERROR_TEXT_FIELDS) {
+    const val: unknown = Reflect.get(error, field);
+    if (typeof val === "string") {
+      Reflect.set(sanitized, field, sanitizeLogText(val));
+    }
+  }
+  return sanitized;
+}
+
+const MAX_DETAILS_SANITIZE_DEPTH = 8;
+
+function sanitizeDetailsObject(
+  obj: object,
+  depth: number,
+  seen: WeakSet<object>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] =
+      isSensitiveKey(k) && v !== undefined && v !== null
+        ? "[REDACTED]"
+        : sanitizeErrorDetails(v, depth + 1, seen);
+  }
+  return out;
+}
+
+function sanitizeErrorDetails(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet(),
+): unknown {
+  if (typeof value === "string") {
+    return sanitizeLogText(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  if (depth >= MAX_DETAILS_SANITIZE_DEPTH || seen.has(value)) {
+    return "[TRUNCATED]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeErrorDetails(item, depth + 1, seen));
+  }
+  return sanitizeDetailsObject(value, depth, seen);
+}
+
+function sanitizeErrorDetailsRecord(
+  details: Record<string, unknown>,
+): Record<string, unknown> {
+  return sanitizeDetailsObject(details, 0, new WeakSet([details]));
+}
+
+function sanitizeErrorResponse(resp: ErrorResponse): ErrorResponse {
+  return {
+    ...resp,
+    error: sanitizeLogText(resp.error),
+    ...(typeof resp.suggestion === "string"
+      ? { suggestion: sanitizeLogText(resp.suggestion) }
+      : {}),
+    ...(resp.details !== undefined
+      ? { details: sanitizeErrorDetailsRecord(resp.details) }
+      : {}),
+  };
+}
+
 export { parsePostgresError } from "./error-parser.js";
 export type { ErrorContext } from "./error-parser.js";
 
@@ -63,19 +171,18 @@ export function formatPostgresError(
   error: unknown,
   context: ErrorContext,
 ): string {
-  // Handle Zod validation errors: extract clean messages from issues array
   if (isZodLikeError(error)) {
-    return formatZodIssues(error.issues);
+    return sanitizeLogText(formatZodIssues(error.issues));
   }
 
   try {
     parsePostgresError(error, context);
     // parsePostgresError always throws, but fallback just in case
-    return error instanceof Error ? error.message : String(error);
+    return error instanceof Error ? sanitizeLogText(error.message) : sanitizeLogText(String(error));
   } catch (structured: unknown) {
     return structured instanceof Error
-      ? structured.message
-      : String(structured);
+      ? sanitizeLogText(structured.message)
+      : sanitizeLogText(String(structured));
   }
 }
 
@@ -93,20 +200,18 @@ export function formatHandlerErrorResponse(
   error: unknown,
   context: ErrorContext,
 ): ErrorResponse {
-  // Typed postgres-mcp errors — use toResponse() directly
   if (error instanceof PostgresMcpError) {
     // If it's a QueryError wrapping a raw PG error, unwrap it so
     // parsePostgresError gets a chance to format it first natively.
     if (error.name === "QueryError" && error.cause !== undefined) {
       error = error.cause;
     } else {
-      return error.toResponse();
+      return sanitizeErrorResponse(error.toResponse());
     }
   }
 
-  // Zod validation errors — shared formatter
   if (isZodLikeError(error)) {
-    return {
+    return sanitizeErrorResponse({
       success: false,
       error: formatZodIssues(error.issues),
       code: "VALIDATION_ERROR",
@@ -114,30 +219,34 @@ export function formatHandlerErrorResponse(
       suggestion: "Check the input parameters match the expected schema.",
       recoverable: false,
       details: undefined,
-    };
+    });
   }
 
-  // Raw PG errors — run through parsePostgresError for actionable messages
   try {
     parsePostgresError(error, context);
   } catch (structured: unknown) {
+    if (structured instanceof PostgresMcpError) {
+      return sanitizeErrorResponse(structured.toResponse());
+    }
     const message =
       structured instanceof Error ? structured.message : String(structured);
 
     // Instantiate a QueryError to seamlessly apply auto-refinements via findSuggestion mapped to ERROR_SUGGESTIONS
     // This allows converting "Query error: Table X not found" into "TABLE_NOT_FOUND" code.
     const queryError = new QueryError(
-      message,
+      sanitizeLogText(message),
       undefined,
-      structured instanceof Error ? { cause: structured } : undefined,
+      structured instanceof Error
+        ? { cause: sanitizePgErrorCause(structured) }
+        : undefined,
     );
 
-    return queryError.toResponse();
+    return sanitizeErrorResponse(queryError.toResponse());
   }
 
-  // Fallback for non-PG errors
+  // Defensive fallback if parsePostgresError ever returns without throwing
   const message = error instanceof Error ? error.message : String(error);
-  return {
+  return sanitizeErrorResponse({
     success: false,
     error: message,
     code: "INTERNAL_ERROR",
@@ -145,5 +254,5 @@ export function formatHandlerErrorResponse(
     suggestion: undefined,
     recoverable: false,
     details: undefined,
-  };
+  });
 }

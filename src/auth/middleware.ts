@@ -11,21 +11,20 @@
 import type { TokenValidator } from "./token-validator.js";
 import {
   TokenMissingError,
-  InvalidTokenError,
   InsufficientScopeError,
 } from "./errors.js";
 import { hasScope, hasAnyScope, SCOPES } from "./scopes.js";
+import {
+  createAuthenticatedContext,
+  validateAuth as validateAuthBase,
+  type AuthenticatedContext,
+} from "./transport-agnostic.js";
 
-// Re-export shared type and formatter from transport-agnostic module
 export type { AuthenticatedContext } from "./transport-agnostic.js";
 export { formatOAuthError } from "./transport-agnostic.js";
 
 // Re-export shared helper for backward compat
 export { extractBearerToken } from "./helpers.js";
-
-// Import for local use
-import type { AuthenticatedContext } from "./transport-agnostic.js";
-import { extractBearerToken } from "./helpers.js";
 
 /**
  * Auth middleware configuration
@@ -48,65 +47,24 @@ export async function createAuthContext(
   authHeader: string | undefined,
   tokenValidator: TokenValidator,
 ): Promise<AuthenticatedContext> {
-  const token = extractBearerToken(authHeader);
-
-  if (!token) {
-    return { authenticated: false, scopes: [] };
-  }
-
-  const result = await tokenValidator.validate(token);
-
-  if (!result.valid || !result.claims) {
-    return { authenticated: false, scopes: [] };
-  }
-
-  return {
-    authenticated: true,
-    claims: result.claims,
-    scopes: result.claims.scopes,
-  };
+  return createAuthenticatedContext(authHeader, tokenValidator);
 }
 
 /**
  * Validate authentication and authorization (middleware variant).
- * Uses config object for Express middleware chaining.
+ * Uses middleware-style config objects (native Node HTTP, not Express).
  * For transport-agnostic usage, see validateAuth in transport-agnostic.ts.
  */
 export async function validateAuth(
   authHeader: string | undefined,
   config: AuthMiddlewareConfig,
 ): Promise<AuthenticatedContext> {
-  const token = extractBearerToken(authHeader);
-
-  // Check if token is required
-  if (!token) {
-    if (config.required !== false) {
-      throw new TokenMissingError();
-    }
-    return { authenticated: false, scopes: [] };
-  }
-
-  // Validate the token
-  const result = await config.tokenValidator.validate(token);
-
-  if (!result.valid || !result.claims) {
-    throw new InvalidTokenError(result.error ?? "Invalid token");
-  }
-
-  const context: AuthenticatedContext = {
-    authenticated: true,
-    claims: result.claims,
-    scopes: result.claims.scopes,
-  };
-
-  // Check required scopes
-  if (config.requiredScopes && config.requiredScopes.length > 0) {
-    if (!hasAnyScope(context.scopes, config.requiredScopes)) {
-      throw new InsufficientScopeError(config.requiredScopes);
-    }
-  }
-
-  return context;
+  return validateAuthBase(authHeader, config.tokenValidator, {
+    required: config.required ?? true,
+    ...(config.requiredScopes !== undefined
+      ? { requiredScopes: config.requiredScopes }
+      : {}),
+  });
 }
 
 /**
@@ -152,7 +110,6 @@ export function requireToolScope(
     throw new TokenMissingError();
   }
 
-  // Map tool required scopes to actual OAuth scopes
   const mappedScopes = requiredScopes.map((scope) => {
     switch (scope) {
       case "read":

@@ -9,9 +9,11 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin } from "../../../../utils/annotations.js";
+import { admin, adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -31,6 +33,9 @@ import {
   ClusterSchema,
 } from "../../schemas/index.js";
 
+const ReloadConfStrictSchema = ReloadConfSchemaBase.strict();
+const ResetStatsStrictSchema = ResetStatsSchemaBase.strict();
+
 export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_reload_conf",
@@ -38,14 +43,25 @@ export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ReloadConfSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Reload Configuration"),
-    icons: getToolIcons("admin", admin("Reload Configuration")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    annotations: adminIdempotent("Reload Configuration"),
+    icons: getToolIcons("admin", adminIdempotent("Reload Configuration")),
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        ReloadConfStrictSchema.parse(params ?? {});
         const sql = `SELECT pg_reload_conf()`;
         const result = await adapter.executeQuery(sql);
+        const reloaded = result.rows?.[0]?.["pg_reload_conf"] === true;
+        if (!reloaded) {
+          return {
+            success: false,
+            error: "Configuration reload returned false or no result",
+            code: "QUERY_ERROR",
+            category: "query",
+            recoverable: false,
+          };
+        }
         return {
-          success: result.rows?.[0]?.["pg_reload_conf"],
+          success: true,
           message: "Configuration reloaded",
         };
       } catch (error: unknown) {
@@ -62,23 +78,47 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: SetConfigSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Set Configuration"),
-    icons: getToolIcons("admin", admin("Set Configuration")),
+    annotations: adminIdempotent("Set Configuration"),
+    icons: getToolIcons("admin", adminIdempotent("Set Configuration")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = SetConfigSchema.parse(params) as {
-          name: string;
-          value: string;
-          isLocal?: boolean;
-        };
+        assertWriteAllowedInContext("pg_set_config");
+        const parsed = SetConfigSchema.parse(params);
         const local = parsed.isLocal ?? false;
         const sql = `SELECT set_config($1, $2, $3)`;
-        const result = await adapter.executeQuery(sql, [
-          parsed.name,
-          parsed.value,
-          local,
-        ]);
-        const actualValue = result.rows?.[0]?.["set_config"] as string;
+        let actualValue: string;
+        const pool = adapter.getPool();
+        // [INVARIANT]: Non-local set_config mutates session GUCs; isolate on a dedicated
+        // client and destroy it on release so dirty state never returns to the shared pool.
+        if (!local && pool) {
+          const client = await pool.getConnection();
+          let destroy = false;
+          try {
+            const result = await client.query(sql, [
+              parsed.name,
+              parsed.value,
+              local,
+            ]);
+            const row: unknown = result.rows[0];
+            actualValue =
+              row !== null && typeof row === "object" && "set_config" in row
+                ? asString(row.set_config)
+                : "";
+            destroy = true;
+          } catch (queryErr: unknown) {
+            destroy = true;
+            throw queryErr;
+          } finally {
+            pool.releaseConnection(client, destroy);
+          }
+        } else {
+          const result = await adapter.executeQuery(sql, [
+            parsed.name,
+            parsed.value,
+            local,
+          ]);
+          actualValue = asString(result.rows?.[0]?.["set_config"]);
+        }
         return {
           success: true,
           message: `Set ${parsed.name} = ${actualValue}`,
@@ -99,10 +139,11 @@ export function createResetStatsTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ResetStatsSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Reset Statistics"),
-    icons: getToolIcons("admin", admin("Reset Statistics")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    annotations: destructive("Reset Statistics"),
+    icons: getToolIcons("admin", destructive("Reset Statistics")),
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        ResetStatsStrictSchema.parse(params ?? {});
         await adapter.executeQuery(`SELECT pg_stat_reset()`);
         return { success: true, message: "Statistics reset" };
       } catch (error: unknown) {
@@ -116,25 +157,24 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_cluster",
     description:
-      "Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables.",
+      "Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables. When schema is specified, table is required.",
     group: "admin",
     inputSchema: ClusterSchemaBase,
     outputSchema: ClusterOutputSchema,
     annotations: admin("Cluster Table"),
     icons: getToolIcons("admin", admin("Cluster Table")),
     handler: async (params: unknown, context: RequestContext) => {
-      let parsedTarget: { table?: string; index?: string; schema?: string } =
-        {};
+      let parsedTarget: {
+        table?: string | undefined;
+        index?: string | undefined;
+        schema?: string | undefined;
+      } = {};
       try {
+        const parsed = ClusterSchema.parse(params);
+        parsedTarget = parsed;
+
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 2, "Starting CLUSTER...");
-
-        const parsed = ClusterSchema.parse(params) as {
-          table?: string;
-          index?: string;
-          schema?: string;
-        };
-        parsedTarget = parsed;
 
         // Database-wide CLUSTER (all previously clustered tables)
         if (parsed.table === undefined) {
@@ -147,7 +187,11 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         // Table-specific CLUSTER
-        const tableName = sanitizeTableName(parsed.table, parsed.schema);
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
+        const tableName = sanitizeTableName(parsed.table, schemaName);
         let sql = `CLUSTER ${tableName}`;
         if (parsed.index !== undefined) {
           sql += ` USING ${sanitizeIdentifier(parsed.index)}`;
@@ -168,7 +212,7 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
         return formatHandlerErrorResponse(error, {
           tool: "pg_cluster",
           ...(parsedTarget.table !== undefined && {
-            table: sanitizeTableName(parsedTarget.table, parsedTarget.schema),
+            table: parsedTarget.table,
           }),
           ...(parsedTarget.index !== undefined && {
             index: parsedTarget.index,

@@ -12,13 +12,14 @@
 import { ErrorCategory } from "../types/error-types.js";
 
 /**
- * Pattern-based suggestions for common errors
+ * Pattern-based suggestions for common errors.
+ * [INVARIANT]: Evaluated top-to-bottom (first match wins); specific rules (e.g., `JOB_NAME_CONFLICT`, `(?<!of )relation` before `COLUMN_NOT_FOUND`) must precede broad fallbacks like `/already exists/i`.
  */
 const ERROR_SUGGESTIONS: {
   pattern: RegExp;
   suggestion: string;
   category?: ErrorCategory | undefined;
-  /** Specific error code override (takes precedence over category default code) */
+  /** Specific error code override for generic REFINABLE_CODES on PostgresMcpError */
   code?: string | undefined;
 }[] = [
   // Validation errors
@@ -31,7 +32,7 @@ const ERROR_SUGGESTIONS: {
   {
     pattern: /invalid table name/i,
     suggestion:
-      "Table names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters or underscores.",
+      "Table names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {
@@ -43,13 +44,13 @@ const ERROR_SUGGESTIONS: {
   {
     pattern: /invalid column name/i,
     suggestion:
-      "Column names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters or underscores.",
+      "Column names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {
     pattern: /invalid (view|index|schema|sequence) name/i,
     suggestion:
-      "Names must follow PostgreSQL identifier rules: start with a letter or underscore, followed by alphanumeric characters only.",
+      "Names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {
@@ -327,13 +328,24 @@ const ERROR_SUGGESTIONS: {
     pattern: /rate limit exceeded/i,
     suggestion:
       "Wait before retrying. Combine multiple operations into fewer pg_execute_code calls.",
-    category: ErrorCategory.PERMISSION,
+    category: ErrorCategory.RATE_LIMIT,
+    code: "RATE_LIMIT_ERROR",
   },
   {
-    pattern: /execution timed out/i,
+    pattern:
+      /(?:execution timed out|canceling statement due to (?:statement|lock) timeout)/i,
     suggestion:
-      "Reduce code complexity or increase timeout (max 30s). Break into smaller operations.",
-    category: ErrorCategory.QUERY,
+      "Reduce query/code complexity or increase timeout (max 30s). Break into smaller operations.",
+    category: ErrorCategory.TIMEOUT,
+    code: "TIMEOUT_ERROR",
+  },
+  {
+    pattern:
+      /(?:could not serialize access due to|deadlock detected|version conflict: expected version)/i,
+    suggestion:
+      "Concurrent modification detected. Re-read the current state and retry the transaction or update.",
+    category: ErrorCategory.CONFLICT,
+    code: "CONFLICT_ERROR",
   },
   {
     pattern: /sandbox.*not initialized/i,

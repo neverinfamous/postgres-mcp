@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 
+import { ErrorResponseFields } from "../error-response-fields.js";
 import { StatisticsObjectSchema } from "./input.js";
 
 export const DescriptiveOutputSchema = z
@@ -26,9 +27,14 @@ export const DescriptiveOutputSchema = z
       "Statistics (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Descriptive statistics output");
 
 /**
@@ -55,6 +61,10 @@ export const PercentilesOutputSchema = z
       .optional()
       .describe("Percentile values (ungrouped)"),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     warning: z
       .string()
       .optional()
@@ -62,6 +72,7 @@ export const PercentilesOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Percentiles output");
 
 /**
@@ -92,6 +103,10 @@ export const CorrelationOutputSchema = z
       .optional()
       .describe("Grouped correlation results"),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     note: z.string().optional().describe("Additional notes"),
     // Flattened correlation result fields for ungrouped results
     correlation: z
@@ -117,11 +132,9 @@ export const CorrelationOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Correlation analysis output");
 
-/**
- * Regression result schema
- */
 const RegressionResultSchema = z.object({
   slope: z.number().nullable().describe("Regression slope (m)"),
   intercept: z.number().nullable().describe("Y-intercept (b)"),
@@ -154,18 +167,20 @@ export const RegressionOutputSchema = z
       "Regression results (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     note: z.string().optional().describe("Additional notes"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Linear regression output");
 
-/**
- * Time bucket schema
- */
 const TimeBucketSchema = z.object({
   timeBucket: z.string().describe("Time bucket start (ISO 8601 string)"),
-  value: z.number().describe("Aggregated value"),
+  value: z.number().nullable().describe("Aggregated value"),
   count: z.number().describe("Number of records in bucket"),
 });
 
@@ -209,11 +224,9 @@ export const TimeSeriesOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Time series analysis output");
 
-/**
- * Histogram bucket schema
- */
 const HistogramBucketSchema = z.object({
   bucket: z.number().describe("Bucket number"),
   frequency: z.number().describe("Number of values in bucket"),
@@ -281,11 +294,9 @@ export const DistributionOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if no data"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Distribution analysis output");
 
-/**
- * Hypothesis test result schema
- */
 const HypothesisResultSchema = z.object({
   sampleSize: z.number().describe("Number of samples"),
   sampleMean: z.number().optional().describe("Sample mean"),
@@ -334,10 +345,15 @@ export const HypothesisOutputSchema = z
       "Test results (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
-    sampleSize: z.number().optional().describe("Sample size (for error case)"),
+    sampleSize: z.number().optional().describe("Legacy/unused top-level sample size (per-group values are on HypothesisResultSchema)"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Hypothesis test output");
 
 /**
@@ -356,12 +372,9 @@ export const SamplingOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether results were truncated"),
-    totalSampled: z
-      .number()
-      .optional()
-      .describe("Total sampled before truncation"),
     note: z.string().optional().describe("Additional notes about sampling"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
-  .describe("Random sampling output");
+  .extend(ErrorResponseFields.shape)
+  .describe("Sampling output");

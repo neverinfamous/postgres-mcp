@@ -85,13 +85,26 @@ export class InsufficientScopeError extends OAuthError {
   public readonly requiredScopes: string[];
 
   constructor(requiredScopes: string[], message?: string) {
+    // [BOUNDARY]: Strip non-printable US-ASCII, quotes, and backslashes to prevent RFC 6750 §3 quoted-string/CRLF header injection in WWW-Authenticate.
+    const sanitizedScopes = requiredScopes
+      .map((s) => {
+        let out = "";
+        for (let i = 0; i < s.length; i++) {
+          const code = s.charCodeAt(i);
+          if (code >= 0x20 && code <= 0x7e && code !== 0x22 && code !== 0x5c) {
+            out += s[i] ?? "";
+          }
+        }
+        return out;
+      })
+      .filter((s) => s.length > 0);
     super(
-      message ?? `Insufficient scope. Required: ${requiredScopes.join(", ")}`,
+      message ?? `Insufficient scope. Required: ${sanitizedScopes.join(", ")}`,
       "INSUFFICIENT_SCOPE",
       403,
       {
         details: { requiredScopes },
-        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${requiredScopes.join(" ")}"`,
+        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${sanitizedScopes.join(" ")}"`,
       },
     );
     this.name = "InsufficientScopeError";
@@ -129,24 +142,9 @@ export class ClientRegistrationError extends OAuthError {
   }
 }
 
-// =============================================================================
-// Utility Functions
-// =============================================================================
-
 /**
  * Check if an error is an OAuth error
  */
 export function isOAuthError(error: unknown): error is OAuthError {
   return error instanceof OAuthError;
-}
-
-/**
- * Get WWW-Authenticate header for an OAuth error.
- * @deprecated Use error.wwwAuthenticate property directly instead.
- */
-export function getWWWAuthenticateHeader(
-  error: OAuthError,
-  _realm = "postgres-mcp",
-): string {
-  return error.wwwAuthenticate;
 }

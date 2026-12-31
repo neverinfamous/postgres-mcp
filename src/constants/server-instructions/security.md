@@ -56,6 +56,6 @@ const strength = await pg.security.passwordValidate({
 
 ## Permissions
 
-- `pg_security_audit`, `pg_security_encryption_status`, `pg_security_user_privileges`, `pg_security_firewall_rules`: Require **admin** scope
-- `pg_security_ssl_status`, `pg_security_firewall_status`, `pg_security_mask_data`, `pg_security_sensitive_tables`, `pg_security_password_validate`: Require **read** scope
+- `pg_security_audit`, `pg_security_encryption_status`, `pg_security_user_privileges`, `pg_security_firewall_rules`, `pg_security_firewall_status`, `pg_security_ssl_status`: Require **admin** scope
+- `pg_security_mask_data`, `pg_security_sensitive_tables`, `pg_security_password_validate`: Require **read** scope
 - HBA tools gracefully degrade if the user lacks superuser or `pg_read_all_settings` role

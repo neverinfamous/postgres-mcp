@@ -5,11 +5,21 @@
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-// =============================================================================
-// Input Schemas
-// =============================================================================
+const IntrospectionLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 1 and 500")
+      .min(1, "limit must be an integer between 1 and 500")
+      .max(500, "limit must be an integer between 1 and 500")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .transform((v) => v ?? 100);
 
 /**
  * pg_dependency_graph input
@@ -45,7 +55,7 @@ export const DependencyGraphSchema = z
     includeRowCounts: z.boolean().optional(),
     excludeExtensionSchemas: z.boolean().optional(),
     compact: z.boolean().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional().default(100)),
+    limit: IntrospectionLimitSchema,
   })
   .default({ limit: 100 });
 
@@ -100,23 +110,27 @@ const CascadeSimulatorInnerSchema = z.object({
   operation: z.enum(["DELETE", "DROP", "TRUNCATE"]).optional(),
 });
 
+// [INVARIANT]: Skip schema.table splitting when schema is already set or table has multiple dots
+// so conflicting or multi-dot names pass through untouched for downstream fail-closed validation.
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "string") return { table: input };
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
-    // Parse schema.table format
+  const normalized = typeof input === "string" ? { table: input } : input;
+  if (isRecord(normalized)) {
+    const rawTable = normalized["table"];
     if (
-      typeof obj["table"] === "string" &&
-      obj["table"].includes(".") &&
-      typeof obj["schema"] === "undefined"
+      typeof rawTable === "string" &&
+      typeof normalized["schema"] === "undefined"
     ) {
-      const parts = obj["table"].split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...obj, schema: parts[0], table: parts[1] };
+      const dotIdx = rawTable.indexOf(".");
+      if (dotIdx > 0 && dotIdx < rawTable.length - 1 && !rawTable.includes(".", dotIdx + 1)) {
+        return {
+          ...normalized,
+          schema: rawTable.slice(0, dotIdx),
+          table: rawTable.slice(dotIdx + 1),
+        };
       }
     }
   }
-  return input;
+  return normalized;
 }, CascadeSimulatorInnerSchema);
 
 /**
@@ -138,14 +152,14 @@ export const SchemaSnapshotSchemaBase = z.object({
       "Exclude known extension schemas (cron, topology, tiger, tiger_data) from snapshot (default: true)",
     ),
   sections: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Specific sections to include (default: all)"),
   compact: z
     .boolean()
     .optional()
     .describe(
-      "Omit column details from tables section for reduced payload size (default: true). Set to false to include full column schemas.",
+      "Omit table columns/row_count/size_bytes, view/index/constraint definitions, function arguments, and child partitions for reduced payload size (default: true). Set to false for full details.",
     ),
   limit: z
     .union([z.number(), z.string()])
@@ -174,7 +188,7 @@ export const SchemaSnapshotSchema = z
       )
       .optional(),
     compact: z.boolean().optional().default(true),
-    limit: z.preprocess(coerceNumber, z.number().optional().default(100)),
+    limit: IntrospectionLimitSchema,
   })
   .default({ compact: true, limit: 100 });
 
@@ -191,7 +205,7 @@ export const ConstraintAnalysisSchemaBase = z.object({
     .optional()
     .describe("Analyze constraints for a specific table only"),
   checks: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Specific checks to run (default: all)"),
   excludeExtensionSchemas: z
@@ -219,22 +233,27 @@ const ConstraintAnalysisInnerSchema = z.object({
   excludeExtensionSchemas: z.boolean().optional(),
 });
 
+// [INVARIANT]: Skip schema.table splitting when schema is already set or table has multiple dots
+// so conflicting or multi-dot names pass through untouched for downstream fail-closed validation.
 export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "string") return { table: input };
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+  const normalized = typeof input === "string" ? { table: input } : input;
+  if (isRecord(normalized)) {
+    const rawTable = normalized["table"];
     if (
-      typeof obj["table"] === "string" &&
-      obj["table"].includes(".") &&
-      typeof obj["schema"] === "undefined"
+      typeof rawTable === "string" &&
+      typeof normalized["schema"] === "undefined"
     ) {
-      const parts = obj["table"].split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...obj, schema: parts[0], table: parts[1] };
+      const dotIdx = rawTable.indexOf(".");
+      if (dotIdx > 0 && dotIdx < rawTable.length - 1 && !rawTable.includes(".", dotIdx + 1)) {
+        return {
+          ...normalized,
+          schema: rawTable.slice(0, dotIdx),
+          table: rawTable.slice(dotIdx + 1),
+        };
       }
     }
   }
-  return input;
+  return normalized;
 }, ConstraintAnalysisInnerSchema.default({}));
 
 /**
@@ -242,7 +261,7 @@ export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationRisksSchemaBase = z.object({
   statements: z
-    .array(z.string())
+    .unknown()
     .optional()
     .describe("Array of DDL statements to analyze for risks"),
   statement: z
@@ -256,19 +275,27 @@ export const MigrationRisksSchemaBase = z.object({
     .describe("Target schema context (default: public)"),
 });
 
+const MigrationRisksInnerSchema = z.object({
+  statements: z.array(z.string()),
+  statement: z.string().optional(),
+  sql: z.string().optional(),
+  schema: z.string().optional(),
+});
+
 export const MigrationRisksSchema = z.preprocess(
   (input: unknown) => {
-    if (typeof input === "object" && input !== null) {
-      const obj = input as Record<string, unknown>;
-      // Accept statement/sql aliases
-      if (obj["statement"] !== undefined && obj["statements"] === undefined) {
-        return { ...obj, statements: [obj["statement"]] };
+    if (isRecord(input)) {
+      if (
+        input["statement"] !== undefined &&
+        input["statements"] === undefined
+      ) {
+        return { ...input, statements: [input["statement"]] };
       }
-      if (obj["sql"] !== undefined && obj["statements"] === undefined) {
-        return { ...obj, statements: [obj["sql"]] };
+      if (input["sql"] !== undefined && input["statements"] === undefined) {
+        return { ...input, statements: [input["sql"]] };
       }
     }
     return input;
   },
-  MigrationRisksSchemaBase.required({ statements: true }),
+  MigrationRisksInnerSchema,
 );

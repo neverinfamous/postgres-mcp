@@ -87,10 +87,7 @@ describe("Vector Tools", () => {
     });
 
     it("should insert vector with additional columns", async () => {
-      // First: existence check (column found), Second: INSERT
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rowsAffected: 1 }); // INSERT
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 1 }); // INSERT
 
       const tool = findTool("pg_vector_insert");
       await tool!.handler(
@@ -103,9 +100,9 @@ describe("Vector Tools", () => {
         mockContext,
       );
 
-      // Second call (INSERT) should contain $1 placeholder
-      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
       expect(sql).toContain("$1");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -113,7 +110,6 @@ describe("Vector Tools", () => {
     it("should search using L2 distance by default", async () => {
       // First: existence check (column found), Second: type check, Third: search
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [
@@ -138,7 +134,6 @@ describe("Vector Tools", () => {
 
     it("should search using cosine distance", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -155,12 +150,12 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<=>"),
+        ["[0.1,0.2]"],
       );
     });
 
     it("should search using inner product", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -177,12 +172,12 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<#>"),
+        ["[0.1,0.2]"],
       );
     });
 
     it("should apply where clause and limit", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -200,6 +195,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringMatching(/category = 'tech'.*LIMIT 6/s),
+        ["[0.1,0.2]"],
       );
     });
   });
@@ -270,6 +266,7 @@ describe("Vector Tools", () => {
       expect(result.metric).toBe("l2");
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<->"),
+        ["[1,0,0]", "[0,1,0]"],
       );
     });
 
@@ -290,6 +287,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<=>"),
+        ["[1,0]", "[0,1]"],
       );
     });
   });
@@ -316,7 +314,6 @@ describe("Vector Tools", () => {
     it("should calculate average vector", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.5,0.5,0.5]", count: 10 }],
@@ -340,7 +337,6 @@ describe("Vector Tools", () => {
     it("should apply where clause", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1]", count: 1 }],
@@ -372,8 +368,7 @@ describe("Vector Tools", () => {
       }));
 
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
         .mockResolvedValueOnce({ rows: mockVectors })
         .mockResolvedValueOnce({
           rows: [
@@ -406,8 +401,7 @@ describe("Vector Tools", () => {
 
     it("should return error for insufficient vectors", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
         .mockResolvedValueOnce({
           rows: [{ vec: "[0.1,0.2]" }],
         });
@@ -430,11 +424,10 @@ describe("Vector Tools", () => {
   describe("pg_vector_index_optimize", () => {
     it("should recommend no index for small tables", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: 5000, table_size: "1 MB" }],
         }) // stats
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [{ dimensions: 384 }] }) // dimensions
         .mockResolvedValueOnce({ rows: [] }); // indexes
 
@@ -452,11 +445,10 @@ describe("Vector Tools", () => {
 
     it("should recommend HNSW for large tables", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: 500000, table_size: "500 MB" }],
         }) // stats
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [{ dimensions: 1536 }] }) // dimensions
         .mockResolvedValueOnce({ rows: [] }); // indexes
 
@@ -475,17 +467,14 @@ describe("Vector Tools", () => {
 
   describe("pg_hybrid_search", () => {
     it("should combine vector and text search", async () => {
-      // Mock: existence check, vectorColumn type check, textColumn type check, column list query, main query
+      // Mock: single information_schema.columns query, main query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "text", udt_name: "text" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }, { column_name: "content" }],
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "content", data_type: "text", udt_name: "text" },
+            { column_name: "embedding", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
         })
         .mockResolvedValueOnce({
           rows: [
@@ -510,21 +499,19 @@ describe("Vector Tools", () => {
       expect(result.textWeight).toBe(0.5);
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("ts_rank"),
-        ["machine learning"],
+        ["machine learning", "[0.1,0.2,0.3]"],
       );
     });
 
     it("should use custom weights", async () => {
-      // Mock: existence check, vectorColumn type check, textColumn type check, column list query, main query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "text", data_type: "text", udt_name: "text" },
+            { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
         })
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "text", udt_name: "text" }],
-        })
-        .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
         .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_hybrid_search");
@@ -545,17 +532,13 @@ describe("Vector Tools", () => {
     });
 
     it("should use tsvector column directly without to_tsvector wrapping", async () => {
-      // Mock: existence check, vectorColumn type check (vector), textColumn type check (tsvector), column list, main query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "tsvector", udt_name: "tsvector" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }, { column_name: "content" }],
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "search_vector", data_type: "tsvector", udt_name: "tsvector" },
+            { column_name: "embedding", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
         })
         .mockResolvedValueOnce({ rows: [] });
 
@@ -571,25 +554,21 @@ describe("Vector Tools", () => {
         mockContext,
       );
 
-      // The main SQL query should use the tsvector column directly (5th call, index 4)
-      const mainQueryCall = mockAdapter.executeQuery.mock.calls[4];
+      // The main SQL query is now the 2nd call (index 1) after single info_schema.columns query
+      const mainQueryCall = mockAdapter.executeQuery.mock.calls[1];
       const sql = mainQueryCall?.[0] as string;
       expect(sql).toContain('ts_rank("search_vector"');
       expect(sql).not.toContain("to_tsvector('english'");
     });
 
     it("should wrap plain text column with to_tsvector", async () => {
-      // Mock: existence check, vectorColumn type check (vector), textColumn type check (text), column list, main query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "text", udt_name: "text" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }, { column_name: "content" }],
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "content", data_type: "text", udt_name: "text" },
+            { column_name: "embedding", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
         })
         .mockResolvedValueOnce({ rows: [] });
 
@@ -606,7 +585,7 @@ describe("Vector Tools", () => {
       );
 
       // The main SQL query should wrap the text column with to_tsvector (5th call, index 4)
-      const mainQueryCall = mockAdapter.executeQuery.mock.calls[4];
+      const mainQueryCall = mockAdapter.executeQuery.mock.calls[1];
       const sql = mainQueryCall?.[0] as string;
       expect(sql).toContain("to_tsvector('english', \"content\")");
     });
@@ -615,7 +594,9 @@ describe("Vector Tools", () => {
   describe("pg_vector_performance", () => {
     it("should analyze vector performance", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({
+          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        }) // type check (checkVectorColumnType)
         .mockResolvedValueOnce({
           rows: [
             {
@@ -645,7 +626,9 @@ describe("Vector Tools", () => {
 
     it("should run benchmark with test vector", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
+        .mockResolvedValueOnce({
+          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        }) // type check (checkVectorColumnType)
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [{ estimated_rows: 10000 }] })
         .mockResolvedValueOnce({
@@ -795,5 +778,32 @@ describe("Vector Tools", () => {
     expect(toolNames).toContain("pg_vector_performance");
     expect(toolNames).toContain("pg_vector_dimension_reduce");
     expect(toolNames).toContain("pg_vector_embed");
+  });
+
+  it("pg_vector_create_index ifNotExists qualifies schemaname and pg_vector_add_column rejects non-integer dimensions", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ column_name: "embedding" }] })
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    const createIdx = tools.find((t) => t.name === "pg_vector_create_index")!;
+    await createIdx.handler(
+      { table: "items", column: "embedding", type: "hnsw", schema: "ml", ifNotExists: true },
+      mockContext,
+    );
+    const idxCheck = mockAdapter.executeQuery.mock.calls.find(
+      (call) => typeof call[0] === "string" && call[0].includes("pg_class") && call[0].includes("relkind"),
+    ) as [string, unknown[]] | undefined;
+    expect(idxCheck).toBeDefined();
+    expect(idxCheck?.[0]).toContain("n.nspname = $2");
+    expect(idxCheck?.[1]?.[1]).toBe("ml");
+
+    const addCol = tools.find((t) => t.name === "pg_vector_add_column")!;
+    const errRes = (await addCol.handler(
+      { table: "items", column: "embedding", dimensions: 1.5 },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(errRes.success).toBe(false);
+    expect(errRes.code).toBe("VALIDATION_ERROR");
   });
 });

@@ -14,9 +14,17 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { join } from "node:path";
-import { rm, writeFile, mkdir, mkdtemp } from "node:fs/promises";
+import { rm, writeFile, mkdir, mkdtemp, symlink, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { BackupManager, type SnapshotQueryAdapter } from "./backup-manager.js";
+import {
+  pruneExpiredSnapshots,
+  queueCompressedSnapshotWrite,
+} from "./backup-io.js";
+import {
+  getSnapshotMetaPath,
+  readSnapshotMetadataSidecar,
+} from "./backup-sidecar.js";
 import type { BackupConfig } from "./types.js";
 
 /** Helper: create a unique temp directory using mkdtemp (atomic, no TOCTOU) */
@@ -144,6 +152,22 @@ describe("BackupManager", () => {
       await mgr.flush();
     });
 
+    it("should normalize blank or whitespace schema to public", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const filename = await mgr.createSnapshot(
+        "pg_drop_table",
+        { table: "users", schema: "   " },
+        "req-003b",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      expect(adapter.describeTable).toHaveBeenCalledWith("users", "public");
+      await mgr.flush();
+    });
+
     it("should include data when configured", async () => {
       const adapter = mockAdapter({
         executeQuery: vi.fn().mockResolvedValue({
@@ -193,6 +217,27 @@ describe("BackupManager", () => {
       await mgr.flush();
       const snapshot = await mgr.getSnapshot(filename!);
       expect(snapshot!.ddl).toContain("Pre-migration schema snapshot");
+    });
+
+    it("should redact SQL credentials and strip newlines in migration snapshots", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const filename = await mgr.createSnapshot(
+        "pg_migration_apply",
+        {
+          sql: "CREATE ROLE app LOGIN PASSWORD 'SuperSecretPassword!'\n-- injected comment",
+        },
+        "req-005b",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      await mgr.flush();
+      const snapshot = await mgr.getSnapshot(filename!);
+      expect(snapshot!.ddl).not.toContain("SuperSecretPassword!");
+      expect(snapshot!.metadata.target).not.toContain("SuperSecretPassword!");
+      expect(snapshot!.metadata.target).not.toContain("\n");
     });
 
     it("should capture schema drop snapshots", async () => {
@@ -255,6 +300,67 @@ describe("BackupManager", () => {
       expect(filename).toContain("unknown");
       await mgr.flush();
     });
+
+    it("should record numeric id and version fallback for pg_migration_rollback", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const byId = await mgr.createSnapshot(
+        "pg_migration_rollback",
+        { id: 42 },
+        "req-008b",
+        adapter,
+      );
+      const byVersion = await mgr.createSnapshot(
+        "pg_migration_rollback",
+        { version: "20261225_01" },
+        "req-008c",
+        adapter,
+      );
+
+      expect(byId).toBeDefined();
+      expect(byId).toContain("42");
+      expect(byVersion).toBeDefined();
+      expect(byVersion).toContain("20261225_01");
+      await mgr.flush();
+    });
+
+    it("should skip captured INSERT data when formatted payload exceeds maxDataSizeBytes", async () => {
+      const adapter = mockAdapter({
+        executeQuery: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes("pg_table_size")) {
+            return { rows: [{ row_count: 2, total_size_bytes: 16 }] };
+          }
+          if (sql.startsWith("SELECT * FROM")) {
+            return {
+              rows: [
+                { id: 1, payload: "x".repeat(200) },
+                { id: 2, payload: "y".repeat(200) },
+              ],
+            };
+          }
+          return { rows: [] };
+        }),
+      });
+      const mgr = new BackupManager(
+        defaultConfig({ includeData: true, maxDataSizeBytes: 120 }),
+        logPath,
+      );
+
+      const filename = await mgr.createSnapshot(
+        "pg_drop_table",
+        { table: "users", schema: "public" },
+        "req-008d",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      await mgr.flush();
+      const snapshot = await mgr.getSnapshot(filename!);
+      expect(snapshot?.metadata.dataSkipped).toBe(true);
+      expect(snapshot?.metadata.dataSkippedReason).toContain("INSERT payload");
+      expect(snapshot?.data).toBeUndefined();
+    });
   });
 
   // =========================================================================
@@ -265,21 +371,26 @@ describe("BackupManager", () => {
     it("should list created snapshots sorted newest first", async () => {
       const adapter = mockAdapter();
       const mgr = new BackupManager(defaultConfig(), logPath);
-
-      await mgr.createSnapshot(
-        "pg_drop_table",
-        { table: "first" },
-        "req-a",
-        adapter,
-      );
-      // Small delay to ensure different timestamps
-      await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
-        "pg_vacuum",
-        { table: "second" },
-        "req-b",
-        adapter,
-      );
+      const baseTime = new Date("2026-01-01T00:00:00.000Z").getTime();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(baseTime);
+        await mgr.createSnapshot(
+          "pg_drop_table",
+          { table: "first" },
+          "req-a",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 1000);
+        await mgr.createSnapshot(
+          "pg_vacuum",
+          { table: "second" },
+          "req-b",
+          adapter,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
 
       await mgr.flush();
       const snapshots = await mgr.listSnapshots();
@@ -289,10 +400,11 @@ describe("BackupManager", () => {
       expect(snapshots[1]!.target).toBe("first");
     });
 
-    it("should return empty array when no snapshots", async () => {
+    it("should return empty array when no snapshots without creating snapshot directory", async () => {
       const mgr = new BackupManager(defaultConfig(), logPath);
       const snapshots = await mgr.listSnapshots();
       expect(snapshots).toEqual([]);
+      await expect(access(join(dir, "snapshots"))).rejects.toThrow();
     });
   });
 
@@ -336,31 +448,39 @@ describe("BackupManager", () => {
   describe("cleanup", () => {
     it("should delete snapshots exceeding maxCount", async () => {
       const adapter = mockAdapter();
+      const setupMgr = new BackupManager(defaultConfig({ maxCount: 5 }), logPath);
+
+      // Create 3 snapshots without hitting maxCount: 5
+      const baseTime = new Date("2026-01-01T00:00:00.000Z").getTime();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(baseTime);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "a" },
+          "req-a",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 1000);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "b" },
+          "req-b",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 2000);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "c" },
+          "req-c",
+          adapter,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+
+      await setupMgr.flush();
       const mgr = new BackupManager(defaultConfig({ maxCount: 2 }), logPath);
-
-      // Create 3 snapshots
-      await mgr.createSnapshot(
-        "pg_drop_table",
-        { table: "a" },
-        "req-a",
-        adapter,
-      );
-      await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
-        "pg_drop_table",
-        { table: "b" },
-        "req-b",
-        adapter,
-      );
-      await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
-        "pg_drop_table",
-        { table: "c" },
-        "req-c",
-        adapter,
-      );
-
-      await mgr.flush();
       const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       const deleted = await mgr.cleanup();
       stderrSpy.mockRestore();
@@ -381,6 +501,38 @@ describe("BackupManager", () => {
       // Ensure directory exists but is empty
       await mkdir(join(dir, "snapshots"), { recursive: true });
       const deleted = await mgr.cleanup();
+      expect(deleted).toBe(0);
+    });
+
+    it("should reject pruneExpiredSnapshots outside allowedIoRoots", async () => {
+      const snapshotDir = join(dir, "snapshots");
+      await mkdir(snapshotDir, { recursive: true });
+      const outsideRoot = await createTempDir();
+      try {
+        await expect(
+          pruneExpiredSnapshots(snapshotDir, 0, 0, [outsideRoot]),
+        ).rejects.toThrow();
+      } finally {
+        await rm(outsideRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("should skip pruning when snapshotDir is a symlink", async () => {
+      const realTarget = join(dir, "real-snapshots");
+      const linkDir = join(dir, "linked-snapshots");
+      await mkdir(realTarget, { recursive: true });
+      const sampleFile = join(realTarget, "2020-01-01T00-00-00-000Z_pg_drop_table_users.snapshot.json");
+      await writeFile(sampleFile, "{}");
+      try {
+        await symlink(realTarget, linkDir, "junction");
+      } catch {
+        // Skip if OS/user lacks symlink/junction privilege
+        return;
+      }
+      await expect(
+        pruneExpiredSnapshots(linkDir, 0, 0, [dir]),
+      ).rejects.toThrow(/Symlinks are strictly forbidden/);
+      const deleted = await pruneExpiredSnapshots(linkDir, 0, 0);
       expect(deleted).toBe(0);
     });
   });
@@ -499,6 +651,105 @@ describe("BackupManager", () => {
       await mgr.flush();
       const snapshot = await mgr.getSnapshot(filename!);
       expect(snapshot!.ddl).toContain("Could not enumerate schema objects");
+    });
+
+    it("should not invoke onWriteSuccess pruning callback when async write fails", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const onWriteSuccess = vi.fn().mockResolvedValue(undefined);
+      const pendingWrites = new Set<Promise<void>>();
+      const invalidDir = join(dir, "missing-dir-does-not-exist");
+
+      try {
+        await queueCompressedSnapshotWrite(
+          invalidDir,
+          "fail.snapshot.json.gz",
+          {
+            metadata: {
+              timestamp: new Date().toISOString(),
+              tool: "pg_drop_table",
+              target: "users",
+              schema: "public",
+              type: "ddl",
+              requestId: "req-fail-prune",
+              sizeBytes: 0,
+            },
+            ddl: "CREATE TABLE users (id INT);",
+          },
+          pendingWrites,
+          undefined,
+          onWriteSuccess,
+        );
+        await Promise.all([...pendingWrites]);
+        expect(onWriteSuccess).not.toHaveBeenCalled();
+      } finally {
+        stderrSpy.mockRestore();
+      }
+    });
+
+    it("should prune excess snapshots only after async write completes", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig({ maxCount: 1 }), logPath);
+
+      await mgr.createSnapshot("pg_drop_table", { table: "t1" }, "req-p1", adapter);
+      await mgr.flush();
+      await mgr.createSnapshot("pg_drop_table", { table: "t2" }, "req-p2", adapter);
+      await mgr.flush();
+
+      const snapshots = await mgr.listSnapshots();
+      expect(snapshots).toHaveLength(1);
+    });
+
+    it("should invoke onRemaining(0) when snapshot directory is empty", async () => {
+      const emptyDir = join(dir, "empty-snapshots");
+      await mkdir(emptyDir, { recursive: true });
+      const onRemaining = vi.fn();
+      const pruned = await pruneExpiredSnapshots(
+        emptyDir,
+        7,
+        10,
+        [dir],
+        onRemaining,
+      );
+      expect(pruned).toBe(0);
+      expect(onRemaining).toHaveBeenCalledWith(0);
+    });
+
+    it("should return accurate stats when allowedIoRoots is configured", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath, [dir]);
+
+      await mgr.createSnapshot("pg_drop_table", { table: "users" }, "req-stats-io", adapter);
+      await mgr.flush();
+
+      const stats = await mgr.getStats();
+      expect(stats.count).toBe(1);
+      expect(stats.totalSizeKB).toBeGreaterThanOrEqual(0);
+      expect(stats.oldestAge).toBeDefined();
+    });
+
+    it("should return null for snapshot metadata sidecar exceeding 64 levels of JSON nesting without calling JSON.parse", async () => {
+      const snapshotDir = join(dir, "snapshots");
+      await mkdir(snapshotDir, { recursive: true });
+      const filename = "2026-12-29T00-00-00-000Z_pg_drop_table_users.snapshot.json.gz";
+      const deepJson = JSON.stringify({
+        timestamp: "2026-12-29T00:00:00.000Z",
+        tool: "pg_drop_table",
+        target: "users",
+        schema: "public",
+        type: "ddl",
+        requestId: "req-deep",
+        sizeBytes: 0,
+      }).slice(0, -1) + `,"nested":${"[".repeat(70)}${"]".repeat(70)}}`;
+      await writeFile(getSnapshotMetaPath(join(snapshotDir, filename)), deepJson, "utf-8");
+
+      const parseSpy = vi.spyOn(JSON, "parse");
+      try {
+        const result = await readSnapshotMetadataSidecar(snapshotDir, filename, [dir]);
+        expect(result).toBeNull();
+        expect(parseSpy).not.toHaveBeenCalled();
+      } finally {
+        parseSpy.mockRestore();
+      }
     });
   });
 });

@@ -2,14 +2,16 @@
  * E2E Tests: Stateless HTTP Mode
  *
  * Tests the --stateless mode behavior. Uses a test-local server
- * on port 3102 to avoid conflicting with the main webServer.
+ * on port 3212 to avoid conflicting with the main webServer or local services.
  */
 
 import { test, expect } from "./fixtures.js";
 import { type ChildProcess, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { killProcessTreeSync } from "./helpers.js";
 
-const STATELESS_PORT = 3102;
+const STATELESS_PORT = 3212;
 const STATELESS_BASE = `http://127.0.0.1:${STATELESS_PORT}`;
 
 let serverProcess: ChildProcess | null = null;
@@ -25,7 +27,7 @@ async function startStatelessServer(): Promise<void> {
       String(STATELESS_PORT),
       "--postgres",
       process.env.MCP_TEST_DB ||
-        "postgres://postgres:postgres@localhost:5432/postgres",
+        "postgres://postgres:postgres@127.0.0.1:5432/postgres",
       "--stateless",
       "--tool-filter",
       "starter",
@@ -33,27 +35,39 @@ async function startStatelessServer(): Promise<void> {
     {
       cwd: process.cwd(),
       stdio: "pipe",
-      env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
+      windowsHide: true,
+      env: {
+        ...process.env,
+        ALLOWED_IO_ROOTS:
+          process.env.ALLOWED_IO_ROOTS ?? [tmpdir(), process.cwd()].join(","),
+        MCP_RATE_LIMIT_MAX: "10000",
+      },
     },
   );
+  serverProcess.stderr?.resume();
+  serverProcess.stdout?.resume();
 
-  const maxAttempts = 30;
+  const maxAttempts = 100;
   for (let i = 0; i < maxAttempts; i++) {
     try {
-      const res = await fetch(`${STATELESS_BASE}/health`);
+      const res = await fetch(`${STATELESS_BASE}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
       if (res.ok) return;
     } catch {
       // Server not ready yet
     }
     await delay(500);
   }
+  stopStatelessServer();
   throw new Error("Stateless server did not start within timeout");
 }
 
 function stopStatelessServer(): void {
   if (serverProcess) {
-    serverProcess.kill("SIGTERM");
+    const proc = serverProcess;
     serverProcess = null;
+    killProcessTreeSync(proc);
   }
 }
 

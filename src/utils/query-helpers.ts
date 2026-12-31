@@ -8,37 +8,23 @@
 /** Default maximum rows returned when no limit is specified */
 export const DEFAULT_QUERY_LIMIT = 100;
 
-/**
- * Safe numeric coercion for z.preprocess() in SchemaBase definitions.
- *
- * z.coerce.number() converts "abc" → NaN, which Zod rejects at the SDK
- * boundary with a raw MCP -32602 error before the handler's try/catch.
- * This helper converts non-numeric values to undefined so the
- * .optional() chain kicks in and the handler receives undefined instead.
- *
- * Usage: `z.preprocess(coerceNumber, z.number().optional())`
- */
-export function coerceNumber(val: unknown, _ctx?: unknown): unknown {
-  if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isNaN(val) ? undefined : val;
-  if (typeof val === "string") {
-    const n = Number(val);
-    return Number.isNaN(n) ? undefined : n;
-  }
-  return undefined;
-}
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 /**
  * Strict numeric coercion for z.preprocess() in schemas where silent defaulting is not desired.
- * Returns the original invalid value so Zod can catch it and yield a type error.
+ * Trims surrounding whitespace; empty/whitespace-only strings return undefined so `.optional()` defaults apply.
+ * Accepts finite decimal strings only (rejects hex/binary/exponent notation).
+ * Returns the original invalid value so Zod or the handler can yield a type/validation error.
  */
 export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {
   if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isNaN(val) ? val : val;
+  if (typeof val === "number") return val;
   if (typeof val === "string") {
-    if (val.trim() === "") return undefined;
-    const n = Number(val);
-    return Number.isNaN(n) ? val : n;
+    const trimmed = val.trim();
+    if (trimmed === "") return undefined;
+    if (!STRICT_DECIMAL_RE.test(trimmed)) return val;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : val;
   }
   return val;
 }
@@ -46,10 +32,19 @@ export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {
 /**
  * Coerce a database row value to a JS number.
  * Handles BIGINT strings returned by the pg driver as strings.
- * Returns null for null/undefined inputs.
+ * Returns null for null/undefined, non-number/non-string values, empty or
+ * non-decimal strings, and non-finite numbers.
  */
-export const toNum = (val: unknown): number | null =>
-  val === null || val === undefined ? null : Number(val);
+export const toNum = (val: unknown): number | null => {
+  if (typeof val !== "number" && typeof val !== "string") return null;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !STRICT_DECIMAL_RE.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return Number.isFinite(val) ? val : null;
+};
 
 /**
  * Row-count threshold below which index recommendations are suppressed.
@@ -60,25 +55,39 @@ export const SMALL_TABLE_THRESHOLD = 1000;
 
 /**
  * Safely coerce an unknown database row value to a string.
- * Handles string, number, null/undefined, and object values.
+ * Handles string, number, boolean, bigint, null/undefined, and object values.
  */
 export function toStr(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return "";
-  if (typeof value === "number") return value.toString();
-  if (typeof value === "object") return JSON.stringify(value);
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return value.toString();
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "[unserializable]";
+    }
+  }
   return "";
 }
+
+const STRICT_NON_NEGATIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
 
 /**
  * Coerce a raw limit parameter into a usable value.
  *
  * MCP clients may pass limits as strings, numbers, undefined, or 0.
  * This helper normalizes all cases:
- * - `undefined` → defaultLimit
+ * - `undefined` / `null` → defaultLimit
  * - `NaN` / non-numeric strings → defaultLimit
  * - `0` → `null` (no limit — return all rows)
- * - Positive number → that number
+ * - Positive number `>= 1` → truncated safe integer (`< 1` or non-safe → defaultLimit)
  * - Negative / other → defaultLimit
  *
  * @param raw - Raw limit value from parsed Zod schema (may be any type)
@@ -89,11 +98,27 @@ export function coerceLimit(
   raw: unknown,
   defaultLimit: number = DEFAULT_QUERY_LIMIT,
 ): number | null {
-  if (raw === undefined) return defaultLimit;
-  const num = Number(raw);
-  if (isNaN(num)) return defaultLimit;
-  if (num === 0) return null;
-  return num > 0 ? num : defaultLimit;
+  if (raw === undefined || raw === null) return defaultLimit;
+  if (typeof raw !== "number" && typeof raw !== "string") return defaultLimit;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "" || !STRICT_NON_NEGATIVE_DECIMAL_RE.test(trimmed)) {
+      return defaultLimit;
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return defaultLimit;
+    if (num === 0) return null;
+    if (num < 1) return defaultLimit;
+    const truncated = Math.trunc(num);
+    if (!Number.isSafeInteger(truncated)) return defaultLimit;
+    return truncated;
+  }
+  if (!Number.isFinite(raw) || raw < 0) return defaultLimit;
+  if (raw === 0) return null;
+  if (raw < 1) return defaultLimit;
+  const truncated = Math.trunc(raw);
+  if (!Number.isSafeInteger(truncated)) return defaultLimit;
+  return truncated;
 }
 
 /**

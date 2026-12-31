@@ -34,7 +34,6 @@ export function getMigrationTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createMigrationInitTool,
   createMigrationRecordTool,

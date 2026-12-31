@@ -1,6 +1,6 @@
 -- Resource Testing Seed Data
 -- This seed creates data patterns that will populate resource outputs meaningfully
--- Run after test-seed.sql to build on existing structures
+-- Run after test-database.sql to build on existing structures
 
 -- ============================================================================
 -- PERFORMANCE RESOURCE: Create enough queries to populate pg_stat_statements
@@ -144,7 +144,7 @@ END $$;
 -- Insert log data
 INSERT INTO test_logs (log_level, message, created_at)
 SELECT 
-  (ARRAY['INFO', 'WARN', 'ERROR', 'DEBUG'])[(random() * 4)::int + 1],
+  (ARRAY['INFO', 'WARN', 'ERROR', 'DEBUG'])[floor(random() * 4)::int + 1],
   'Log message ' || i,
   NOW() - (random() * 14) * interval '1 day'
 FROM generate_series(1, 50) i

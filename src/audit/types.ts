@@ -2,7 +2,7 @@
  * postgres-mcp — Audit Log Types
  *
  * Types and configuration for the JSONL audit trail.
- * Records write/admin tool invocations with OAuth identity,
+ * Records write/admin (and optional read/auth/error) tool invocations with OAuth identity,
  * timing, and outcome for forensic-grade team visibility.
  */
 
@@ -12,8 +12,8 @@ export type AuditCategory = "read" | "write" | "admin" | "auth" | "error";
 /**
  * Single audit log entry — serialised as one line of JSONL.
  *
- * The `backup` field holds the relative path to the pre-mutation snapshot
- * file when audit backup is enabled, or `undefined` when disabled.
+ * The `backup` field holds the snapshot filename within the snapshots
+ * directory when audit backup is enabled, or `undefined` when disabled.
  */
 export interface AuditEntry {
   /** ISO 8601 timestamp */
@@ -25,17 +25,20 @@ export interface AuditEntry {
   /** MCP tool name (e.g. "pg_write_query") */
   tool: string;
 
+  /** Parent wrapper tool when invoked indirectly (e.g. "pg_execute_code") */
+  caller?: string | undefined;
+
   /** Operation category */
   category: AuditCategory;
 
   /** OAuth scope required for this tool */
   scope: string;
 
-  /** OAuth subject claim — null when OAuth is not configured */
-  user: string | null;
+  /** OAuth subject claim (falls back to client_id when sub is absent/blank) — null when OAuth is not configured, omitted for compact read entries */
+  user?: string | null | undefined;
 
-  /** All scopes present on the calling token */
-  scopes: string[];
+  /** All scopes present on the calling token — omitted for compact read entries */
+  scopes?: string[] | undefined;
 
   /** Execution duration in milliseconds */
   durationMs: number;
@@ -46,13 +49,19 @@ export interface AuditEntry {
   /** Error message when success is false */
   error?: string | undefined;
 
+  /** Canonical error category when success is false */
+  errorCategory?: string | undefined;
+
   /** Tool input arguments (omitted in redact mode) */
   args?: Record<string, unknown> | undefined;
 
-  /** Relative path to the pre-mutation snapshot file; undefined when audit backup is disabled. */
+  /** Snapshot filename within the snapshots directory; undefined when audit backup is disabled. */
   backup?: string | undefined;
 
-  /** Estimated token count of the tool response (~4 bytes per token) */
+  /** Estimated prompt/input token count of tool arguments */
+  inputTokens?: number | undefined;
+
+  /** Estimated token count of the tool response (~3 bytes per token for JSON payloads) */
   tokenEstimate?: number | undefined;
 }
 
@@ -61,8 +70,11 @@ export interface AuditConfig {
   /** Master switch — false means no interceptor is created */
   enabled: boolean;
 
-  /** Absolute path to the JSONL output file */
+  /** Path to the JSONL output file, or "stderr" to write to stderr */
   logPath: string;
+
+  /** Optional separate read-only JSONL path tailed by a Split-Path exporter container */
+  readPath?: string | undefined;
 
   /** When true, tool arguments are omitted from entries */
   redact: boolean;
@@ -115,7 +127,7 @@ export interface SnapshotMetadata {
   /** Original audit requestId for correlation */
   requestId: string;
 
-  /** Size of snapshot file in bytes */
+  /** Uncompressed JSON snapshot payload size in bytes (measured before gzip compression) */
   sizeBytes: number;
 
   /** Snapshot filename (populated by listSnapshots for getSnapshot lookup) */
@@ -127,7 +139,7 @@ export interface SnapshotMetadata {
   /** Approximate total size in bytes at snapshot time (from pg_class) */
   totalSizeBytes?: number;
 
-  /** Whether data capture was skipped due to size exceeding threshold */
+  /** Whether data capture was skipped (e.g., table size exceeded threshold or query failed) */
   dataSkipped?: boolean;
 
   /** Reason data capture was skipped (e.g., "Table exceeds 50MB threshold") */
@@ -146,10 +158,6 @@ export interface SnapshotContent {
   data?: string | undefined;
 }
 
-// =============================================================================
-// Default configuration constants
-// =============================================================================
-
 /** Default maximum JSONL audit log size before rotation (10 MB). */
 export const DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES = 10 * 1024 * 1024;
 
@@ -161,3 +169,23 @@ export const DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS = 30;
 
 /** Default maximum number of snapshots to retain. */
 export const DEFAULT_AUDIT_BACKUP_MAX_COUNT = 1_000;
+
+/** Minimal query/metadata interface required by BackupManager and capture helpers. */
+export interface SnapshotQueryAdapter {
+  executeQuery(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows?: Record<string, unknown>[] }>;
+  describeTable(
+    table: string,
+    schema?: string,
+  ): Promise<{
+    columns?: {
+      name: string;
+      type: string;
+      nullable: boolean;
+      defaultValue?: unknown;
+    }[];
+    primaryKey?: string[] | null;
+  }>;
+}

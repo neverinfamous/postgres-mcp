@@ -261,6 +261,12 @@ describe("Handler Execution", () => {
               geometry_text: "POINT(1 1)",
               buffer_geojson: "{}",
             },
+            {
+              id: 3,
+              name: "C",
+              geometry_text: "POINT(2 2)",
+              buffer_geojson: "{}",
+            },
           ],
         })
         .mockResolvedValueOnce({
@@ -305,11 +311,8 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform truncation with explicit limit", () => {
     it("should return truncated + totalCount when explicit limit truncates results", async () => {
-      // Call sequence: 1) table check, 2) SRID detect, 3) column query, 4) transform query, 5) count query
+      // Call sequence: 1) SRID detect, 2) column query (parallel with resolveFromSrid), 3) transform query, 4) count query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
-        })
         .mockResolvedValueOnce({
           rows: [{ srid: 4326 }],
         })
@@ -320,6 +323,11 @@ describe("Handler Execution", () => {
           rows: [
             {
               id: 1,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
+            {
+              id: 2,
               transformed_geojson: "{}",
               output_srid: 3857,
             },
@@ -344,11 +352,8 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform SRID auto-detection", () => {
     it("should auto-detect fromSrid from column metadata", async () => {
-      // Call sequence: 1) table check, 2) SRID detect, 3) column query, 4) transform query, 5) count query
+      // Call sequence: 1) SRID detect, 2) column query (parallel with resolveFromSrid), 3) transform query, 4) count query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
-        })
         .mockResolvedValueOnce({
           rows: [{ srid: 4326 }],
         })
@@ -359,6 +364,11 @@ describe("Handler Execution", () => {
           rows: [
             {
               id: 1,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
+            {
+              id: 2,
               transformed_geojson: "{}",
               output_srid: 3857,
             },
@@ -380,13 +390,16 @@ describe("Handler Execution", () => {
     });
 
     it("should return structured error when SRID cannot be detected", async () => {
-      // Table exists but SRID lookup returns empty
+      // SRID lookup returns empty, column query runs in parallel, fallback table existence check succeeds
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
+          rows: [],
         })
         .mockResolvedValueOnce({
-          rows: [],
+          rows: [{ column_name: "id" }],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ "?column?": 1 }],
         });
 
       const tool = tools.find((t) => t.name === "pg_geo_transform")!;
@@ -410,6 +423,11 @@ describe("Handler Execution", () => {
           rows: [
             {
               id: 1,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
+            {
+              id: 2,
               transformed_geojson: "{}",
               output_srid: 3857,
             },
@@ -576,8 +594,10 @@ describe("Structured Error Handling (parsePostgresError)", () => {
   );
 
   it("pg_bounding_box should return structured error when table has no columns (nonexistent table)", async () => {
-    // Column lookup returns empty rows (table doesn't exist)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Column lookup returns empty rows and table existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_bounding_box")!;
     const result = (await tool.handler(
       {
@@ -595,8 +615,11 @@ describe("Structured Error Handling (parsePostgresError)", () => {
   });
 
   it("pg_geo_transform should return structured error for nonexistent table", async () => {
-    // Table existence check returns empty rows (table doesn't exist)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // SRID lookup returns empty, column query runs in parallel, fallback table check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_geo_transform")!;
     const result = (await tool.handler(
       { table: "nonexistent_xyz", column: "geom", toSrid: 3857 },
@@ -1011,13 +1034,19 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
 
   it("pg_geo_cluster with dbscan should return noise hints when noise > 50%", async () => {
     mockAdapter.executeQuery
-      // Cluster query
+      // Combined clusters + summary query
       .mockResolvedValueOnce({
-        rows: [{ cluster_id: 0, point_count: 2, centroid: "{}", hull: "{}" }],
-      })
-      // Summary query shows 80% noise
-      .mockResolvedValueOnce({
-        rows: [{ num_clusters: 1, noise_points: 8, total_points: 10 }],
+        rows: [
+          {
+            num_clusters: 1,
+            noise_points: 8,
+            total_points: 10,
+            cluster_id: 0,
+            point_count: 2,
+            centroid: "{}",
+            hull: "{}",
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
@@ -1038,10 +1067,17 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
   it("pg_geo_cluster with dbscan should hint when all points form single cluster", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
-        rows: [{ cluster_id: 0, point_count: 100, centroid: "{}", hull: "{}" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ num_clusters: 1, noise_points: 0, total_points: 100 }],
+        rows: [
+          {
+            num_clusters: 1,
+            noise_points: 0,
+            total_points: 100,
+            cluster_id: 0,
+            point_count: 100,
+            centroid: "{}",
+            hull: "{}",
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
@@ -1059,9 +1095,18 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
 
   it("pg_geo_cluster with dbscan should hint when no clusters formed", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
-        rows: [{ num_clusters: 0, noise_points: 5, total_points: 5 }],
+        rows: [
+          {
+            num_clusters: 0,
+            noise_points: 5,
+            total_points: 5,
+            cluster_id: null,
+            point_count: null,
+            centroid: null,
+            hull: null,
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
@@ -1184,5 +1229,31 @@ describe("PostGIS Basic Tool DB-Error Paths", () => {
     )) as Record<string, unknown>;
 
     expect(result).toBeDefined();
+  });
+
+  it("pg_geo_cluster normalizes uppercase KMEANS method and defaults requestedClusters (M3, M4)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ cnt: "2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { cluster_id: 0, point_count: 1, centroid_lat: 0, centroid_lng: 0 },
+          { cluster_id: 1, point_count: 1, centroid_lat: 1, centroid_lng: 1 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ num_clusters: 2, noise_points: 0, total_points: 2 }],
+      });
+
+    const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
+    const result = (await tool.handler(
+      { table: "locations", column: "geom", method: "KMEANS" },
+      mockContext,
+    )) as Record<string, unknown>;
+
+    expect(result["success"]).toBe(true);
+    expect(result["method"]).toBe("kmeans");
+    expect(result["requestedClusters"]).toBe(5);
+    expect(String(result["warning"])).toContain("Requested 5 clusters");
+    expect(String(result["notes"])).toContain("K-Means");
   });
 });

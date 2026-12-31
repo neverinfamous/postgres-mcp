@@ -1,7 +1,8 @@
 /**
  * postgres-mcp - Token Validator
  *
- * JWT token validation with JWKS support.
+ * JWT token validation with DNS-pinned JWKS SSRF guard, algorithm pinning,
+ * `typ` header allowlist, required `exp` claim, and extracted `sub`/`client_id`/`azp` claims.
  */
 
 import * as jose from "jose";
@@ -13,6 +14,25 @@ import type {
 import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
+import { asOptionalString } from "../utils/type-guards.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  ALLOWED_JWT_TYPS,
+  createGuardedFetch,
+  isLoopbackHost,
+  validateOutboundUrlSyntax,
+} from "./outbound-fetch.js";
+
+function sanitizeJwksUri(uri: string): string {
+  try {
+    const parsed = new URL(uri);
+    parsed.username = "";
+    parsed.password = "";
+    return sanitizeLogText(parsed.toString());
+  } catch {
+    return sanitizeLogText(uri);
+  }
+}
 
 /**
  * JWT Token Validator with JWKS support
@@ -38,37 +58,64 @@ export class TokenValidator {
     };
   }
 
-  /**
-   * Validate a JWT token
-   */
   async validate(token: string): Promise<TokenValidationResult> {
     try {
-      // Get or refresh JWKS
       const jwks = this.getJWKS();
 
-      // Build verification options
       const verifyOptions: jose.JWTVerifyOptions = {
         issuer: this.config.issuer,
         audience: this.config.audience,
+        requiredClaims: ["exp"],
+        ...(this.config.algorithms !== undefined
+          ? { algorithms: this.config.algorithms }
+          : {}),
+        ...(this.config.clockTolerance !== undefined
+          ? { clockTolerance: this.config.clockTolerance }
+          : {}),
       };
-      if (this.config.clockTolerance !== undefined) {
-        verifyOptions.clockTolerance = this.config.clockTolerance;
+
+      const { payload, protectedHeader } = await jose.jwtVerify(
+        token,
+        jwks,
+        verifyOptions,
+      );
+
+      const headerTyp = protectedHeader.typ;
+      if (
+        headerTyp !== undefined &&
+        (typeof headerTyp !== "string" ||
+          !ALLOWED_JWT_TYPS.has(headerTyp.toLowerCase()))
+      ) {
+        return {
+          valid: false,
+          error: `Unsupported JWT typ header: ${typeof headerTyp === "string" ? sanitizeLogText(headerTyp).slice(0, 64) : typeof headerTyp}`,
+          errorCode: "INVALID_CLAIMS",
+        };
       }
 
-      // Verify the token
-      const { payload } = await jose.jwtVerify(token, jwks, verifyOptions);
+      const rawSub = typeof payload.sub === "string" ? payload.sub.trim() : "";
+      const trimmedClientId = asOptionalString(payload["client_id"])?.trim() ?? "";
+      const trimmedAzp = asOptionalString(payload["azp"])?.trim() ?? "";
+      const rawClientId = trimmedClientId !== "" ? trimmedClientId : trimmedAzp;
 
-      // Extract claims
+      if (rawSub === "" && rawClientId === "") {
+        return {
+          valid: false,
+          error: "Token missing required principal claim (sub or client_id)",
+          errorCode: "INVALID_CLAIMS",
+        };
+      }
+
       const claims: TokenClaims = {
-        sub: payload.sub ?? "",
-        scopes: parseScopes(payload["scope"] as string | undefined),
+        sub: rawSub,
+        scopes: parseScopes(asOptionalString(payload["scope"])),
         exp: payload.exp ?? 0,
         iat: payload.iat ?? 0,
         iss: payload.iss,
         aud: payload.aud,
         nbf: payload.nbf,
         jti: payload.jti,
-        client_id: payload["client_id"] as string | undefined,
+        ...(rawClientId !== "" ? { client_id: rawClientId } : {}),
       };
 
       logger.debug("Token validated successfully", { sub: claims.sub });
@@ -86,33 +133,48 @@ export class TokenValidator {
     const now = Date.now();
     const cacheTtlMs = (this.config.jwksCacheTtl ?? 3600) * 1000;
 
-    // Check if cache is still valid
     if (this.jwksCache && now - this.jwksCacheTime < cacheTtlMs) {
       return this.jwksCache;
     }
 
     try {
-      // Create new JWKS remote key set
-      this.jwksCache = jose.createRemoteJWKSet(new URL(this.config.jwksUri));
+      const parsedJwksUrl = new URL(this.config.jwksUri);
+      const allowLoopback = isLoopbackHost(parsedJwksUrl.hostname);
+      validateOutboundUrlSyntax(this.config.jwksUri, allowLoopback);
+
+      const jwksOpts: jose.RemoteJWKSetOptions = {
+        cacheMaxAge: cacheTtlMs,
+        timeoutDuration: 5000,
+      };
+      let customFetchSym: typeof jose.customFetch | undefined;
+      try {
+        customFetchSym = jose.customFetch;
+      } catch {
+        customFetchSym = undefined;
+      }
+      // [INVARIANT]: Fail closed when jose.customFetch is unavailable so unguarded fetch cannot bypass DNS-pinned JWKS SSRF checks.
+      if (typeof customFetchSym !== "symbol") {
+        throw new JwksFetchError(
+          "jose.customFetch symbol is unavailable; refusing unguarded JWKS fetch",
+        );
+      }
+      jwksOpts[customFetchSym] = createGuardedFetch({ allowLoopback });
+      this.jwksCache = jose.createRemoteJWKSet(parsedJwksUrl, jwksOpts);
       this.jwksCacheTime = now;
 
-      logger.debug("JWKS cache refreshed", { uri: this.config.jwksUri });
+      logger.debug("JWKS cache refreshed", { uri: sanitizeJwksUri(this.config.jwksUri) });
 
       return this.jwksCache;
     } catch (error: unknown) {
+      const safeUri = sanitizeJwksUri(this.config.jwksUri);
       logger.error("Failed to fetch JWKS", {
-        uri: this.config.jwksUri,
-        error: String(error),
+        uri: safeUri,
+        error: sanitizeLogText(String(error)),
       });
-      throw new JwksFetchError(
-        `Failed to fetch JWKS from ${this.config.jwksUri}`,
-      );
+      throw new JwksFetchError(`Failed to fetch JWKS from ${safeUri}`);
     }
   }
 
-  /**
-   * Handle validation errors
-   */
   private handleValidationError(error: unknown): TokenValidationResult {
     if (error instanceof jose.errors.JWTExpired) {
       return {
@@ -133,15 +195,17 @@ export class TokenValidator {
     if (error instanceof jose.errors.JWTClaimValidationFailed) {
       return {
         valid: false,
-        error: `Claim validation failed: ${error.message}`,
+        error: `Claim validation failed: ${sanitizeLogText(error.message).slice(0, 256)}`,
         errorCode: "INVALID_CLAIMS",
       };
     }
 
-    // Generic error
     return {
       valid: false,
-      error: error instanceof Error ? error.message : "Token validation failed",
+      error:
+        error instanceof Error
+          ? sanitizeLogText(error.message).slice(0, 256)
+          : "Token validation failed",
       errorCode: "INVALID_TOKEN",
     };
   }
@@ -155,9 +219,6 @@ export class TokenValidator {
   }
 }
 
-/**
- * Create a token validator instance
- */
 export function createTokenValidator(
   config: TokenValidatorConfig,
 ): TokenValidator {

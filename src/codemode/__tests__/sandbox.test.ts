@@ -93,8 +93,8 @@ describe("CodeModeSandbox", () => {
 
     it("should block access to Proxy constructor", async () => {
       const result = await sandbox.execute("return typeof Proxy;", {});
-      expect(result.success).toBe(true);
-      expect(result.result).toBe("undefined");
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Proxy");
     });
 
     it("should return error after disposed", async () => {
@@ -560,5 +560,94 @@ describe("SandboxPool Cleanup Interval", () => {
     expect(remaining).toBeLessThanOrEqual(2);
 
     pool.dispose();
+  });
+});
+
+describe("CodeModeSandbox bootstrap serialization regressions (Pass 1)", () => {
+  let sandbox: CodeModeSandbox;
+
+  beforeEach(() => {
+    sandbox = CodeModeSandbox.create();
+  });
+
+  afterEach(() => {
+    sandbox.dispose();
+  });
+
+  it("serializes nested Map, Set, Error, and Uint8Array values (M1)", async () => {
+    const res = await sandbox.execute(
+      `return {
+        ids: new Set([1, 2]),
+        map: new Map([["a", 1]]),
+        err: new Error("boom"),
+        bytes: new Uint8Array([3, 4])
+      };`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    const data = res.result as Record<string, unknown>;
+    expect(data["ids"]).toEqual([1, 2]);
+    expect(data["map"]).toEqual({ a: 1 });
+    expect((data["err"] as Record<string, unknown>)["message"]).toBe("boom");
+    expect(data["bytes"]).toEqual({ type: "Buffer", data: [3, 4] });
+  });
+
+  it("emits [Circular] for self-referential Map and Set (L1)", async () => {
+    const mRes = await sandbox.execute(
+      `const m = new Map(); m.set("self", m); return m;`,
+      {},
+    );
+    expect(mRes.success).toBe(true);
+    expect((mRes.result as Record<string, unknown>)["self"]).toBe("[Circular]");
+
+    const sRes = await sandbox.execute(
+      `const s = new Set(); s.add(s); return s;`,
+      {},
+    );
+    expect(sRes.success).toBe(true);
+    expect(sRes.result).toEqual(["[Circular]"]);
+  });
+
+  it("handles throwing toString in console.log without escaping (L3)", async () => {
+    const res = await sandbox.execute(
+      `const bad = { get toString() { throw new Error("nope"); } };
+       console.log(bad);
+       return "ok";`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    expect(res.result).toBe("ok");
+  });
+
+  it("rejects non-mod-4 base64 padding in atob polyfill", async () => {
+    for (const bad of ["==", "A=", "AA="]) {
+      const res = await sandbox.execute(`return atob(${JSON.stringify(bad)});`, {});
+      expect(res.success, `Expected atob(${JSON.stringify(bad)}) to throw`).toBe(false);
+      expect(res.error).toMatch(/padding|not correctly encoded/i);
+    }
+  });
+
+  it("formats valid and invalid Date values in console.log without collapsing to {}", async () => {
+    const res = await sandbox.execute(
+      `console.log(new Date("2026-01-01T00:00:00.000Z"));
+       console.log({ ts: new Date("2026-01-01T00:00:00.000Z"), bad: new Date(NaN) });
+       return "ok";`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    const output = sandbox.getConsoleOutput();
+    expect(output[0]).toBe('"2026-01-01T00:00:00.000Z"');
+    expect(output[1]).toBe('{"ts":"2026-01-01T00:00:00.000Z","bad":null}');
+  });
+
+  it("redacts JSON and sensitive-key secrets in isolate error egress", async () => {
+    const res = await sandbox.execute(
+      `throw new Error(JSON.stringify({ dsn: "supersecret-dsn", token: "tok-12345" }));`,
+      {},
+    );
+    expect(res.success).toBe(false);
+    expect(res.error).not.toContain("supersecret-dsn");
+    expect(res.error).not.toContain("tok-12345");
+    expect(res.error).toContain("[REDACTED]");
   });
 });

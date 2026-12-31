@@ -4,29 +4,44 @@
  * Measures overhead of pool operations using mocked pg internals
  * to isolate framework cost from database latency.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
-import { describe, bench, beforeEach, afterEach, vi } from "vitest";
+import { describe, test, beforeEach, afterEach, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // Mock pg.Pool
 // ---------------------------------------------------------------------------
 
-const mockClientQuery = vi.fn();
-const mockClientRelease = vi.fn();
-const mockPoolConnect = vi.fn();
-const mockPoolQuery = vi.fn();
-const mockPoolEnd = vi.fn();
-const mockPoolOn = vi.fn();
-
 vi.mock("pg", () => {
+  const noop = (): void => undefined;
+  const resolvedVersion = { rows: [{ version: "PostgreSQL 18.1" }] };
+  const resolvedPoolQuery = {
+    rows: [{ version: "PostgreSQL 18.1", current_database: "testdb" }],
+    rowCount: 1,
+    command: "SELECT",
+    fields: [],
+  };
+  const mockClientQuery = (): Promise<typeof resolvedVersion> =>
+    Promise.resolve(resolvedVersion);
+  const mockPoolConnect = (): Promise<{
+    query: typeof mockClientQuery;
+    release: typeof noop;
+  }> =>
+    Promise.resolve({
+      query: mockClientQuery,
+      release: noop,
+    });
+  const mockPoolQuery = (): Promise<typeof resolvedPoolQuery> =>
+    Promise.resolve(resolvedPoolQuery);
+  const mockPoolEnd = (): Promise<void> => Promise.resolve(undefined);
+
   const MockPool = function (): Record<string, unknown> {
     return {
       connect: mockPoolConnect,
       query: mockPoolQuery,
       end: mockPoolEnd,
-      on: mockPoolOn,
+      on: noop,
       get totalCount() {
         return 5;
       },
@@ -42,21 +57,24 @@ vi.mock("pg", () => {
 });
 
 // Suppress logger stderr output during benchmarks
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
-  },
-}));
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
 
 // Import after mocking
 import { ConnectionPool } from "../../pool/connection-pool.js";
@@ -65,24 +83,6 @@ describe("Connection Pool Benchmarks", () => {
   let pool: ConnectionPool;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-
-    mockClientQuery.mockResolvedValue({
-      rows: [{ version: "PostgreSQL 18.1" }],
-    });
-    mockClientRelease.mockReturnValue(undefined);
-    mockPoolConnect.mockResolvedValue({
-      query: mockClientQuery,
-      release: mockClientRelease,
-    });
-    mockPoolQuery.mockResolvedValue({
-      rows: [{ version: "PostgreSQL 18.1", current_database: "testdb" }],
-      rowCount: 1,
-      command: "SELECT",
-      fields: [],
-    });
-    mockPoolEnd.mockResolvedValue(undefined);
-
     pool = new ConnectionPool({
       host: "localhost",
       port: 5432,
@@ -102,57 +102,62 @@ describe("Connection Pool Benchmarks", () => {
   // -------------------------------------------------------------------------
   // 1. getStats() — called on every query, must be sub-microsecond
   // -------------------------------------------------------------------------
-  bench(
-    "getStats() overhead",
-    () => {
-      pool.getStats();
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("getStats() overhead", async ({ bench }) => {
+    await bench(
+      "getStats() overhead",
+      () => {
+        pool.getStats();
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
   // -------------------------------------------------------------------------
   // 2. query() wrapper overhead — isolate pool.query from real pg
   // -------------------------------------------------------------------------
-  bench(
-    "query() framework overhead",
-    async () => {
-      await pool.query("SELECT 1");
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("query() framework overhead", async ({ bench }) => {
+    await bench(
+      "query() framework overhead",
+      async () => {
+        await pool.query("SELECT 1");
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
   // -------------------------------------------------------------------------
   // 3. getConnection() + releaseConnection() round trip
   // -------------------------------------------------------------------------
-  bench(
-    "getConnection/releaseConnection round trip",
-    async () => {
-      const client = await pool.getConnection();
-      pool.releaseConnection(client);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("getConnection/releaseConnection round trip", async ({ bench }) => {
+    await bench(
+      "getConnection/releaseConnection round trip",
+      async () => {
+        const client = await pool.getConnection();
+        pool.releaseConnection(client);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
   // -------------------------------------------------------------------------
   // 4. checkHealth() overhead (includes a mocked SELECT query)
   // -------------------------------------------------------------------------
-  bench(
-    "checkHealth() overhead",
-    async () => {
-      await pool.checkHealth();
-    },
-    { iterations: 2000, warmupIterations: 30 },
-  );
+  test("checkHealth() overhead", async ({ bench }) => {
+    await bench(
+      "checkHealth() overhead",
+      async () => {
+        await pool.checkHealth();
+      },
+    ).run({ iterations: 2000, warmupIterations: 30 });
+  });
 
   // -------------------------------------------------------------------------
   // 5. isInitialized() / isClosing() — micro-operations used in guards
   // -------------------------------------------------------------------------
-  bench(
-    "isInitialized + isClosing guards",
-    () => {
-      pool.isInitialized();
-      pool.isClosing();
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("isInitialized + isClosing guards", async ({ bench }) => {
+    await bench(
+      "isInitialized + isClosing guards",
+      () => {
+        pool.isInitialized();
+        pool.isClosing();
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });

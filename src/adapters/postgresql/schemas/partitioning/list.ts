@@ -6,6 +6,8 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 
 import { ErrorResponseFields } from "../error-response-fields.js";
 
@@ -15,47 +17,49 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  * - Parse schema.table format
  */
 function preprocessListInfoParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  interface ListInfoInput {
-    table?: string | undefined;
-    parent?: string | undefined;
-    parentTable?: string | undefined;
-    name?: string | undefined;
-    schema?: string | undefined;
-    limit?: number | undefined;
-  }
+  const result: Record<string, unknown> = { ...input };
 
-  const raw = input as Record<string, unknown>;
-  const result: ListInfoInput = { ...raw };
-
-  // Resolve table from aliases
   const resolvedTable =
-    (raw["table"] as string) ??
-    (raw["parent"] as string) ??
-    (raw["parentTable"] as string) ??
-    (raw["name"] as string);
+    asOptionalString(input["table"]) ??
+    asOptionalString(input["parent"]) ??
+    asOptionalString(input["parentTable"]) ??
+    asOptionalString(input["name"]);
   if (resolvedTable !== undefined) {
-    result.table = resolvedTable;
+    result["table"] = resolvedTable;
   }
 
-  // Parse schema.table format
-  if (typeof result.table === "string" && result.table.includes(".")) {
-    const parts = result.table.split(".");
-    result.schema ??= parts[0];
-    result.table = parts[1] ?? result.table;
-  }
-
-  // Safe numeric coercion for limit (Optional Numeric Param Relaxation Pattern)
-  if (raw["limit"] !== undefined) {
-    const n = Number(raw["limit"]);
-    result.limit = Number.isFinite(n) ? n : undefined;
+  // Parse schema.table format; leave conflicting explicit schema intact for downstream rejection
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+    const parts = result["table"].split(".");
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
+    }
   }
 
   return result;
 }
+
+const PartitionLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 1 and 10000")
+      .min(1, "limit must be an integer between 1 and 10000")
+      .max(10_000, "limit must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 // Base schema for MCP visibility (with alias parameters for Split Schema compliance)
 export const ListPartitionsSchemaBase = z.object({
@@ -64,20 +68,23 @@ export const ListPartitionsSchemaBase = z.object({
   parentTable: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name"),
-  limit: z.number().optional().describe("Maximum partitions to return"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum partitions to return"),
 });
 
 // Preprocessed schema for handler parsing (with alias support)
 export const ListPartitionsSchema = z.preprocess(
   preprocessListInfoParams,
-  ListPartitionsSchemaBase.refine(
+  ListPartitionsSchemaBase.extend({ limit: PartitionLimitSchema }).refine(
     (data) =>
       data.table !== undefined ||
       data.parent !== undefined ||
       data.parentTable !== undefined ||
       data.name !== undefined,
     {
-      message: "One of table, parent, parentTable, or name is required",
+      error: "One of table, parent, parentTable, or name is required",
       path: ["table"],
     },
   ),
@@ -90,28 +97,27 @@ export const PartitionInfoSchemaBase = z.object({
   parentTable: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name"),
-  limit: z.number().optional().describe("Maximum partitions to return"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum partitions to return"),
 });
 
 // Preprocessed schema for handler parsing (with alias support)
 export const PartitionInfoSchema = z.preprocess(
   preprocessListInfoParams,
-  PartitionInfoSchemaBase.refine(
+  PartitionInfoSchemaBase.extend({ limit: PartitionLimitSchema }).refine(
     (data) =>
       data.table !== undefined ||
       data.parent !== undefined ||
       data.parentTable !== undefined ||
       data.name !== undefined,
     {
-      message: "One of table, parent, parentTable, or name is required",
+      error: "One of table, parent, parentTable, or name is required",
       path: ["table"],
     },
   ),
 );
-
-// ============================================================================
-// Output Schemas
-// ============================================================================
 
 /**
  * pg_list_partitions output
@@ -131,7 +137,7 @@ export const ListPartitionsOutputSchema = z
     warning: z
       .string()
       .optional()
-      .describe("Warning message if table not partitioned"),
+      .describe("Legacy/unused warning field (non-partitioned tables return ValidationError)"),
   })
   .extend(ErrorResponseFields.shape);
 
@@ -157,9 +163,10 @@ export const PartitionInfoOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether partitions list was truncated"),
+    totalCount: z.number().optional().describe("Total count when truncated"),
     warning: z
       .string()
       .optional()
-      .describe("Warning message if table not partitioned"),
+      .describe("Legacy/unused warning field (non-partitioned tables return ValidationError)"),
   })
   .extend(ErrorResponseFields.shape);

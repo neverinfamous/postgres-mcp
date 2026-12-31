@@ -1,0 +1,420 @@
+name: postgres-mcp-infra
+
+services:
+  postgres-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres-hypopg
+    image: postgres-hypopg:18.7
+    container_name: postgres-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      TZ: America/New_York
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_cron,pg_stat_statements,pg_stat_kcache
+      -c cron.database_name=postgres
+      -c wal_level=logical
+      -c track_io_timing=on
+      -c track_functions=all
+      -c track_activity_query_size=4096
+      -c archive_mode=on
+      -c archive_command='pgbackrest --stanza=main archive-push %p'
+    volumes:
+      - postgres-data-v2:/var/lib/postgresql
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - ./config/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: postgres-server
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "datadog",
+            "password": "${DD_PG_PASSWORD:?Set DD_PG_PASSWORD in .env}",
+            "dbname": "postgres",
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "dbm": true,
+            "collect_settings": {"enabled": true},
+            "collect_activity_metrics": true,
+            "collect_database_size_metrics": true,
+            "collect_bloat_metrics": true,
+            "collect_wal_metrics": true,
+            "collect_count_metrics": true,
+            "collect_function_metrics": true,
+            "relations": [{"relation_regex": ".*"}],
+            "tags": ["service:postgres-server", "env:development"],
+            "custom_queries": [
+              {
+                "metric_prefix": "postgresql.kcache",
+                "query": "SELECT COALESCE(SUM(exec_user_time), 0), COALESCE(SUM(exec_system_time), 0), COALESCE(SUM(exec_reads), 0), COALESCE(SUM(exec_writes), 0) FROM pg_stat_kcache()",
+                "columns": [
+                  {"name": "user_cpu_seconds", "type": "monotonic_count"},
+                  {"name": "system_cpu_seconds", "type": "monotonic_count"},
+                  {"name": "physical_read_bytes", "type": "monotonic_count"},
+                  {"name": "physical_write_bytes", "type": "monotonic_count"}
+                ],
+                "tags": ["custom_query:pg_stat_kcache"]
+              },
+              {
+                "metric_prefix": "postgresql.checkpointer_ext",
+                "query": "SELECT num_timed, num_requested, write_time, sync_time, buffers_written FROM pg_stat_checkpointer",
+                "columns": [
+                  {"name": "num_timed", "type": "monotonic_count"},
+                  {"name": "num_requested", "type": "monotonic_count"},
+                  {"name": "write_time_ms", "type": "monotonic_count"},
+                  {"name": "sync_time_ms", "type": "monotonic_count"},
+                  {"name": "buffers_written", "type": "monotonic_count"}
+                ],
+                "tags": ["custom_query:pg_stat_checkpointer"]
+              },
+              {
+                "metric_prefix": "postgresql.wal_ext",
+                "query": "SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full FROM pg_stat_wal",
+                "columns": [
+                  {"name": "records", "type": "monotonic_count"},
+                  {"name": "fpi", "type": "monotonic_count"},
+                  {"name": "bytes", "type": "monotonic_count"},
+                  {"name": "buffers_full", "type": "monotonic_count"}
+                ],
+                "tags": ["custom_query:pg_stat_wal"]
+              },
+              {
+                "metric_prefix": "postgresql.pg_cron",
+                "query": "SELECT COUNT(*) FILTER (WHERE active), (SELECT COUNT(*) FROM cron.job_run_details WHERE status = 'failed' AND start_time > now() - interval '1 hour') FROM cron.job",
+                "columns": [
+                  {"name": "active_jobs", "type": "gauge"},
+                  {"name": "failed_runs_1h", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_cron"]
+              },
+              {
+                "metric_prefix": "postgresql.health_ext",
+                "query": "SELECT COALESCE(MAX(age(datfrozenxid)), 0), COALESCE((SELECT EXTRACT(EPOCH FROM MAX(now() - query_start)) FROM pg_stat_activity WHERE state != 'idle' AND query_start IS NOT NULL), 0), COALESCE((SELECT COUNT(*) FROM pg_replication_slots WHERE NOT active), 0), COALESCE((SELECT MAX(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END, restart_lsn)) FROM pg_replication_slots WHERE restart_lsn IS NOT NULL), 0) FROM pg_database",
+                "columns": [
+                  {"name": "max_xid_age", "type": "gauge"},
+                  {"name": "longest_active_query_seconds", "type": "gauge"},
+                  {"name": "inactive_replication_slots", "type": "gauge"},
+                  {"name": "max_slot_retained_wal_bytes", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_health_ext"]
+              },
+              {
+                "metric_prefix": "postgresql.archiver_ext",
+                "query": "SELECT archived_count, failed_count, COALESCE(EXTRACT(EPOCH FROM (now() - last_archived_time)), 0), (SELECT COUNT(*) FROM pg_stat_replication) FROM pg_stat_archiver",
+                "columns": [
+                  {"name": "archived_count", "type": "monotonic_count"},
+                  {"name": "failed_count", "type": "monotonic_count"},
+                  {"name": "seconds_since_last_archive", "type": "gauge"},
+                  {"name": "connected_replicas", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_archiver_ext"]
+              }
+            ]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-mcp-exporter:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: postgres-mcp-exporter:1.0.0
+    container_name: postgres-mcp-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command: >
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
+      --metrics-export prometheus --port 3000
+      --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
+    environment:
+      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-datadog}:${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
+      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
+      - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
+      - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
+      - LOG_LEVEL=warning
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
+    ports:
+      - "127.0.0.1:3004:3000"
+    volumes:
+      - ../../logs:/var/log/postgres-mcp:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: postgres-mcp-exporter
+      tags.datadoghq.com/version: 4.0.0
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
+            "headers": {
+              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}"
+            },
+            "namespace": "postgres_mcp",
+            "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
+            "max_returned_metrics": 10000,
+            "send_monotonic_counter": true,
+            "timeout": 10,
+            "min_collection_interval": 15,
+            "tags": ["service:postgres_mcp", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    container_name: postgres-pgbouncer
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:6432:6432"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres-server:5432/postgres
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 20
+      ADMIN_USERS: postgres
+      STATS_USERS: postgres,datadog
+      AUTH_TYPE: scram-sha-256
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -p 6432 -U postgres -d postgres -tAc 'SELECT 1' >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: pgbouncer
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["pgbouncer"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 6432,
+            "username": "postgres",
+            "password": "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}",
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "tags": ["service:pgbouncer", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"pgbouncer","service":"pgbouncer"}]'
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.5
+    container_name: postgres-etcd
+    restart: unless-stopped
+    command: >
+      /usr/local/bin/etcd
+      --name=etcd0
+      --data-dir=/etcd-data
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://postgres-etcd:2379
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://postgres-etcd:2380
+      --initial-cluster=etcd0=http://postgres-etcd:2380
+      --initial-cluster-token=postgres-mcp-etcd
+      --initial-cluster-state=new
+    volumes:
+      - patroni-etcd-data:/etcd-data
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  patroni-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    image: postgres-patroni:18.7
+    container_name: postgres-patroni-1
+    restart: unless-stopped
+    depends_on:
+      etcd:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8008:8008"
+    environment:
+      PATRONI_NAME: patroni-1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-1:5432
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD:?Set PATRONI_SUPERUSER_PASSWORD in .env}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD:?Set PATRONI_REPLICATION_PASSWORD in .env}
+    volumes:
+      - patroni-1-data:/var/lib/postgresql/patroni
+      - ./config/patroni.yml:/etc/patroni/patroni.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8008/liveness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: patroni
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "openmetrics_endpoint": "http://%%host%%:8008/metrics",
+            "namespace": "patroni",
+            "metrics": ["patroni_*"],
+            "timeout": 10,
+            "tags": ["service:patroni", "patroni_node:patroni-1", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-1"}]'
+
+  patroni-2:
+    image: postgres-patroni:18.7
+    container_name: postgres-patroni-2
+    restart: unless-stopped
+    depends_on:
+      etcd:
+        condition: service_healthy
+      patroni-1:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8009:8008"
+    environment:
+      PATRONI_NAME: patroni-2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-2:5432
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD:?Set PATRONI_SUPERUSER_PASSWORD in .env}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD:?Set PATRONI_REPLICATION_PASSWORD in .env}
+    volumes:
+      - patroni-2-data:/var/lib/postgresql/patroni
+      - ./config/patroni.yml:/etc/patroni/patroni.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8008/liveness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: patroni
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
+            "openmetrics_endpoint": "http://%%host%%:8008/metrics",
+            "namespace": "patroni",
+            "metrics": ["patroni_*"],
+            "timeout": 10,
+            "tags": ["service:patroni", "patroni_node:patroni-2", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"patroni","service":"patroni-2"}]'
+
+volumes:
+  postgres-data-v2:
+  pgbackrest-repo:
+  patroni-etcd-data:
+  patroni-1-data:
+  patroni-2-data:
+
+networks:
+  default:
+    name: unified-database-ecosystem-net
+    external: true

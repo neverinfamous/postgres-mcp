@@ -5,10 +5,10 @@
  */
 
 import { z } from "zod";
+import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
+// [AGENT-HINT]: Kcache*Schema exports are relaxed MCP-visibility schemas; strict runtime parsing (Kcache*InputSchema) lives in tools/kcache/{query,admin}.ts.
 
 /**
  * Schema for querying enhanced statistics with kcache data.
@@ -16,76 +16,79 @@ import { z } from "zod";
  */
 export const KcacheQueryStatsSchema = z.object({
   limit: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Maximum number of queries to return (default: 5, min: 1, max: 100).",
     ),
-  dbname: z.unknown().optional().describe("Filter by database name"),
-  username: z.unknown().optional().describe("Filter by username"),
+  dbname: z.string().optional().describe("Filter by database name"),
+  username: z.string().optional().describe("Filter by username"),
   orderBy: z
-    .unknown()
+    .string()
     .optional()
     .describe(
       "Order results by metric (default: total_time). Valid: total_time, cpu_time, reads, writes",
     ),
-  minCalls: z.unknown().optional().describe("Minimum call count to include"),
+  minCalls: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Minimum call count to include"),
   queryPreviewLength: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_top_cpu parameters.
+ * Schema for pg_kcache_top_cpu parameters.
  */
 export const KcacheTopCpuSchema = z.object({
   limit: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Number of top queries to return (default: 5, min: 1, max: 100).",
     ),
   queryPreviewLength: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_top_io parameters.
+ * Schema for pg_kcache_top_io parameters.
  */
 export const KcacheTopIoSchema = z.object({
-  type: z.unknown().optional().describe("I/O type to rank by (default: both)"),
-  ioType: z.unknown().optional().describe("Alias for type"),
+  type: z.string().optional().describe("I/O type to rank by (default: both)"),
+  ioType: z.string().optional().describe("Alias for type"),
   limit: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Number of top queries to return (default: 5, min: 1, max: 100).",
     ),
   queryPreviewLength: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -93,13 +96,13 @@ export const KcacheTopIoSchema = z.object({
  */
 export const KcacheDatabaseStatsSchema = z.object({
   database: z
-    .unknown()
+    .string()
     .optional()
     .describe("Database name (all databases if omitted)"),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
@@ -107,45 +110,46 @@ export const KcacheDatabaseStatsSchema = z.object({
  */
 export const KcacheResourceAnalysisSchema = z.object({
   queryId: z
-    .unknown()
+    .string()
     .optional()
     .describe("Specific query ID to analyze (all if omitted)"),
   threshold: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe("CPU/IO ratio threshold for classification (default: 0.5)"),
   limit: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Maximum number of queries to return (default: 5, min: 1, max: 100).",
     ),
-  minCalls: z.unknown().optional().describe("Minimum call count to include"),
+  minCalls: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Minimum call count to include"),
   queryPreviewLength: z
-    .unknown()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
-    .describe("If true, omits 0/empty fields to save output tokens"),
+    .describe("If true, omits zero-valued fields (0, '0', '0 bytes') to save output tokens (default: true)"),
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_create_extension parameters.
+ * Schema for pg_kcache_create_extension parameters.
  */
 export const KcacheCreateExtensionSchema = z.object({});
 
 /**
- * Base schema for MCP visibility - pg_kcache_reset parameters.
+ * Schema for pg_kcache_reset parameters.
  */
 export const KcacheResetSchema = z.object({});
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * Output schema for pg_kcache_create_extension
@@ -158,6 +162,7 @@ export const KcacheCreateExtensionOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_stat_kcache extension creation result");
 
 /**
@@ -176,6 +181,7 @@ export const KcacheQueryStatsOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Query statistics with OS-level metrics");
 
 /**
@@ -194,6 +200,7 @@ export const KcacheTopCpuOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Top CPU-consuming queries result");
 
 /**
@@ -216,6 +223,7 @@ export const KcacheTopIoOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Top I/O-consuming queries result");
 
 /**
@@ -231,6 +239,7 @@ export const KcacheDatabaseStatsOutputSchema = z
     count: z.number().optional().describe("Number of databases"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Database-level aggregated statistics");
 
 /**
@@ -258,6 +267,7 @@ export const KcacheResourceAnalysisOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Resource classification analysis result");
 
 /**
@@ -270,4 +280,5 @@ export const KcacheResetOutputSchema = z
     note: z.string().optional().describe("Additional note"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_stat_kcache reset result");

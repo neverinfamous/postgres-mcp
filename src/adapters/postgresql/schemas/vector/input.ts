@@ -1,34 +1,18 @@
 /**
  * postgres-mcp - pgvector Tool Schemas
  *
- * Input validation schemas for vector similarity search.
+ * Input validation schemas for vector search, indexing, clustering, optimization, reduction, and embedding.
  * Supports parameter smoothing: col -> column, tableName -> table
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import {
+  coerceNumber,
+  FiniteNumberArray,
+} from "./input-primitives.js";
 
-/**
- * Validates that an array contains only finite numbers (rejects Infinity, -Infinity, NaN).
- * Provides clear error message instead of confusing "expected number, received number".
- */
-export const FiniteNumberArray = z
-  .array(z.number())
-  .superRefine((arr: number[], ctx) => {
-    const invalidIndexes: number[] = arr
-      .map((n: number, i: number) => (Number.isFinite(n) ? -1 : i))
-      .filter((i: number) => i >= 0);
-
-    if (invalidIndexes.length > 0) {
-      const invalidValues = invalidIndexes
-        .map((i: number) => String(arr[i]))
-        .join(", ");
-      ctx.addIssue({
-        code: "custom",
-        message: `Vector contains invalid values at index ${invalidIndexes.join(", ")}: ${invalidValues}. Only finite numbers are allowed (no Infinity or NaN).`,
-      });
-    }
-  });
+export { FiniteNumberArray };
+export * from "./input-management.js";
 
 // Base schema for MCP exposure (shows all accepted parameters)
 export const VectorSearchSchemaBase = z.object({
@@ -36,8 +20,8 @@ export const VectorSearchSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Vector column name"),
   col: z.string().optional().describe("Alias for column"),
-  vector: FiniteNumberArray.optional().describe("Query vector"),
-  queryVector: FiniteNumberArray.optional().describe("Alias for vector"),
+  vector: z.array(z.number()).optional().describe("Query vector"),
+  queryVector: z.array(z.number()).optional().describe("Alias for vector"),
   metric: z.string().optional().describe("Distance metric"),
   limit: z.unknown().optional().describe("Number of results"),
   select: z
@@ -55,64 +39,102 @@ export const VectorSearchSchemaBase = z.object({
 });
 
 // Transformed schema with alias resolution and schema.table parsing
-export const VectorSearchSchema = VectorSearchSchemaBase.transform(
-  (data, ctx) => {
-    // Parse schema.table format (embedded schema takes priority over explicit schema param)
-    let resolvedTable = data.table ?? data.tableName ?? "";
-    let resolvedSchema = data.schema;
-    if (resolvedTable.includes(".")) {
-      const parts = resolvedTable.split(".");
-      resolvedSchema = parts[0] ?? data.schema ?? "public";
-      resolvedTable = parts[1] ?? resolvedTable;
-    }
-
-    const rawLimit = data.limit !== undefined ? Number(data.limit) : undefined;
-
+export const VectorSearchSchema = VectorSearchSchemaBase.extend({
+  vector: FiniteNumberArray.optional(),
+  queryVector: FiniteNumberArray.optional(),
+})
+  .superRefine((data, ctx) => {
+    const rawLimit =
+      data.limit !== undefined ? coerceNumber(data.limit) : undefined;
     if (
       rawLimit !== undefined &&
-      (!Number.isFinite(rawLimit) || rawLimit <= 0)
+      (typeof rawLimit !== "number" ||
+        !Number.isSafeInteger(rawLimit) ||
+        rawLimit <= 0 ||
+        rawLimit > 1000)
     ) {
       ctx.addIssue({
         code: "custom",
-        message: `limit must be a positive number, received: ${String(data.limit)}`,
+        message: `limit must be an integer between 1 and 1000, received: ${String(data.limit)}`,
         path: ["limit"],
       });
-      return z.NEVER;
+      return;
     }
 
-    // Resolve metric vs distanceMetric
-    const resolvedMetric =
-      data.metric ??
-      (data.distanceMetric === "cosine" ||
+    const validDistanceMetric =
+      data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
       data.distanceMetric === "inner_product"
         ? data.distanceMetric
-        : undefined);
-
-    if (data.distanceMetric && !resolvedMetric) {
+        : undefined;
+    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
       ctx.addIssue({
         code: "custom",
         message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product`,
         path: ["distanceMetric"],
       });
-      return z.NEVER;
+      return;
     }
+    const resolvedMetric = data.metric ?? validDistanceMetric;
+    if (
+      resolvedMetric !== undefined &&
+      resolvedMetric !== "cosine" &&
+      resolvedMetric !== "l2" &&
+      resolvedMetric !== "inner_product"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
+        path: ["metric"],
+      });
+    }
+  })
+  .transform((data) => {
+    let resolvedTable = data.table ?? data.tableName ?? "";
+    let resolvedSchema = data.schema;
+    // [INVARIANT]: Keep conflicting explicit schema and embedded schema.table intact so downstream OAuth scope authorization sees both.
+    if (resolvedTable.includes(".")) {
+      const parts = resolvedTable.split(".");
+      if (parts.length === 2 && parts[0] && parts[1]) {
+        if (resolvedSchema === undefined) {
+          resolvedSchema = parts[0];
+          resolvedTable = parts[1];
+        } else if (resolvedSchema === parts[0]) {
+          resolvedTable = parts[1];
+        }
+      }
+    }
+
+    const rawLimit =
+      data.limit !== undefined ? coerceNumber(data.limit) : undefined;
+    const validLimit =
+      typeof rawLimit === "number" &&
+      Number.isSafeInteger(rawLimit) &&
+      rawLimit > 0 &&
+      rawLimit <= 1000
+        ? rawLimit
+        : undefined;
+    const metricCandidate = data.metric ?? data.distanceMetric;
+    const resolvedMetric =
+      metricCandidate === "cosine" ||
+      metricCandidate === "l2" ||
+      metricCandidate === "inner_product"
+        ? metricCandidate
+        : undefined;
 
     return {
       table: resolvedTable,
       column: data.column ?? data.col ?? "",
       vector: data.vector ?? data.queryVector,
       metric: resolvedMetric,
-      limit: rawLimit,
+      limit: validLimit,
       select: data.select,
       where: data.where ?? data.filter,
       schema: resolvedSchema,
       excludeNull: data.excludeNull,
     };
-  },
-);
+  });
 
-// Base schema for MCP exposure
 export const VectorCreateIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -127,19 +149,19 @@ export const VectorCreateIndexSchemaBase = z.object({
     .optional()
     .describe("Skip if index already exists (default: false)"),
   lists: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("Number of lists for IVFFlat"),
   m: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("HNSW m parameter"),
   efConstruction: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("HNSW ef_construction parameter"),
   ef_construction: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("Alias for efConstruction"),
   schema: z.string().optional().describe("Database schema (default: public)"),
@@ -152,34 +174,55 @@ export const VectorCreateIndexSchemaBase = z.object({
   name: z.string().optional().describe("Alias for indexName"),
 });
 
-// Transformed schema with alias resolution
-export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.transform(
-  (data, ctx) => {
-    const resolvedType = data.type ?? data.method;
-
-    // Resolve metric vs distanceMetric
-    const resolvedMetric =
-      data.metric ??
-      (data.distanceMetric === "cosine" ||
+export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
+  lists: z.preprocess(coerceNumber, z.number().int().min(1).max(1_000_000).optional()),
+  m: z.preprocess(coerceNumber, z.number().int().min(2).max(100).optional()),
+  efConstruction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
+  ef_construction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
+})
+  .superRefine((data, ctx) => {
+    const validDistanceMetric =
+      data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
       data.distanceMetric === "inner_product"
         ? data.distanceMetric
-        : undefined);
-
-    if (data.distanceMetric && !resolvedMetric) {
+        : undefined;
+    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
       ctx.addIssue({
         code: "custom",
         message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product (distanceMetric)`,
         path: ["distanceMetric"],
       });
-      return z.NEVER;
+      return;
     }
+    const resolvedMetric = data.metric ?? validDistanceMetric;
+    if (
+      resolvedMetric !== undefined &&
+      resolvedMetric !== "cosine" &&
+      resolvedMetric !== "l2" &&
+      resolvedMetric !== "inner_product"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
+        path: ["metric"],
+      });
+    }
+  })
+  .transform((data) => {
+    const metricCandidate = data.metric ?? data.distanceMetric;
+    const resolvedMetric =
+      metricCandidate === "cosine" ||
+      metricCandidate === "l2" ||
+      metricCandidate === "inner_product"
+        ? metricCandidate
+        : "l2";
 
     return {
       table: data.table ?? data.tableName ?? "",
       column: data.column ?? data.col ?? "",
-      type: resolvedType,
-      metric: resolvedMetric ?? "l2",
+      type: data.type ?? data.method,
+      metric: resolvedMetric,
       ifNotExists: data.ifNotExists,
       lists: data.lists,
       m: data.m,
@@ -187,10 +230,8 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.transform(
       schema: data.schema,
       indexName: data.indexName ?? data.name,
     };
-  },
-);
+  });
 
-// Base schema exposure for MCP
 export const VectorCreateExtensionSchemaBase = z.object({
   schema: z
     .string()
@@ -202,6 +243,7 @@ export const VectorCreateExtensionSchemaBase = z.object({
 export const HybridSearchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
+  schema: z.string().optional().describe("Database schema (default: public)"),
   vectorColumn: z.string().optional().describe("Vector column"),
   vectorCol: z.string().optional().describe("Alias for vectorColumn"),
   vector_column: z.string().optional().describe("Alias for vectorColumn"),
@@ -210,26 +252,35 @@ export const HybridSearchSchemaBase = z.object({
   textColumn: z.string().optional().describe("Text column for FTS"),
   searchColumn: z.string().optional().describe("Alias for textColumn"),
   search_column: z.string().optional().describe("Alias for textColumn"),
-  vector: FiniteNumberArray.optional().describe("Query vector"),
-  queryVector: FiniteNumberArray.optional().describe("Alias for vector"),
-  query_vector: FiniteNumberArray.optional().describe("Alias for vector"),
+  vector: z.array(z.number()).optional().describe("Query vector"),
+  queryVector: z.array(z.number()).optional().describe("Alias for vector"),
+  query_vector: z.array(z.number()).optional().describe("Alias for vector"),
   textQuery: z.string().optional().describe("Text search query"),
   queryText: z.string().optional().describe("Alias for text search query"),
   query: z.string().optional().describe("Alias for text search query"),
   vectorWeight: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Weight for vector score (0-1, default: 0.5)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max results"),
+    .unknown()
+    .optional()
+    .describe("Max results (1-1000, default: 10)"),
   select: z
     .array(z.string())
     .optional()
     .describe("Columns to return (defaults to non-vector columns)"),
 });
 
-export const HybridSearchSchema = HybridSearchSchemaBase.transform((data) => ({
+export const HybridSearchSchema = HybridSearchSchemaBase.extend({
+  vector: FiniteNumberArray.optional(),
+  queryVector: FiniteNumberArray.optional(),
+  query_vector: FiniteNumberArray.optional(),
+  vectorWeight: z.preprocess(coerceNumber, z.number().min(0).max(1).optional()),
+  limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
+  schema: data.schema,
   vectorColumn:
     data.vectorColumn ??
     data.vector_column ??
@@ -250,57 +301,62 @@ export const PerformanceSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
-  testVector: FiniteNumberArray.optional().describe(
+  testVector: z.array(z.number()).optional().describe(
     "Test vector for benchmarking",
   ),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-export const PerformanceSchema = PerformanceSchemaBase.transform((data) => ({
+export const PerformanceSchema = PerformanceSchemaBase.extend({
+  testVector: FiniteNumberArray.optional(),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   testVector: data.testVector,
   schema: data.schema,
 }));
 
-// Management schemas
+// Clustering and index optimization schemas
 export const VectorClusterSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
   k: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Number of clusters"),
+    .unknown()
+    .optional()
+    .describe("Number of clusters (1-100)"),
   clusters: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Alias for k (number of clusters)"),
+    .unknown()
+    .optional()
+    .describe("Alias for k (number of clusters, 1-100)"),
   iterations: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max iterations (default: 10)"),
+    .unknown()
+    .optional()
+    .describe("Max iterations (1-100, default: 10)"),
   sampleSize: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Sample size for large tables"),
+    .unknown()
+    .optional()
+    .describe("Sample size for large tables (1-100000)"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-export const VectorClusterSchema = VectorClusterSchemaBase.transform((data) => {
-  const rawK = (data.k ?? data.clusters) as unknown;
-  const rawIterations = data.iterations as unknown;
-  const rawSampleSize = data.sampleSize as unknown;
-  return {
-    table: data.table ?? data.tableName ?? "",
-    column: data.column ?? data.col ?? "",
-    k: rawK != null ? Number(rawK) : undefined,
-    iterations: rawIterations != null ? Number(rawIterations) : undefined,
-    sampleSize: rawSampleSize != null ? Number(rawSampleSize) : undefined,
-    schema: data.schema,
-  };
-}).refine((data) => data.k !== undefined, {
-  message: "k (or clusters alias) is required",
+export const VectorClusterSchema = VectorClusterSchemaBase.extend({
+  k: z.preprocess(coerceNumber, z.number().int().min(1, { error: "k must be at least 1" }).max(100).optional()),
+  clusters: z.preprocess(coerceNumber, z.number().int().min(1, { error: "k must be at least 1" }).max(100).optional()),
+  iterations: z.preprocess(coerceNumber, z.number().int().min(1).max(100).optional()),
+  sampleSize: z.preprocess(coerceNumber, z.number().int().min(1).max(100_000).optional()),
+}).transform((data) => ({
+  table: data.table ?? data.tableName ?? "",
+  column: data.column ?? data.col ?? "",
+  k: data.k ?? data.clusters,
+  iterations: data.iterations,
+  sampleSize: data.sampleSize,
+  schema: data.schema,
+})).refine((data) => data.k !== undefined, {
+  error: "k (or clusters alias) is required",
 });
 
-// Management schemas
 export const IndexOptimizeSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -316,80 +372,3 @@ export const IndexOptimizeSchema = IndexOptimizeSchemaBase.transform(
     schema: data.schema,
   }),
 );
-
-export const VectorDimensionReduceSchemaBase = z.object({
-  vector: FiniteNumberArray.optional().describe(
-    "Vector to reduce (for direct mode)",
-  ),
-  table: z.string().optional().describe("Table name (for table mode)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().optional().describe("Vector column name (for table mode)"),
-  col: z.string().optional().describe("Alias for column"),
-  idColumn: z
-    .string()
-    .optional()
-    .describe("ID column to include in results (default: id)"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max rows to process (default: 5, max: 100)"),
-  targetDimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Target number of dimensions"),
-  target_dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Alias for targetDimensions"),
-  dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Alias for targetDimensions"),
-  seed: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Random seed for reproducibility"),
-  summarize: z
-    .boolean()
-    .optional()
-    .describe(
-      "Summarize reduced vectors to preview format in table mode (default: true)",
-    ),
-});
-
-export const VectorDimensionReduceSchema =
-  VectorDimensionReduceSchemaBase.transform((data) => {
-    const rawTarget = (data.targetDimensions ??
-      data.target_dimensions ??
-      data.dimensions) as unknown;
-    const rawLimit = data.limit as unknown;
-    const rawSeed = data.seed as unknown;
-    return {
-      ...data,
-      table: data.table ?? data.tableName,
-      column: data.column ?? data.col,
-      targetDimensions: rawTarget != null ? Number(rawTarget) : undefined,
-      limit: rawLimit != null ? Number(rawLimit) : undefined,
-      seed: rawSeed != null ? Number(rawSeed) : undefined,
-    };
-  }).refine((data) => data.targetDimensions !== undefined, {
-    message: "targetDimensions (or dimensions alias) is required",
-  });
-
-export const EmbedSchemaBase = z.object({
-  text: z.string().optional().describe("Text to embed"),
-  input: z.string().optional().describe("Alias for text"),
-  model: z
-    .string()
-    .optional()
-    .describe("Model name (ignored, for compatibility)"),
-  dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Vector dimensions (default: 384)"),
-  summarize: z
-    .boolean()
-    .optional()
-    .describe("Truncate embedding for display (default: true)"),
-});
-
-export const EmbedSchema = EmbedSchemaBase.transform((data) => ({
-  text: data.text ?? data.input,
-  model: data.model,
-  dimensions: data.dimensions,
-  summarize: data.summarize,
-}));

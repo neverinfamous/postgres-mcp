@@ -1,14 +1,10 @@
 /**
  * postgres-mcp - OAuth Scopes
  *
- * Scope definitions and utilities for PostgreSQL MCP OAuth 2.1.
+ * [INVARIANT]: Scope definitions and monotonic authorization utilities for PostgreSQL MCP OAuth 2.1.
  */
 
 import type { ToolGroup } from "../types/index.js";
-
-// =============================================================================
-// Scope Definitions
-// =============================================================================
 
 /**
  * Standard OAuth scopes for postgres-mcp
@@ -30,14 +26,14 @@ export const SCOPES = {
 export type StandardScope = (typeof SCOPES)[keyof typeof SCOPES];
 
 /**
- * All supported scopes including patterns
+ * All 4 static standard scopes (read, write, admin, full).
+ * Dynamic pattern scopes (db:{name}, schema:{name}, table:{schema}:{table}) are validated via SCOPE_PATTERNS.
  */
 export const ALL_SCOPES = [
   SCOPES.READ,
   SCOPES.WRITE,
   SCOPES.ADMIN,
   SCOPES.FULL,
-  // Pattern scopes: db:{name}, schema:{name}, table:{schema}:{table}
 ] as const;
 
 /**
@@ -50,16 +46,12 @@ export const BASE_SCOPES = ["read", "write", "admin", "full"] as const;
  */
 export const SCOPE_PATTERNS = {
   /** Database-specific access pattern: db:{name} */
-  DATABASE: /^db:([a-zA-Z0-9_-]+)$/,
+  DATABASE: /^db:([a-zA-Z0-9_$-]+)$/,
   /** Schema-specific access pattern: schema:{name} */
-  SCHEMA: /^schema:([a-zA-Z0-9_-]+)$/,
+  SCHEMA: /^schema:([a-zA-Z0-9_$-]+)$/,
   /** Table-specific access pattern: table:{schema}:{table} */
-  TABLE: /^table:([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)$/,
+  TABLE: /^table:([a-zA-Z0-9_$-]+):([a-zA-Z0-9_$-]+)$/,
 } as const;
-
-// =============================================================================
-// Tool Group to Scope Mapping
-// =============================================================================
 
 /**
  * Map PostgreSQL tool groups to required minimum scopes
@@ -104,8 +96,14 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
   // Role management (admin-level DBA operations)
   roles: SCOPES.ADMIN,
 
-  // Document Store (read base, write overrides for mutations)
+  // Document Store (read base, write/admin overrides for mutations)
   docstore: SCOPES.READ,
+
+  // Replication & Ecosystem integrations (read base, admin overrides for mutations)
+  replication: SCOPES.READ,
+  pgbouncer: SCOPES.READ,
+  patroni: SCOPES.READ,
+  pgbackrest: SCOPES.READ,
 
   // Code Mode (requires admin - can execute arbitrary operations)
   codemode: SCOPES.ADMIN,
@@ -114,13 +112,10 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
 /**
  * Per-tool scope overrides.
  *
- * The group-level mapping above is the default. These overrides raise
- * individual tools to the correct scope when the group default is too
- * permissive — most notably the `core` group, which contains both
- * read-only and destructive tools.
- *
- * BREAKING CHANGE: OAuth users with only `read` scope will lose access
- * to write/destructive core tools. They need `write` or `admin` scope.
+ * Overrides adjust individual tools above or below their group default
+ * (e.g. lowering read-only migration/backup/roles tools to `read` while
+ * raising mutating/destructive tools), with monotonic annotation floors
+ * enforced in `scope-map.ts`.
  */
 export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   // Core group — write operations
@@ -129,21 +124,75 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_create_index: SCOPES.WRITE,
   pg_upsert: SCOPES.WRITE,
   pg_batch_insert: SCOPES.WRITE,
+  pg_enable_versioning: SCOPES.WRITE,
+  pg_conditional_update: SCOPES.WRITE,
 
   // Core group — destructive operations
   pg_drop_table: SCOPES.ADMIN,
   pg_drop_index: SCOPES.ADMIN,
   pg_truncate: SCOPES.ADMIN,
+  pg_disable_versioning: SCOPES.ADMIN,
 
-  // Backup group — read-only audit tools (group default is admin)
+  // Schema group — write & destructive DDL operations
+  pg_create_schema: SCOPES.WRITE,
+  pg_drop_schema: SCOPES.ADMIN,
+  pg_create_view: SCOPES.WRITE,
+  pg_drop_view: SCOPES.ADMIN,
+  pg_create_sequence: SCOPES.WRITE,
+  pg_drop_sequence: SCOPES.ADMIN,
+
+  // JSONB group — mutating operations
+  pg_jsonb_set: SCOPES.WRITE,
+  pg_jsonb_insert: SCOPES.WRITE,
+  pg_jsonb_delete: SCOPES.WRITE,
+  pg_jsonb_strip_nulls: SCOPES.WRITE,
+
+  // Text group — index creation
+  pg_create_fts_index: SCOPES.WRITE,
+
+  // Vector group — extension & write operations
+  pg_vector_create_extension: SCOPES.ADMIN,
+  pg_vector_add_column: SCOPES.WRITE,
+  pg_vector_insert: SCOPES.WRITE,
+  pg_vector_batch_insert: SCOPES.WRITE,
+  pg_vector_create_index: SCOPES.WRITE,
+
+  // PostGIS group — extension & write operations
+  pg_postgis_create_extension: SCOPES.ADMIN,
+  pg_geometry_column: SCOPES.WRITE,
+  pg_spatial_index: SCOPES.WRITE,
+
+  // Citext / Ltree / Pgcrypto / Kcache extension & mutating tools
+  pg_citext_create_extension: SCOPES.ADMIN,
+  pg_citext_convert_column: SCOPES.WRITE,
+  pg_ltree_create_extension: SCOPES.ADMIN,
+  pg_ltree_convert_column: SCOPES.WRITE,
+  pg_ltree_create_index: SCOPES.WRITE,
+  pg_pgcrypto_create_extension: SCOPES.ADMIN,
+  pg_kcache_create_extension: SCOPES.ADMIN,
+  pg_kcache_reset: SCOPES.ADMIN,
+
+  // Migration group — arbitrary SQL apply/rollback require admin; read queries require read
+  pg_migration_apply: SCOPES.ADMIN,
+  pg_migration_rollback: SCOPES.ADMIN,
+  pg_migration_history: SCOPES.READ,
+  pg_migration_status: SCOPES.READ,
+
+  // Backup group — read-only export/audit tools (group default is admin)
+  pg_copy_export: SCOPES.READ,
   pg_audit_list_backups: SCOPES.READ,
   pg_audit_diff_backup: SCOPES.READ,
+
+  // Admin group — non-destructive write override matching SECURITY.md & requiredScopes
+  pg_append_insight: SCOPES.WRITE,
 
   // Security group — admin-level tools
   pg_security_encryption_status: SCOPES.ADMIN,
   pg_security_user_privileges: SCOPES.ADMIN,
   pg_security_audit: SCOPES.ADMIN,
   pg_security_firewall_rules: SCOPES.ADMIN,
+  pg_security_firewall_status: SCOPES.ADMIN,
+  pg_security_ssl_status: SCOPES.ADMIN,
 
   // Roles group — read-only inspection tools
   pg_role_list: SCOPES.READ,
@@ -157,13 +206,29 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_doc_drop_collection: SCOPES.ADMIN,
   pg_doc_add: SCOPES.WRITE,
   pg_doc_modify: SCOPES.WRITE,
-  pg_doc_remove: SCOPES.WRITE,
+  pg_doc_remove: SCOPES.ADMIN,
   pg_doc_create_index: SCOPES.WRITE,
-};
 
-// =============================================================================
-// Scope Utilities
-// =============================================================================
+  // PgBouncer group — admin control commands
+  pg_bouncer_reload: SCOPES.ADMIN,
+  pg_bouncer_pause: SCOPES.ADMIN,
+  pg_bouncer_resume: SCOPES.ADMIN,
+  pg_bouncer_reconnect: SCOPES.ADMIN,
+
+  // Patroni group — HA cluster control commands
+  pg_patroni_switchover: SCOPES.ADMIN,
+  pg_patroni_failover: SCOPES.ADMIN,
+  pg_patroni_reinitialize: SCOPES.ADMIN,
+  pg_patroni_pause: SCOPES.ADMIN,
+  pg_patroni_resume: SCOPES.ADMIN,
+
+  // pgBackRest group — backup lifecycle & PITR restore
+  pg_backrest_backup: SCOPES.ADMIN,
+  pg_backrest_expire: SCOPES.ADMIN,
+  pg_backrest_stanza_create: SCOPES.ADMIN,
+  pg_backrest_stanza_upgrade: SCOPES.ADMIN,
+  pg_backrest_restore: SCOPES.ADMIN,
+};
 
 /**
  * Parse scope string into array
@@ -180,12 +245,10 @@ export function hasScope(
   grantedScopes: string[],
   requiredScope: string,
 ): boolean {
-  // Full scope grants everything
   if (grantedScopes.includes(SCOPES.FULL)) {
     return true;
   }
 
-  // Direct match
   if (grantedScopes.includes(requiredScope)) {
     return true;
   }
@@ -231,7 +294,9 @@ export function hasAllScopes(
  * Get the required scope for a tool group
  */
 export function getScopeForToolGroup(group: ToolGroup): StandardScope {
-  return TOOL_GROUP_SCOPES[group] ?? SCOPES.READ;
+  return Object.hasOwn(TOOL_GROUP_SCOPES, group)
+    ? TOOL_GROUP_SCOPES[group]
+    : SCOPES.ADMIN;
 }
 
 /**
@@ -241,7 +306,6 @@ export function hasDatabaseScope(
   grantedScopes: string[],
   database: string,
 ): boolean {
-  // Full or admin grants all databases
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -249,7 +313,6 @@ export function hasDatabaseScope(
     return true;
   }
 
-  // Check for db:{name} pattern
   const dbScope = `db:${database}`;
   return grantedScopes.includes(dbScope);
 }
@@ -261,7 +324,6 @@ export function hasSchemaScope(
   grantedScopes: string[],
   schema: string,
 ): boolean {
-  // Full or admin grants all schemas
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -269,7 +331,6 @@ export function hasSchemaScope(
     return true;
   }
 
-  // Check for schema:{name} pattern
   const schemaScope = `schema:${schema}`;
   return grantedScopes.includes(schemaScope);
 }
@@ -282,7 +343,6 @@ export function hasTableScope(
   schema: string,
   table: string,
 ): boolean {
-  // Full or admin grants all tables
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -290,12 +350,10 @@ export function hasTableScope(
     return true;
   }
 
-  // Check for schema:{name} scope (grants access to all tables in schema)
   if (hasSchemaScope(grantedScopes, schema)) {
     return true;
   }
 
-  // Check for table:{schema}:{table} pattern
   const tableScope = `table:${schema}:${table}`;
   return grantedScopes.includes(tableScope);
 }

@@ -415,3 +415,21 @@ test.describe("Zod Sweep: Minor Extensions & Monitoring", () => {
     });
   }
 });
+
+// =============================================================================
+// Patroni Group (tools with required params)
+// =============================================================================
+
+test.describe("Zod Sweep: Patroni", () => {
+  const tools = [
+    "pg_patroni_switchover",
+    "pg_patroni_failover",
+    "pg_patroni_reinitialize",
+  ];
+
+  for (const tool of tools) {
+    test(`${tool}({}) → handler error`, async ({}, testInfo) => {
+      await assertZodHandlerError(getBaseURL(testInfo), tool);
+    });
+  }
+});

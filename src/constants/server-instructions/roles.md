@@ -34,7 +34,7 @@ PostgreSQL role CRUD, privilege management, membership, session control, and row
 const roles = await pg.roles.list();
 
 // Create a login role
-await pg.roles.create({ name: "webapp", login: true, password: "secure123" });
+await pg.roles.create({ name: "webapp", login: true, password: "<STRONG_PASSWORD>" });
 
 // Create a group role
 await pg.roles.create({ name: "readonly" });
@@ -67,6 +67,6 @@ await pg.roles.set({ reset: true }); // restore original
 
 ## Permissions
 
-- `pg_role_list`, `pg_role_attributes`, `pg_role_grants`, `pg_user_roles`, `pg_role_rls_policies`: Require **read** scope
+- `pg_role_list`, `pg_role_attributes`, `pg_role_grants`, `pg_user_roles`, `pg_role_rls_policies`: Require **read** scope (fail closed under `db:{name}` without `admin`/`full`)
 - `pg_role_create`, `pg_role_drop`, `pg_role_grant`, `pg_role_assign`, `pg_role_revoke`, `pg_role_set`, `pg_role_rls_enable`: Require **admin** scope
-- All tools perform existence checks (P154) before executing mutations
+- All tools perform existence checks before executing mutations

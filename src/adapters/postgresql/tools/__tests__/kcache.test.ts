@@ -65,20 +65,22 @@ describe("Kcache Tools", () => {
 
   describe("pg_kcache_query_stats", () => {
     it("should return query stats with CPU/IO metrics", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [
-          {
-            queryid: "12345",
-            query_preview: "SELECT * FROM users",
-            calls: 100,
-            total_time_ms: 5000,
-            user_time: 2.5,
-            system_time: 0.5,
-            reads: 1024000,
-            writes: 512000,
-          },
-        ],
-      });
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              queryid: "12345",
+              query_preview: "SELECT * FROM users WHERE email = 'a@b.com'",
+              calls: 100,
+              total_time_ms: 5000,
+              user_time: 2.5,
+              system_time: 0.5,
+              reads: 1024000,
+              writes: 512000,
+            },
+          ],
+        });
 
       const tool = findTool("pg_kcache_query_stats");
       const result = (await tool!.handler({}, mockContext)) as {
@@ -89,6 +91,10 @@ describe("Kcache Tools", () => {
 
       expect(result.count).toBe(1);
       expect(result.orderBy).toBe("total_time");
+      const firstQuery = result.queries[0] as { query_preview?: string };
+      expect(firstQuery.query_preview).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT \* FROM users WHERE email = '\*\*\*'\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+      );
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("pg_stat_kcache()"),
         [],
@@ -197,6 +203,10 @@ describe("Kcache Tools", () => {
 
       expect(result.queries).toHaveLength(1);
       expect(result.description).toContain("CPU");
+      const topCpuRow = result.queries[0] as { query_preview?: string };
+      expect(topCpuRow.query_preview).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT complex_function\(\)\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+      );
     });
 
     it("should apply custom limit", async () => {
@@ -228,7 +238,7 @@ describe("Kcache Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
-        expect.stringContaining("LEFT(s.query, 200)"),
+        expect.stringContaining("LEFT(s.query, 456)"),
       );
     });
   });
@@ -325,7 +335,7 @@ describe("Kcache Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
-        expect.stringContaining("LEFT(s.query, 300)"),
+        expect.stringContaining("LEFT(s.query, 556)"),
       );
     });
   });
@@ -402,9 +412,7 @@ describe("Kcache Tools", () => {
     it("should classify queries as CPU-bound or I/O-bound", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 3 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
           {
@@ -412,18 +420,21 @@ describe("Kcache Tools", () => {
             resource_classification: "CPU-bound",
             cpu_time: 10,
             io_bytes: 1000,
+            _total_count: 3,
           },
           {
             queryid: "2",
             resource_classification: "I/O-bound",
             cpu_time: 1,
             io_bytes: 10000000,
+            _total_count: 3,
           },
           {
             queryid: "3",
             resource_classification: "Balanced",
             cpu_time: 5,
             io_bytes: 5000000,
+            _total_count: 3,
           },
         ],
       });
@@ -494,15 +505,13 @@ describe("Kcache Tools", () => {
     it("should recommend I/O optimization when I/O-bound > CPU-bound", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 4 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "CPU-bound" },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "CPU-bound", _total_count: 4 },
         ],
       });
 
@@ -520,14 +529,12 @@ describe("Kcache Tools", () => {
     it("should recommend balanced optimization when workload is balanced", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 3 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { resource_classification: "Balanced" },
-          { resource_classification: "Balanced" },
-          { resource_classification: "Balanced" },
+          { resource_classification: "Balanced", _total_count: 3 },
+          { resource_classification: "Balanced", _total_count: 3 },
+          { resource_classification: "Balanced", _total_count: 3 },
         ],
       });
 
@@ -744,7 +751,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in top_cpu", async () => {
@@ -754,7 +761,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in top_io", async () => {
@@ -764,7 +771,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in resource_analysis", async () => {
@@ -774,7 +781,66 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
+    });
+
+    it("should reject non-safe integers, invalid minCalls, and threshold reciprocal overflow", async () => {
+      const statsTool = findTool("pg_kcache_query_stats")!;
+      for (const bad of [
+        { minCalls: -5 },
+        { minCalls: 1.5 },
+        { minCalls: 1e20 },
+        { limit: 1e20 },
+        { queryPreviewLength: 1e20 },
+      ]) {
+        const res = (await statsTool.handler(bad, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+
+      const analysisTool = findTool("pg_kcache_resource_analysis")!;
+      for (const bad of [
+        { minCalls: -1 },
+        { minCalls: 1.5 },
+        { minCalls: 1e20 },
+        { limit: 1e20 },
+        { queryPreviewLength: 1e20 },
+        { threshold: 1e-320 },
+      ]) {
+        const res = (await analysisTool.handler(bad, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+    });
+
+    it("should reject limit outside 1..100 and accept limit 100 across all 4 kcache tools", async () => {
+      const toolNames = [
+        "pg_kcache_query_stats",
+        "pg_kcache_top_cpu",
+        "pg_kcache_top_io",
+        "pg_kcache_resource_analysis",
+      ];
+      for (const name of toolNames) {
+        const tool = findTool(name)!;
+        for (const invalidLimit of [0, 101, 1.5]) {
+          const res = (await tool.handler(
+            { limit: invalidLimit },
+            mockContext,
+          )) as { success: boolean };
+          expect(res.success, `${name} limit=${String(invalidLimit)}`).toBe(
+            false,
+          );
+        }
+        mockAdapter.executeQuery
+          .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] })
+          .mockResolvedValueOnce({ rows: [] });
+        const okRes = (await tool.handler({ limit: 100 }, mockContext)) as {
+          success: boolean;
+        };
+        expect(okRes.success, `${name} limit=100`).toBe(true);
+      }
     });
   });
 });

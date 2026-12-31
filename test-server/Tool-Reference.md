@@ -1,14 +1,14 @@
 # Tool Reference
 
-Complete reference of all **278 tools** organized by their 25 tool groups. Each group automatically includes Code Mode (`pg_execute_code`) for token-efficient operations.
+Complete reference of all **320 tools** organized by their 29 tool groups. Workload meta-groups and blacklist filters automatically include Code Mode (`pg_execute_code`) for token-efficient operations (add `,codemode` explicitly when whitelisting raw groups).
 
-> Use [Tool Filtering](Tool-Filtering) to select the groups you need. See [Code Mode](Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
+> Use [Tool Filtering](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering) to select the groups you need. See [Code Mode](https://github.com/neverinfamous/postgres-mcp/wiki/Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
 
 ---
 
 ## codemode (1 tool)
 
-Sandboxed JavaScript execution that exposes all 25 tool groups through the `pg.*` API.
+Sandboxed JavaScript execution that exposes all 28 underlying tool groups (319 tools) through the `pg.*` API.
 
 | Tool              | Description                                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -16,32 +16,36 @@ Sandboxed JavaScript execution that exposes all 25 tool groups through the `pg.*
 
 ---
 
-## core (20 tools + Code Mode)
+## core (24 tools + Code Mode)
 
-Read/write queries, table and index management, object discovery, health analysis, and convenience operations.
+Read/write queries (with cursor pagination & MCP progress streaming), optimistic concurrency control (OCC), table and index management, object discovery, health analysis, and convenience operations.
 
 | Tool                          | Description                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `pg_read_query`               | Execute a read-only SQL query (SELECT, WITH). Returns rows as JSON. Supports `transactionId`.               |
+| `pg_read_query`               | Execute a read-only SQL query (SELECT, WITH). Supports `transactionId`, `limit`/`cursor` pagination, and `stream`/`chunkSize` progress streaming. |
 | `pg_write_query`              | Execute a write SQL query (INSERT, UPDATE, DELETE). Returns affected row count. Supports `transactionId`.   |
 | `pg_list_tables`              | List all tables, views, and materialized views with metadata. Use `limit` to restrict results.              |
 | `pg_describe_table`           | Get detailed table structure including columns, types, and constraints. For tables/views only.              |
 | `pg_create_table`             | Create a new table with specified columns and constraints. Supports composite primary keys.                 |
 | `pg_drop_table`               | Drop a table from the database. Supports `IF EXISTS` and `CASCADE`.                                         |
 | `pg_get_indexes`              | List indexes with usage statistics. When table is omitted, lists all database indexes.                      |
-| `pg_create_index`             | Create an index on a table. Supports btree, hash, gin, gist, brin index types.                              |
+| `pg_create_index`             | Create an index on a table. Supports btree, hash, gin, gist, spgist, brin, hnsw, and ivfflat index types.   |
 | `pg_drop_index`               | Drop an index. Supports `IF EXISTS`, `CASCADE`, and `CONCURRENTLY` options.                                 |
-| `pg_list_objects`             | List database objects filtered by type (table, view, function, sequence, index, trigger).                   |
-| `pg_object_details`           | Get detailed metadata for a specific database object (table, view, function, sequence, index).              |
+| `pg_list_objects`             | List database objects filtered by type (table, view, materialized_view, function, procedure, sequence, index, trigger).                   |
+| `pg_object_details`           | Get detailed metadata for a specific database object (table, view, materialized_view, partitioned_table, function, sequence, index).       |
 | `pg_list_extensions`          | List installed PostgreSQL extensions with versions.                                                         |
 | `pg_analyze_db_health`        | Comprehensive database health analysis including cache hit ratio, bloat, replication, and connection stats. |
 | `pg_analyze_workload_indexes` | Analyze database workload using `pg_stat_statements` to recommend missing indexes.                          |
 | `pg_analyze_query_indexes`    | Analyze a specific query for index recommendations using EXPLAIN ANALYZE.                                   |
-| `pg_upsert`                   | Insert a row or update if it already exists (INSERT … ON CONFLICT DO UPDATE).                               |
-| `pg_batch_insert`             | Insert multiple rows in a single statement. More efficient than individual inserts.                         |
+| `pg_upsert`                   | Insert a row or update if it already exists (INSERT … ON CONFLICT DO UPDATE). Supports `transactionId`.     |
+| `pg_batch_insert`             | Insert multiple rows in a single statement. More efficient than individual inserts. Supports `transactionId`. |
 | `pg_count`                    | Count rows in a table, optionally filtered by a WHERE clause.                                               |
 | `pg_exists`                   | Check whether rows exist in a table, optionally filtered by a WHERE clause.                                 |
 | `pg_truncate`                 | Truncate a table. Supports `CASCADE` and `RESTART IDENTITY`.                                                |
+| `pg_enable_versioning`        | Enable optimistic concurrency control on a table by adding `_version` and a `BEFORE UPDATE` increment trigger. |
+| `pg_disable_versioning`       | Disable optimistic concurrency control on a table by dropping the OCC trigger, function, and optionally `_version`. |
+| `pg_check_version`            | Read the current integer optimistic concurrency version for a uniquely filtered row.                         |
+| `pg_conditional_update`       | Atomically update a row only when its version matches `expectedVersion`, returning recoverable `VERSION_CONFLICT` on mismatch. |
 
 ---
 
@@ -97,13 +101,13 @@ Full-text search, trigram similarity, fuzzy matching, and text normalization.
 
 | Tool                    | Description                                                                                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pg_text_search`        | Full-text search using tsvector and tsquery.                                                                                                           |
-| `pg_text_rank`          | Get relevance ranking for full-text search results. Returns matching rows only with rank score.                                                        |
+| `pg_text_search`        | Full-text search using tsvector and tsquery with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. |
+| `pg_text_rank`          | Get relevance ranking for full-text search results (matching rows only with rank score), with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. |
 | `pg_trigram_similarity` | Find similar strings using pg_trgm trigram matching. Returns similarity score (0–1). Default threshold 0.3; use lower (e.g., 0.1) for partial matches. |
 | `pg_fuzzy_match`        | Fuzzy string matching using fuzzystrmatch extension. Levenshtein (default): returns distance. Soundex/metaphone: returns phonetic code.                |
 | `pg_regexp_match`       | Match text using POSIX regular expressions.                                                                                                            |
 | `pg_like_search`        | Search text using LIKE patterns. Case-insensitive (ILIKE) by default.                                                                                  |
-| `pg_text_headline`      | Generate highlighted snippets from full-text search matches. Use `select` param for stable row identification.                                         |
+| `pg_text_headline`      | Generate highlighted snippets from full-text search matches with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. Use `select` param for stable row identification. |
 | `pg_create_fts_index`   | Create a GIN index for full-text search on a column.                                                                                                   |
 | `pg_text_normalize`     | Remove accent marks (diacritics) from text using the `unaccent` extension. Does not lowercase or trim.                                                 |
 | `pg_text_sentiment`     | Perform basic sentiment analysis on text using keyword matching.                                                                                       |
@@ -127,7 +131,7 @@ Query analysis, execution plans, statistics, index recommendations, diagnostics,
 | `pg_stat_statements`               | Get query statistics from `pg_stat_statements` (requires extension).                                                                                                                |
 | `pg_stat_activity`                 | Get currently running queries and connections.                                                                                                                                      |
 | `pg_locks`                         | View current lock information.                                                                                                                                                      |
-| `pg_bloat_check`                   | Check for table and index bloat. Returns tables with dead tuples.                                                                                                                   |
+| `pg_bloat_check`                   | Check for table bloat. Returns tables with dead tuples.                                                                                                                             |
 | `pg_cache_hit_ratio`               | Get buffer cache hit ratio statistics.                                                                                                                                              |
 | `pg_seq_scan_tables`               | Find tables with high sequential scan counts (potential missing indexes). Default `minScans: 10`.                                                                                   |
 | `pg_index_recommendations`         | Suggest missing indexes based on table statistics or query analysis. When `sql` is provided and HypoPG is installed, creates hypothetical indexes to measure potential improvement. |
@@ -146,9 +150,9 @@ Query analysis, execution plans, statistics, index recommendations, diagnostics,
 
 ---
 
-## admin (11 tools + Code Mode)
+## admin (13 tools + Code Mode)
 
-Database maintenance — vacuum, analyze, reindex, and configuration management.
+Database maintenance — vacuum, analyze, reindex, runtime MCP server configuration, and structured audit trail search.
 
 | Tool                   | Description                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -161,28 +165,102 @@ Database maintenance — vacuum, analyze, reindex, and configuration management.
 | `pg_reload_conf`       | Reload PostgreSQL configuration without restart.                                                                                                     |
 | `pg_set_config`        | Set a configuration parameter for the current session.                                                                                               |
 | `pg_reset_stats`       | Reset statistics counters (requires superuser).                                                                                                      |
-| `pg_cluster`           | Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables.                                    |
+| `pg_cluster`           | Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables. When schema is specified, table is required. |
 | `pg_append_insight`    | Append a business insight to the in-memory insights memo. Accessible via `postgres://insights` resource. Returns `{success, insightCount, message}`. |
+| `pg_server_config`     | Inspect redacted runtime MCP server settings (`get`) or dynamically update safe runtime flags (`set`: `logLevel`).                                    |
+| `pg_audit_search`      | Search and paginate structured MCP audit logs via the `SystemDb` SQLite sidecar (or JSONL fallback) by tool, category, outcome, requestId, or keyword. |
 
 ---
 
-## monitoring (11 tools + Code Mode)
+## monitoring (9 tools + Code Mode)
 
-Real-time database monitoring — sizes, connections, replication, capacity, and alerting.
+Real-time database monitoring — sizes, connections, settings, capacity, and alerting.
 
 | Tool                        | Description                                                                                                                                                  |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pg_database_size`          | Get the size of a database.                                                                                                                                  |
 | `pg_table_sizes`            | Get sizes of all tables with indexes and total.                                                                                                              |
 | `pg_connection_stats`       | Get connection statistics by database and state.                                                                                                             |
-| `pg_replication_status`     | Check replication status and lag.                                                                                                                            |
 | `pg_server_version`         | Get PostgreSQL server version information.                                                                                                                   |
 | `pg_show_settings`          | Show current PostgreSQL configuration settings. Filter by name pattern or exact setting name.                                                                |
 | `pg_uptime`                 | Get server uptime and startup time.                                                                                                                          |
-| `pg_recovery_status`        | Check if server is in recovery mode (replica).                                                                                                               |
 | `pg_capacity_planning`      | Analyze database growth trends and provide capacity planning forecasts. Growth estimates are based on `pg_stat_user_tables` counters since last stats reset. |
-| `pg_resource_usage_analyze` | Analyze current resource usage including CPU, memory, and I/O patterns.                                                                                      |
+| `pg_system_health`          | Analyze current system health and resource usage including CPU, memory, and I/O patterns.                                                                    |
 | `pg_alert_threshold_set`    | Get recommended alert thresholds for monitoring key database metrics. Informational only — does not configure alerts in PostgreSQL itself.                   |
+
+---
+
+## replication (7 tools + Code Mode)
+
+PostgreSQL streaming replication, recovery state, lag metrics, replication slots, WAL/archiver status, WAL receiver, and logical replication.
+
+| Tool                      | Description                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `pg_replication_status`   | Check replication status and lag (primary replicas or replica recovery lag).                                 |
+| `pg_recovery_status`      | Check if server is in recovery mode (replica) and last WAL replay timestamp.                                 |
+| `pg_replication_lag`      | Detailed byte and time lag per replica (primary) or replay lag (replica).                                    |
+| `pg_replication_slots`    | Inspect physical and logical replication slots with retained WAL size and active state.                      |
+| `pg_wal_status`           | Inspect current WAL LSN/file, `pg_stat_wal` counters, and `pg_stat_archiver` health.                         |
+| `pg_wal_receiver`         | Inspect standby WAL receiver state from `pg_stat_wal_receiver` with credential-redacted `conninfo`.          |
+| `pg_logical_replication`  | List logical publications and subscriptions with credential-redacted `subconninfo`.                          |
+
+---
+
+## pgbouncer (11 tools + Code Mode)
+
+Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + guarded `RELOAD`/`PAUSE`/`RESUME`/`RECONNECT`). Requires `--pgbouncer` / `PGBOUNCER_URL` (or `--pgbouncer-host` / `PGBOUNCER_HOST`).
+
+| Tool                    | Description                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `pg_bouncer_pools`      | Show active/waiting client and server pool counts (`SHOW POOLS`).                       |
+| `pg_bouncer_stats`      | Show per-database query, transaction, and traffic stats (`SHOW STATS`).                 |
+| `pg_bouncer_clients`    | List connected PgBouncer client sessions (`SHOW CLIENTS`).                              |
+| `pg_bouncer_servers`    | List backend PostgreSQL server connections (`SHOW SERVERS`).                            |
+| `pg_bouncer_databases`  | List configured PgBouncer databases and pool sizes (`SHOW DATABASES`).                  |
+| `pg_bouncer_lists`      | Show PgBouncer internal lists, memory, and version (`SHOW LISTS`/`MEM`/`VERSION`).      |
+| `pg_bouncer_config`     | Show active PgBouncer configuration with sensitive keys redacted (`SHOW CONFIG`; pass `pattern` for case-insensitive key-substring filtering to avoid ~15K-token unfiltered output). |
+| `pg_bouncer_reload`     | Reload PgBouncer configuration (`RELOAD`, admin scope).                                 |
+| `pg_bouncer_pause`      | Pause client queries for a database or all databases (`PAUSE`, admin scope).            |
+| `pg_bouncer_resume`     | Resume paused client queries (`RESUME`, admin scope).                                   |
+| `pg_bouncer_reconnect`  | Reconnect backend server connections (`RECONNECT`, admin scope).                        |
+
+---
+
+## patroni (10 tools + Code Mode)
+
+Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume). Requires `--patroni-url` / `PATRONI_URL` (or `--patroni-urls` / `PATRONI_URLS`).
+
+| Tool                       | Description                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| `pg_patroni_status`        | Get local Patroni node status (`GET /patroni`).                                              |
+| `pg_patroni_cluster`       | List cluster members, roles, timelines, and lag (`GET /cluster`).                            |
+| `pg_patroni_health`        | Evaluate Patroni health endpoints (`/health`, `/primary`, `/replica`, `/readiness`, `/liveness`). |
+| `pg_patroni_config`        | Fetch dynamic DCS cluster configuration with secrets redacted (`GET /config`).               |
+| `pg_patroni_history`       | Retrieve Patroni failover timeline history (`GET /history`).                                 |
+| `pg_patroni_switchover`    | Perform a planned leader switchover (`POST /switchover`, admin scope).                       |
+| `pg_patroni_failover`      | Force an emergency failover (`POST /failover`, requires `confirm: true`, admin scope).       |
+| `pg_patroni_reinitialize`  | Reinitialize a lagging/diverged replica (`POST /reinitialize`, requires `confirm: true`, admin scope). |
+| `pg_patroni_pause`         | Enable Patroni maintenance mode (`PATCH /config`, `pause: true`, admin scope).               |
+| `pg_patroni_resume`        | Resume Patroni automatic failover (`PATCH /config`, `pause: false`, admin scope).            |
+
+---
+
+## pgbackrest (10 tools + Code Mode)
+
+Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verification, backup/expire/stanza lifecycle, and triple-gated PITR restore). Requires opt-in pgBackRest CLI config (e.g., `--pgbackrest-stanza` / `PGBACKREST_STANZA` or `--pgbackrest-config`).
+
+| Tool                        | Description                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `pg_backrest_info`          | Return parsed JSON stanza, archive, and backup metadata (`pgbackrest --output=json info`).              |
+| `pg_backrest_check`         | Validate PostgreSQL and archive configuration for a stanza (`pgbackrest check`).                        |
+| `pg_backrest_verify`        | Verify repository backup and WAL archive checksums (`pgbackrest verify`).                               |
+| `pg_backrest_version`       | Report installed pgBackRest CLI version (`pgbackrest version`).                                         |
+| `pg_backrest_archive_status` | Inspect pgBackRest WAL archive status and retention summary (`pgbackrest --output=json info`).          |
+| `pg_backrest_backup`        | Execute a `full`, `diff`, or `incr` pgBackRest backup (admin scope).                                    |
+| `pg_backrest_expire`        | Run backup retention expiration (`pgbackrest expire`, admin scope).                                     |
+| `pg_backrest_restore`       | Plan (`dryRun: true` default) or execute triple-gated PITR restore (`--allow-pgbackrest-restore`, `confirm: true`, `ALLOWED_IO_ROOTS` `targetPath`; admin scope). |
+| `pg_backrest_stanza_create` | Initialize a new pgBackRest stanza (`stanza-create`, admin scope).                                      |
+| `pg_backrest_stanza_upgrade` | Upgrade an existing stanza after major PG upgrade (`stanza-upgrade`, admin scope).                      |
 
 ---
 
@@ -192,9 +270,9 @@ Backup and restore — pg_dump, COPY, backup planning, restore validation, and a
 
 | Tool                          | Description                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_dump_table`               | Generate DDL for a table or sequence. Returns CREATE TABLE for tables, CREATE SEQUENCE for sequences.                                                       |
+| `pg_dump_table`               | Generate DDL (and optional `includeData` `insertStatements`) for a table or sequence (`100 KB` cap with `truncated` flag, per-response nonce-fenced). |
 | `pg_dump_schema`              | Get the `pg_dump` command for a schema or database.                                                                                                         |
-| `pg_copy_export`              | Export query results using COPY TO. Use `query`/`sql` for custom query or `table` for SELECT \*.                                                            |
+| `pg_copy_export`              | Export query results using COPY TO (`50,000`-character output truncation ceiling). Use `query`/`sql` for custom query or `table` for SELECT \*. |
 | `pg_copy_import`              | Generate COPY FROM command for importing data.                                                                                                              |
 | `pg_create_backup_plan`       | Generate a backup strategy recommendation with cron schedule.                                                                                               |
 | `pg_restore_command`          | Generate `pg_restore` command for restoring backups.                                                                                                        |
@@ -222,9 +300,9 @@ DDL management for schemas, views, sequences, functions, triggers, and constrain
 | `pg_list_views`       | List all views and materialized views.                                                                                              |
 | `pg_create_view`      | Create a view or materialized view.                                                                                                 |
 | `pg_drop_view`        | Drop a view or materialized view. Supports `IF EXISTS` and `CASCADE`.                                                               |
-| `pg_list_functions`   | List user-defined functions with optional filtering. Use `exclude` (array) to filter out extension functions. Default `limit: 500`. |
+| `pg_list_functions`   | List user-defined functions with optional filtering. Use `exclude` (array) to filter out extension functions. Default `limit: 50` (max `10000`). |
 | `pg_list_triggers`    | List all triggers.                                                                                                                  |
-| `pg_list_constraints` | List table constraints (primary keys, foreign keys, unique, check).                                                                 |
+| `pg_list_constraints` | List table constraints (primary keys, foreign keys, unique, check, exclusion).                                                      |
 
 ---
 
@@ -234,7 +312,7 @@ Read-only schema analysis — dependency graphs, cascade simulation, snapshots, 
 
 | Tool                     | Description                                                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_dependency_graph`    | Get the full foreign key dependency graph with cascade paths, row counts, circular dependency detection, and severity assessment.                          |
+| `pg_dependency_graph`    | Get the full foreign key dependency graph with row counts and circular dependency detection.                                                             |
 | `pg_topological_sort`    | Get tables in safe DDL execution order. `create` direction: dependencies first. `drop` direction: dependents first.                                        |
 | `pg_cascade_simulator`   | Simulate the impact of DELETE, DROP, or TRUNCATE on a table. Returns affected tables, estimated row counts, cascade paths, and severity.                   |
 | `pg_schema_snapshot`     | Get a complete schema snapshot in a single agent-optimized JSON structure (tables, columns, types, constraints, indexes, triggers, sequences, extensions). |
@@ -264,12 +342,12 @@ Native PostgreSQL partition management (RANGE, LIST, HASH).
 
 | Tool                          | Description                                                                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_list_partitions`          | List all partitions of a partitioned table. Returns warning if table is not partitioned.                                           |
+| `pg_list_partitions`          | List all partitions of a partitioned table. Returns a validation error if table is not partitioned.                                |
 | `pg_create_partitioned_table` | Create a partitioned table. `primaryKey`/`unique` must include the partition key column.                                           |
 | `pg_create_partition`         | Create a partition. Use `subpartitionBy`/`subpartitionKey` for multi-level partitioning.                                           |
 | `pg_attach_partition`         | Attach an existing table as a partition.                                                                                           |
 | `pg_detach_partition`         | Detach a partition. Use `concurrently: true` for non-blocking. Use `finalize: true` only after an interrupted CONCURRENTLY detach. |
-| `pg_partition_info`           | Get detailed information about a partitioned table. Returns warning if table is not partitioned.                                   |
+| `pg_partition_info`           | Get detailed information about a partitioned table. Returns a validation error if table is not partitioned.                        |
 
 ---
 
@@ -336,7 +414,7 @@ PostGIS extension — geospatial queries, distance calculations, spatial indexin
 | `pg_geometry_column`          | Add a geometry column to a table. Returns `alreadyExists: true` if column exists.                                                              |
 | `pg_point_in_polygon`         | Check if a point is within any polygon in a table. The geometry column should contain POLYGON or MULTIPOLYGON geometries.                      |
 | `pg_distance`                 | Find nearby geometries within a distance from a point. Output `distance_meters` is always in meters; `unit` only affects the filter threshold. |
-| `pg_buffer`                   | Create a buffer zone around geometries. Default limit: 50 rows, default simplify: 10m (set `simplify: 0` to disable).                          |
+| `pg_buffer`                   | Create a buffer zone around geometries. Default limit: 10 rows, default simplify: 10m (set `simplify: 0` to disable).                          |
 | `pg_intersection`             | Find geometries that intersect with a given geometry. Auto-detects SRID from target column if not specified.                                   |
 | `pg_bounding_box`             | Find geometries within a bounding box. Swapped min/max values are auto-corrected.                                                              |
 | `pg_spatial_index`            | Create a GiST spatial index for geometry column. Uses `IF NOT EXISTS` to avoid errors on duplicate names.                                      |
@@ -344,7 +422,7 @@ PostGIS extension — geospatial queries, distance calculations, spatial indexin
 | `pg_geo_transform`            | Transform geometry from one spatial reference system (SRID) to another.                                                                        |
 | `pg_geo_index_optimize`       | Analyze spatial indexes and provide optimization recommendations.                                                                              |
 | `pg_geo_cluster`              | Perform spatial clustering using DBSCAN or K-Means. DBSCAN defaults: eps=100m, minPoints=3. K-Means default: numClusters=5.                    |
-| `pg_geometry_buffer`          | Create a buffer zone around a WKT or GeoJSON geometry. Returns buffered geometry as GeoJSON and WKT.                                           |
+| `pg_geometry_buffer`          | Create a buffer zone around a WKT or GeoJSON geometry. Returns buffered geometry as GeoJSON.                                                   |
 | `pg_geometry_intersection`    | Compute the intersection of two WKT or GeoJSON geometries. Returns intersection geometry and whether they intersect.                           |
 | `pg_geometry_transform`       | Transform a WKT or GeoJSON geometry from one SRID to another. Common SRIDs: 4326 (WGS84/GPS), 3857 (Web Mercator).                             |
 
@@ -382,7 +460,7 @@ pg_partman extension — automated partition lifecycle management.
 | `pg_partman_partition_data`           | Move data from the default partition to appropriate child partitions. Creates new partitions if needed.                                                                                                |
 | `pg_partman_set_retention`            | Configure retention policy for a partition set. Old partitions will be dropped or detached during maintenance.                                                                                         |
 | `pg_partman_undo_partition`           | Convert a partitioned table back to a regular table. Requires `targetTable` parameter — pg_partman does not consolidate data back to the parent directly.                                              |
-| `pg_partman_analyze_partition_health` | Analyze partition health: data in default partitions, missing premake partitions, stale maintenance, and retention configuration.                                                                      |
+| `pg_partman_analyze_partition_health` | Analyze partition health: orphaned configurations, missing premake partitions, data in default partitions, and disabled automatic maintenance.                                                                |
 
 ---
 
@@ -396,7 +474,7 @@ pg_stat_kcache extension — OS-level CPU and I/O performance metrics.
 | `pg_kcache_query_stats`       | Get query statistics with OS-level CPU and I/O metrics. Joins `pg_stat_statements` with `pg_stat_kcache`. `orderBy`: `total_time`, `cpu_time`, `reads`, `writes`. |
 | `pg_kcache_top_cpu`           | Get top CPU-consuming queries. Shows user CPU (application code) vs system CPU (kernel operations).                                                               |
 | `pg_kcache_top_io`            | Get top I/O-consuming queries. Shows filesystem-level reads and writes (actual disk access, not just shared buffer hits).                                         |
-| `pg_kcache_database_stats`    | Get aggregated OS-level statistics for a database (total CPU time, I/O, page faults).                                                                             |
+| `pg_kcache_database_stats`    | Get aggregated OS-level statistics for a database (total CPU time, I/O, page faults; all databases when `database` is omitted).                             |
 | `pg_kcache_resource_analysis` | Analyze queries to classify them as CPU-bound, I/O-bound, or balanced. Helps identify root cause of performance issues.                                           |
 | `pg_kcache_reset`             | Reset pg_stat_kcache statistics. Note: also resets `pg_stat_statements` statistics.                                                                               |
 
@@ -413,7 +491,7 @@ citext extension — case-insensitive text data type helpers.
 | `pg_citext_list_columns`       | List all columns using the citext type in the database.                                                                                              |
 | `pg_citext_analyze_candidates` | Find TEXT columns that may benefit from case-insensitive comparisons (email, username, name, slug patterns).                                         |
 | `pg_citext_compare`            | Compare two values using case-insensitive semantics. Useful for testing behavior before converting columns.                                          |
-| `pg_citext_schema_advisor`     | Analyze a specific table and recommend which columns should use citext based on column names and data patterns.                                      |
+| `pg_citext_schema_advisor`     | Analyze a specific table and recommend which columns should use citext based on column names and types.                                              |
 
 ---
 
@@ -443,12 +521,12 @@ pgcrypto extension — cryptographic hashing, encryption, UUIDs, and salt genera
 | `pg_pgcrypto_create_extension` | Enable the pgcrypto extension for cryptographic functions.        |
 | `pg_pgcrypto_hash`             | Hash data using various algorithms (SHA-256, SHA-512, MD5, etc.). |
 | `pg_pgcrypto_hmac`             | Compute HMAC for data with a secret key.                          |
-| `pg_pgcrypto_encrypt`          | Encrypt data using PGP symmetric encryption.                      |
+| `pg_pgcrypto_encrypt`          | Encrypt data using PGP symmetric encryption (option allowlist + `s2k-count` `1024–65,536`).                                        |
 | `pg_pgcrypto_decrypt`          | Decrypt data that was encrypted with `pg_pgcrypto_encrypt`.       |
 | `pg_pgcrypto_gen_random_uuid`  | Generate a cryptographically secure UUID v4.                      |
 | `pg_pgcrypto_gen_random_bytes` | Generate cryptographically secure random bytes.                   |
-| `pg_pgcrypto_gen_salt`         | Generate a salt for use with `crypt()` password hashing.          |
-| `pg_pgcrypto_crypt`            | Hash a password using `crypt()` with a salt from `gen_salt()`.    |
+| `pg_pgcrypto_gen_salt`         | Generate a salt for `crypt()` password hashing (bounded CPU work factors).                                                         |
+| `pg_pgcrypto_crypt`            | Hash a password using `crypt()` with a bounded-work-factor salt (`bf` `4–16`, `xdes <= 100,000`, PG 18 `$5$`/`$6$` `1000–100,000`). |
 
 ---
 
@@ -459,12 +537,12 @@ Security auditing, SSL/TLS monitoring, HBA firewall management, data masking, pr
 | Tool                            | Description                                                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pg_security_audit`             | Comprehensive security audit analyzing authentication, SSL, password policies, superuser exposure, and pg_hba.conf rules. Returns risk-scored findings. |
-| `pg_security_firewall_status`   | Summarize pg_hba.conf rules by type and authentication method. Requires superuser for `pg_hba_file_rules` access.                                       |
-| `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by type, database, or auth method. Requires superuser.                                          |
-| `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details.                                        |
+| `pg_security_firewall_status`   | Summarize pg_hba.conf rules by type and authentication method. Requires OAuth `admin` scope and superuser for `pg_hba_file_rules` access.               |
+| `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by user or rule type. Requires OAuth `admin` scope and superuser.                              |
+| `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details. Requires OAuth `admin` scope.          |
 | `pg_security_encryption_status` | Analyze encryption-related PostgreSQL settings (ssl, password_encryption) and installed security extensions.                                            |
-| `pg_security_password_validate` | Validate password strength using configurable rules (length, complexity, common patterns). Pure JS — no database query.                                 |
-| `pg_security_mask_data`         | Mask sensitive data values (email, credit card, phone, SSN, custom patterns). Pure JS — no database query.                                              |
+| `pg_security_password_validate` | Validate password strength against built-in policy (length, complexity, common patterns). Pure JS — no database query.                                |
+| `pg_security_mask_data`         | Mask sensitive data values (email, credit card, phone, SSN, `partial`). Pure JS — no database query.                                                    |
 | `pg_security_user_privileges`   | Analyze role privileges including superuser status, login capability, role memberships, and table-level grants.                                         |
 | `pg_security_sensitive_tables`  | Detect tables with potentially sensitive columns by matching column names against PII/credential patterns.                                              |
 
@@ -483,9 +561,9 @@ Role management, privilege control, membership assignment, session role switchin
 | `pg_role_grants`       | Show all privileges and memberships for a role — object grants, schema grants, and role memberships.                                     |
 | `pg_role_grant`        | Grant privileges (SELECT, INSERT, UPDATE, DELETE, ALL, etc.) on tables, schemas, or sequences to a role.                                 |
 | `pg_role_assign`       | Grant role membership to a user/role. Supports WITH ADMIN OPTION for delegation and SET option control.                                  |
-| `pg_role_revoke`       | Revoke role membership or object privileges from a user/role. Supports CASCADE for dependent privilege removal.                          |
+| `pg_role_revoke`       | Revoke role membership or object privileges from a user/role.                                                                            |
 | `pg_user_roles`        | List all roles assigned to a user including admin option and SET option status.                                                          |
-| `pg_role_set`          | Set the session's active role (SET ROLE) or reset to the original authenticated role. Useful for privilege testing.                      |
+| `pg_role_set`          | Set the active role using `SET LOCAL ROLE` (transaction-scoped with `transactionId`, or immediately rolled back on pooled connections) or reset with `RESET ROLE`. |
 | `pg_role_rls_enable`   | Enable or disable row-level security on a table. Supports FORCE option to apply RLS even to the table owner.                             |
 | `pg_role_rls_policies` | List RLS policies for a table including policy name, command type (SELECT/INSERT/UPDATE/DELETE/ALL), USING and WITH CHECK expressions.   |
 

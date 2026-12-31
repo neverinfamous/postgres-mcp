@@ -1,8 +1,8 @@
 # Admin Tools
 
-Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `setConfig()`, `reloadConf()`, `resetStats()`, `cancelBackend()`, `terminateBackend()`, `appendInsight()`
+Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `setConfig()`, `reloadConf()`, `resetStats()`, `cancelBackend()`, `terminateBackend()`, `appendInsight()`, `serverConfig()`, `auditSearch()`
 
-- All admin tools support `schema.table` format (auto-parsed, embedded schema takes priority over explicit `schema` param)
+- All admin tools support `schema.table` format (auto-parsed when `schema` is omitted or matches; conflicting explicit `schema` and qualified `schema.table` values are rejected)
 - `vacuum({ table?, full?, analyze?, verbose? })`: Without `table`, vacuums ALL tables. `verbose` output goes to logs. Note: Vacuum timing logic triggers log progress feedback _after_ validation execution correctly.
 - `reindex({ target, name?, concurrently? })`: Targets: 'table', 'index', 'schema', 'database'. `database` target defaults to current db when `name` omitted
 - `cluster()`: Without args, re-clusters all previously-clustered tables. If `index` is specified, `table` is also required.
@@ -10,6 +10,8 @@ Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `set
 - `cancelBackend({ pid })`: Graceful query cancellation—returns `{success: false}` for invalid PID (no error thrown)
 - `terminateBackend({ pid })`: Forceful connection termination—use with caution
 - `appendInsight({ insight })`: Record a business insight to in-memory memo. Insights are accessible via `postgres://insights` resource. Use to record key findings during database analysis. Returns `{success, insightCount, message}`
+- `serverConfig({ action?: 'get'|'set', setting?: 'logLevel', value? })`: Inspect or dynamically update runtime MCP server settings (currently `logLevel`) without restart (requires `admin` scope; `set` blocked in readonly Code Mode).
+- `auditSearch({ tool?, category?, success?, requestId?, fromTimestamp?, toTimestamp?, search?, limit?, offset? })`: Query and paginate structured MCP audit logs backed by the `SystemDb` SQLite sidecar (or JSONL fallback) with literal `%`/`_` wildcard safety.
 
 Aliases: `tableName`→`table`, `indexName`→`index`, `param`/`setting`→`name`, `processId`→`pid`, `text`→`insight`. (Note: for `reindex`, `tableName`/`table`/`indexName` all map to `name`).
 
@@ -18,7 +20,7 @@ Aliases: `tableName`→`table`, `indexName`→`index`, `param`/`setting`→`name
 **Discovery**: `pg.admin.help()` returns `{methods, methodAliases, examples}` object
 
 **Response structures**:
-_(Note: All operations strictly adhere to P154 error handling, returning `{success: false, error: "...", code: "..."}` natively for domain errors and Zod validation failures)._
+_(Note: All operations strictly return structured errors `{success: false, error: "...", code: "..."}` natively for domain errors and Zod validation failures)._
 
 - `vacuum()` / `vacuumAnalyze()`: `{success, message, table?, schema?, hint?}`
 - `analyze()`: `{success, message, table?, schema?, hint?}`

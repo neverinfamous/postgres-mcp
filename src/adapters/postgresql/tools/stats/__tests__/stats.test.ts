@@ -490,14 +490,7 @@ describe("pg_stats_correlation", () => {
   });
 
   it("should throw table-not-found error for nonexistent table", async () => {
-    // Mock column type check - column not found (table doesn't exist)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [], // No column found
-    });
-    // Mock table check - table also not found
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [], // Table doesn't exist
-    });
+    mockAdapter.executeQuery.mockResolvedValue({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_stats_correlation")!;
 
@@ -516,14 +509,13 @@ describe("pg_stats_correlation", () => {
   });
 
   it("should throw column-not-found error for nonexistent column", async () => {
-    // Mock first column type check - column not found
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [], // No column found
-    });
-    // Mock table check - table exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "1": 1 }], // Table exists
-    });
+    mockAdapter.executeQuery.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes("information_schema.tables")
+          ? { rows: [{ "1": 1 }] }
+          : { rows: [] },
+      ),
+    );
 
     const tool = tools.find((t) => t.name === "pg_stats_correlation")!;
 
@@ -614,27 +606,19 @@ describe("pg_stats_time_series", () => {
   });
 
   it("should analyze time series data", async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
-    });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock totalCount query (when using default limit)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total_buckets: 2 }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { time_bucket: new Date("2024-01-01"), value: 100, count: 10 },
-        { time_bucket: new Date("2024-02-01"), value: 110, count: 12 },
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { time_bucket: new Date("2024-01-01"), value: 100, count: 10, total_buckets: 2 },
+        { time_bucket: new Date("2024-02-01"), value: 110, count: 12, total_buckets: 2 },
       ],
     });
 
@@ -660,28 +644,20 @@ describe("pg_stats_time_series", () => {
   });
 
   it("should return grouped time series when groupBy is provided", async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
-    });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock total group count query (for groupLimit truncation indicator)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total_groups: 2 }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { group_key: "A", time_bucket: "2024-01-01", value: 100, count: 10 },
-        { group_key: "A", time_bucket: "2024-02-01", value: 110, count: 12 },
-        { group_key: "B", time_bucket: "2024-01-01", value: 50, count: 5 },
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { group_key: "A", time_bucket: "2024-01-01", value: 100, count: 10, total_groups: 2 },
+        { group_key: "A", time_bucket: "2024-02-01", value: 110, count: 12, total_groups: 2 },
+        { group_key: "B", time_bucket: "2024-01-01", value: 50, count: 5, total_groups: 2 },
       ],
     });
 
@@ -712,19 +688,15 @@ describe("pg_stats_time_series", () => {
 
   // Parameter smoothing tests
   it('should accept PostgreSQL-style interval "1 day" and normalize to "day"', async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -746,19 +718,15 @@ describe("pg_stats_time_series", () => {
   });
 
   it('should accept "2 hours" and normalize to "hour"', async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -780,19 +748,15 @@ describe("pg_stats_time_series", () => {
   });
 
   it('should accept plural form "days" and normalize to "day"', async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -814,19 +778,15 @@ describe("pg_stats_time_series", () => {
   });
 
   it('should handle uppercase interval "DAY"', async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -865,16 +825,15 @@ describe("pg_stats_distribution", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock actual data
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ min_val: 0, max_val: 100 }] })
-      .mockResolvedValueOnce({
-        rows: [
-          { bucket: 1, frequency: 20, bucket_min: 0, bucket_max: 33 },
-          { bucket: 2, frequency: 50, bucket_min: 33, bucket_max: 66 },
-          { bucket: 3, frequency: 30, bucket_min: 66, bucket_max: 100 },
-        ],
-      });
+    // Mock combined ungrouped CTE (moment + hist rows)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { row_kind: "moment", min_val: 0, max_val: 100 },
+        { row_kind: "hist", bucket: 1, frequency: 20, bucket_min: 0, bucket_max: 33 },
+        { row_kind: "hist", bucket: 2, frequency: 50, bucket_min: 33, bucket_max: 66 },
+        { row_kind: "hist", bucket: 3, frequency: 30, bucket_min: 66, bucket_max: 100 },
+      ],
+    });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;
     const result = (await tool.handler(
@@ -897,24 +856,19 @@ describe("pg_stats_distribution", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock actual data
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            min_val: 0,
-            max_val: 100,
-            mean: 50,
-            stddev: 25,
-            n: 100,
-            skewness: 0.5,
-            kurtosis: -0.3,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 100 }],
-      });
+    // Mock combined ungrouped CTE (moment + hist rows)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          row_kind: "moment",
+          min_val: 0,
+          max_val: 100,
+          skewness: 0.5,
+          kurtosis: -0.3,
+        },
+        { row_kind: "hist", bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 100 },
+      ],
+    });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;
     const result = (await tool.handler(
@@ -1379,10 +1333,13 @@ describe("pg_stats_correlation interpretation branches", () => {
   });
 
   it("should handle null/empty rows gracefully", async () => {
-    // Mock column type check returns no row (column not found)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    // Mock table exists check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes("information_schema.tables")
+          ? { rows: [{ "1": 1 }] }
+          : { rows: [] },
+      ),
+    );
 
     const tool = tools.find((t) => t.name === "pg_stats_correlation")!;
 
@@ -1453,10 +1410,13 @@ describe("pg_stats_regression equation branches", () => {
   });
 
   it("should handle empty rows gracefully", async () => {
-    // Mock column type check returns no row (column not found)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    // Mock table exists check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes("information_schema.tables")
+          ? { rows: [{ "1": 1 }] }
+          : { rows: [] },
+      ),
+    );
 
     const tool = tools.find((t) => t.name === "pg_stats_regression")!;
 
@@ -1676,10 +1636,13 @@ describe("pg_stats_correlation optional params", () => {
   });
 
   it("should return error when no correlation data found", async () => {
-    // Mock column type check returns no row (column not found)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    // Mock table exists check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes("information_schema.tables")
+          ? { rows: [{ "1": 1 }] }
+          : { rows: [] },
+      ),
+    );
 
     const tool = tools.find((t) => t.name === "pg_stats_correlation")!;
 
@@ -1751,10 +1714,13 @@ describe("pg_stats_regression optional params", () => {
   });
 
   it("should return error when no regression data found", async () => {
-    // Mock column type check returns no row (column not found)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    // Mock table exists check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockImplementation((sql: string) =>
+      Promise.resolve(
+        sql.includes("information_schema.tables")
+          ? { rows: [{ "1": 1 }] }
+          : { rows: [] },
+      ),
+    );
 
     const tool = tools.find((t) => t.name === "pg_stats_regression")!;
 
@@ -2145,19 +2111,15 @@ describe("pg_stats_time_series optional params", () => {
   });
 
   it("should use custom aggregation function when provided", async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 1000, count: 50 }],
     });
@@ -2180,19 +2142,15 @@ describe("pg_stats_time_series optional params", () => {
   });
 
   it("should include schema and where clause when provided", async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -2219,19 +2177,15 @@ describe("pg_stats_time_series optional params", () => {
   });
 
   it("should use custom limit when provided", async () => {
-    // Mock table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "1": 1 }],
     });
-    // Mock timeColumn type check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    // Mock valueColumn type check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Mock actual data
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: "2024-01-01", value: 100, count: 10 }],
     });
@@ -2274,22 +2228,17 @@ describe("pg_stats_time_series optional params", () => {
   it("should handle groupBy with groupLimit", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
-    });
-    // Group count query
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total_groups: "5" }],
-    });
-    // Grouped results
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { group_key: "A", time_bucket: "2024-01-01", value: 100, count: 10 },
-        { group_key: "A", time_bucket: "2024-01-02", value: 200, count: 20 },
-        { group_key: "B", time_bucket: "2024-01-01", value: 50, count: 5 },
-        { group_key: "C", time_bucket: "2024-01-01", value: 75, count: 8 },
+        { group_key: "A", time_bucket: "2024-01-01", value: 100, count: 10, total_groups: "5" },
+        { group_key: "A", time_bucket: "2024-01-02", value: 200, count: 20, total_groups: "5" },
+        { group_key: "B", time_bucket: "2024-01-01", value: 50, count: 5, total_groups: "5" },
+        { group_key: "C", time_bucket: "2024-01-01", value: 75, count: 8, total_groups: "5" },
       ],
     });
 
@@ -2316,10 +2265,10 @@ describe("pg_stats_time_series optional params", () => {
   it("should handle Date objects in time_bucket", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: new Date("2024-01-01"), value: 100, count: 10 }],
@@ -2343,10 +2292,10 @@ describe("pg_stats_time_series optional params", () => {
   it("should handle null time_bucket value", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "numeric" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "amount", data_type: "numeric" },
+      ],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ time_bucket: null, value: 100, count: 10 }],
@@ -2370,7 +2319,10 @@ describe("pg_stats_time_series optional params", () => {
   it("should return error for non-timestamp timeColumn", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "integer" }],
+      rows: [
+        { column_name: "amount", data_type: "integer" },
+        { column_name: "price", data_type: "numeric" },
+      ],
     });
 
     const tool = tools.find((t) => t.name === "pg_stats_time_series")!;
@@ -2390,10 +2342,10 @@ describe("pg_stats_time_series optional params", () => {
   it("should return error for non-numeric valueColumn", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "text" }],
+      rows: [
+        { column_name: "sale_date", data_type: "timestamp without time zone" },
+        { column_name: "name", data_type: "text" },
+      ],
     });
 
     const tool = tools.find((t) => t.name === "pg_stats_time_series")!;
@@ -2431,9 +2383,8 @@ describe("pg_stats_time_series optional params", () => {
   it("should return error for missing valueColumn", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ data_type: "timestamp without time zone" }],
+      rows: [{ column_name: "created_at", data_type: "timestamp without time zone" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_stats_time_series")!;
     const result = (await tool.handler(
@@ -2467,17 +2418,27 @@ describe("pg_stats_distribution groupBy", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock SELECT DISTINCT groups
+    // Mock combined set-based grouped moments + histogram (3 total groups, limited to 1)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ group_key: "A" }, { group_key: "B" }, { group_key: "C" }],
-    });
-    // Mock computeMoments for group A (only 1 due to groupLimit)
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ min_val: 0, max_val: 100, skewness: 0.5, kurtosis: -0.2 }],
-    });
-    // Mock histogram for group A
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 50 }],
+      rows: [
+        {
+          row_kind: "moment",
+          group_key: "A",
+          total_group_count: 3,
+          min_val: 0,
+          max_val: 100,
+          skewness: 0.5,
+          kurtosis: -0.2,
+        },
+        {
+          row_kind: "hist",
+          group_key: "A",
+          bucket: 1,
+          frequency: 50,
+          bucket_min: 0,
+          bucket_max: 50,
+        },
+      ],
     });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;
@@ -3812,16 +3773,16 @@ describe("pg_stats_summary", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          price_count: 100,
-          price_avg: 49.99,
-          price_min: 5.0,
-          price_max: 199.99,
-          price_stddev: 25.5,
-          quantity_count: 100,
-          quantity_avg: 3.2,
-          quantity_min: 1,
-          quantity_max: 10,
-          quantity_stddev: 2.1,
+          c0_count: 100,
+          c0_avg: 49.99,
+          c0_min: 5.0,
+          c0_max: 199.99,
+          c0_stddev: 25.5,
+          c1_count: 100,
+          c1_avg: 3.2,
+          c1_min: 1,
+          c1_max: 10,
+          c1_stddev: 2.1,
         },
       ],
     });
@@ -3923,5 +3884,75 @@ describe("pg_stats_summary", () => {
 
     expect(result.success).toBe(false);
     expect(result.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("pg_stats_row_number rejects fractional limit values", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ column_name: "price", data_type: "numeric" }] });
+    const tool = tools.find((t) => t.name === "pg_stats_row_number")!;
+    const result = (await tool.handler(
+      { table: "orders", orderBy: "price", limit: 1.5 },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("pg_stats_sampling rejects non-numeric percentage/sampleSize values (M10)", async () => {
+    mockAdapter.executeQuery.mockResolvedValue({ rows: [{ "?column?": 1 }] });
+    const tool = tools.find((t) => t.name === "pg_stats_sampling")!;
+    const r1 = (await tool.handler(
+      { table: "orders", method: "bernoulli", percentage: false },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(r1.success).toBe(false);
+    expect(r1.code).toBe("VALIDATION_ERROR");
+
+    const r2 = (await tool.handler(
+      { table: "orders", method: "random", sampleSize: true },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(r2.success).toBe(false);
+    expect(r2.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("pg_stats_sampling omits totalSampled on truncated lookahead (M9)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({
+        rows: Array.from({ length: 101 }, (_, i) => ({ id: i })),
+      });
+    const tool = tools.find((t) => t.name === "pg_stats_sampling")!;
+    const result = (await tool.handler(
+      { table: "orders", method: "bernoulli", percentage: 10 },
+      mockContext,
+    )) as { success: boolean; truncated?: boolean; totalSampled?: number; sampleSize: number };
+    expect(result.success).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.sampleSize).toBe(100);
+    expect(result.totalSampled).toBeUndefined();
+  });
+
+  it("pg_stats_descriptive applies bounded LIMIT on groupBy and sets truncated (H1)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ data_type: "integer" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { group_key: "a", count: 1, min: 1, max: 1, avg: 1, stddev: 0, variance: 0, sum: 1, mode: 1 },
+          { group_key: "b", count: 1, min: 2, max: 2, avg: 2, stddev: 0, variance: 0, sum: 2, mode: 2 },
+          { group_key: "c", count: 1, min: 3, max: 3, avg: 3, stddev: 0, variance: 0, sum: 3, mode: 3 },
+        ],
+      });
+    const tool = tools.find((t) => t.name === "pg_stats_descriptive")!;
+    const result = (await tool.handler(
+      { table: "orders", column: "amount", groupBy: "status", limit: 2 },
+      mockContext,
+    )) as { success: boolean; count: number; truncated?: boolean };
+    expect(result.success).toBe(true);
+    expect(result.count).toBe(2);
+    expect(result.truncated).toBe(true);
+    const dataCall = mockAdapter.executeQuery.mock.calls[1] as [string];
+    expect(dataCall[0]).toContain("LIMIT 3");
   });
 });

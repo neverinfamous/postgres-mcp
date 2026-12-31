@@ -5,7 +5,6 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -14,11 +13,15 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { parseJsonbValue } from "../../schemas/jsonb/utils.js";
 import {
   IDENTIFIER_RE,
+  isValidSqlIdentifier,
   parseDocFilter,
   checkCollectionExists,
   escapeTableRef,
+  normalizeDocSchema,
 } from "./helpers.js";
 import {
   FindSchema,
@@ -29,16 +32,115 @@ import {
   ModifyDocSchemaBase,
   RemoveDocSchema,
   RemoveDocSchemaBase,
-  // Output schemas
   FindOutputSchema,
   AddDocOutputSchema,
   ModifyDocOutputSchema,
   RemoveDocOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_doc_find
-// =============================================================================
+function buildFindSelectClause(
+  fields: string[] | undefined,
+): { ok: true; selectClause: string } | { ok: false; error: Record<string, unknown> } {
+  if (!fields || fields.length === 0) {
+    return { ok: true, selectClause: "_id, doc" };
+  }
+  for (const f of fields) {
+    if (!IDENTIFIER_RE.test(f)) {
+      return {
+        ok: false,
+        error: formatHandlerErrorResponse(
+          new Error(
+            `Invalid field name: "${f}". Field names must be valid identifiers.`,
+          ),
+          { tool: "pg_doc_find" },
+        ),
+      };
+    }
+  }
+  return {
+    ok: true,
+    selectClause:
+      "jsonb_build_object(" +
+      fields
+        .map((f) => {
+          const expr = f.includes(".")
+            ? `doc #> '{${f.split(".").join(",")}}'`
+            : `doc->'${f}'`;
+          return `'${f}', ${expr}`;
+        })
+        .join(", ") +
+      ") AS doc",
+  };
+}
+
+function normalizeFoundDoc(row: Record<string, unknown>): unknown {
+  const docValue = row["doc"];
+  const idValue = row["_id"];
+  const parsed =
+    typeof docValue === "string" ? parseJsonbValue(docValue) : docValue;
+
+  if (idValue !== undefined && isRecord(parsed) && !("_id" in parsed)) {
+    parsed["_id"] = idValue;
+  }
+  return parsed;
+}
+
+async function handleFind(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const { collection, schema, filter, fields, limit, offset } =
+      FindSchema.parse(params);
+    if (!isValidSqlIdentifier(collection)) {
+      return formatHandlerErrorResponse(new Error("Invalid collection name"), {
+        tool: "pg_doc_find",
+      });
+    }
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
+      return formatHandlerErrorResponse(new Error("Invalid schema name"), {
+        tool: "pg_doc_find",
+      });
+    }
+    const findCheck = await checkCollectionExists(adapter, collection, schemaName);
+    if (!findCheck.exists) {
+      return findCheck.reason === "schema"
+        ? formatHandlerErrorResponse(
+            new Error(`Schema '${findCheck.name}' does not exist`),
+            { tool: "pg_doc_find" },
+          )
+        : formatHandlerErrorResponse(
+            new Error(`Collection '${collection}' does not exist`),
+            { tool: "pg_doc_find" },
+          );
+    }
+
+    const projection = buildFindSelectClause(fields);
+    if (!projection.ok) return projection.error;
+
+    const tableRef = escapeTableRef(collection, schemaName);
+    let query = `SELECT ${projection.selectClause} FROM ${tableRef}`;
+    let queryParams: unknown[] = [];
+
+    if (filter) {
+      const { where, params: whereParams } = parseDocFilter(filter);
+      query += ` WHERE ${where}`;
+      queryParams = whereParams;
+    }
+
+    const limitParamIdx = queryParams.length + 1;
+    const offsetParamIdx = queryParams.length + 2;
+    query += ` LIMIT $${String(limitParamIdx)} OFFSET $${String(offsetParamIdx)}`;
+    queryParams.push(limit, offset);
+
+    const result = await adapter.executeQuery(query, queryParams);
+    const docs = (result.rows ?? []).map(normalizeFoundDoc);
+    return { success: true, documents: docs, count: docs.length };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { tool: "pg_doc_find" });
+  }
+}
 
 export function createFindTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -50,112 +152,10 @@ export function createFindTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: FindOutputSchema,
     annotations: readOnly("Find Documents"),
     icons: getToolIcons("docstore", readOnly("Find Documents")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { collection, schema, filter, fields, limit, offset } =
-          FindSchema.parse(params);
-        if (!IDENTIFIER_RE.test(collection)) {
-          return formatHandlerErrorResponse(
-            new Error("Invalid collection name"),
-            { tool: "pg_doc_find" },
-          );
-        }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
-          return formatHandlerErrorResponse(new Error("Invalid schema name"), {
-            tool: "pg_doc_find",
-          });
-        }
-
-        // P154: Check collection existence
-        const findCheck = await checkCollectionExists(
-          adapter,
-          collection,
-          schema,
-        );
-        if (!findCheck.exists) {
-          return findCheck.reason === "schema"
-            ? formatHandlerErrorResponse(
-                new Error(`Schema '${findCheck.name}' does not exist`),
-                { tool: "pg_doc_find" },
-              )
-            : formatHandlerErrorResponse(
-                new Error(`Collection '${collection}' does not exist`),
-                { tool: "pg_doc_find" },
-              );
-        }
-
-        let selectClause = "_id, doc";
-        if (fields && fields.length > 0) {
-          // Validate all field names
-          for (const f of fields) {
-            if (!IDENTIFIER_RE.test(f)) {
-              return formatHandlerErrorResponse(
-                new Error(
-                  `Invalid field name: "${f}". Field names must be valid identifiers.`,
-                ),
-                { tool: "pg_doc_find" },
-              );
-            }
-          }
-          // Build a JSONB projection using jsonb_build_object
-          selectClause =
-            "jsonb_build_object(" +
-            fields.map((f) => `'${f}', doc->'${f}'`).join(", ") +
-            ") AS doc";
-        }
-
-        const tableRef = escapeTableRef(collection, schema);
-        let query = `SELECT ${selectClause} FROM ${tableRef}`;
-        let queryParams: unknown[] = [];
-
-        if (filter) {
-          const { where, params: whereParams } = parseDocFilter(filter);
-          query += ` WHERE ${where}`;
-          queryParams = whereParams;
-        }
-
-        // Add LIMIT and OFFSET using parameterized values
-        const limitParamIdx = queryParams.length + 1;
-        const offsetParamIdx = queryParams.length + 2;
-        query += ` LIMIT $${String(limitParamIdx)} OFFSET $${String(offsetParamIdx)}`;
-        queryParams.push(limit, offset);
-
-        const result = await adapter.executeQuery(query, queryParams);
-        const docs = (result.rows ?? []).map((r: Record<string, unknown>) => {
-          const docValue = r["doc"];
-          const idValue = r["_id"];
-          const parsed =
-            typeof docValue === "string"
-              ? (JSON.parse(docValue) as Record<string, unknown>)
-              : (docValue as Record<string, unknown>);
-
-          if (
-            idValue !== undefined &&
-            parsed !== null &&
-            typeof parsed === "object" &&
-            !Array.isArray(parsed)
-          ) {
-            if (!("_id" in parsed)) {
-              parsed["_id"] = idValue;
-            }
-          }
-          return parsed;
-        });
-
-        return { success: true, documents: docs, count: docs.length };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_find" });
-        }
-        return formatHandlerErrorResponse(err, { tool: "pg_doc_find" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleFind(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_doc_add
-// =============================================================================
 
 export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -175,22 +175,22 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
             { tool: "pg_doc_add" },
           );
         }
-        if (!IDENTIFIER_RE.test(collection)) {
+        if (!isValidSqlIdentifier(collection)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_add" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_add",
           });
         }
-
         const addCheck = await checkCollectionExists(
           adapter,
           collection,
-          schema,
+          schemaName,
         );
         if (!addCheck.exists) {
           return addCheck.reason === "schema"
@@ -204,31 +204,144 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
               );
         }
 
-        const tableRef = escapeTableRef(collection, schema);
-        let inserted = 0;
-        for (const doc of documents) {
-          // Generate _id if not present (32-char hex for cross-project consistency)
-          doc["_id"] ??= crypto.randomUUID().replace(/-/g, "");
-          await adapter.executeQuery(
-            `INSERT INTO ${tableRef} (doc) VALUES ($1::jsonb)`,
-            [JSON.stringify(doc)],
-          );
-          inserted++;
-        }
-        return { success: true, inserted };
+        const tableRef = escapeTableRef(collection, schemaName);
+        const jsonDocs = documents.map((doc) => {
+          const withId =
+            doc["_id"] !== undefined
+              ? doc
+              : { ...doc, _id: crypto.randomUUID().replace(/-/g, "") };
+          return JSON.stringify(withId);
+        });
+        await adapter.executeQuery(
+          `INSERT INTO ${tableRef} (doc) SELECT * FROM unnest($1::jsonb[])`,
+          [jsonDocs],
+        );
+        return { success: true, inserted: jsonDocs.length };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_add" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_doc_add" });
       }
     },
   };
 }
 
-// =============================================================================
-// pg_doc_modify
-// =============================================================================
+function buildDocModifyExpr(
+  set: Record<string, unknown> | undefined,
+  unset: string[] | undefined,
+):
+  | { ok: true; docExpr: string; updateParams: unknown[] }
+  | { ok: false; error: Record<string, unknown> } {
+  let docExpr = "doc";
+  const updateParams: unknown[] = [];
+  let paramIdx = 1;
+
+  if (set) {
+    for (const [path, value] of Object.entries(set)) {
+      if (!IDENTIFIER_RE.test(path)) {
+        return {
+          ok: false,
+          error: formatHandlerErrorResponse(
+            new Error(
+              `Invalid field path: "${path}". Paths must be valid identifiers.`,
+            ),
+            { tool: "pg_doc_modify" },
+          ),
+        };
+      }
+      if (value === undefined) {
+        return {
+          ok: false,
+          error: formatHandlerErrorResponse(
+            new Error(
+              `Invalid value for field "${path}": undefined is not valid JSONB. Use unset to remove a field or pass null explicitly.`,
+            ),
+            { tool: "pg_doc_modify" },
+          ),
+        };
+      }
+      const pgPath = path.split(".").join(",");
+      docExpr = `jsonb_set(${docExpr}, '{${pgPath}}', $${String(paramIdx)}::jsonb, true)`;
+      updateParams.push(JSON.stringify(value));
+      paramIdx++;
+    }
+  }
+
+  if (unset) {
+    for (const path of unset) {
+      if (!IDENTIFIER_RE.test(path)) {
+        return {
+          ok: false,
+          error: formatHandlerErrorResponse(
+            new Error(
+              `Invalid field path: "${path}". Paths must be valid identifiers.`,
+            ),
+            { tool: "pg_doc_modify" },
+          ),
+        };
+      }
+      const pgPath = path.split(".").join(",");
+      docExpr = `${docExpr} #- '{${pgPath}}'`;
+    }
+  }
+
+  if (docExpr === "doc") {
+    return {
+      ok: false,
+      error: formatHandlerErrorResponse(
+        new Error("No modifications specified"),
+        { tool: "pg_doc_modify" },
+      ),
+    };
+  }
+  return { ok: true, docExpr, updateParams };
+}
+
+async function handleModify(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const { collection, schema, filter, set, unset } =
+      ModifyDocSchema.parse(params);
+    if (!isValidSqlIdentifier(collection)) {
+      return formatHandlerErrorResponse(new Error("Invalid collection name"), {
+        tool: "pg_doc_modify",
+      });
+    }
+    const schemaName = normalizeDocSchema(schema);
+    if (!isValidSqlIdentifier(schemaName)) {
+      return formatHandlerErrorResponse(new Error("Invalid schema name"), {
+        tool: "pg_doc_modify",
+      });
+    }
+    const modCheck = await checkCollectionExists(adapter, collection, schemaName);
+    if (!modCheck.exists) {
+      return modCheck.reason === "schema"
+        ? formatHandlerErrorResponse(
+            new Error(`Schema '${modCheck.name}' does not exist`),
+            { tool: "pg_doc_modify" },
+          )
+        : formatHandlerErrorResponse(
+            new Error(`Collection '${collection}' does not exist`),
+            { tool: "pg_doc_modify" },
+          );
+    }
+
+    const expr = buildDocModifyExpr(set, unset);
+    if (!expr.ok) return expr.error;
+
+    const { where, params: whereParams } = parseDocFilter(
+      filter,
+      expr.updateParams.length,
+    );
+    const allParams = [...expr.updateParams, ...whereParams];
+    const tableRef = escapeTableRef(collection, schemaName);
+    const query = `UPDATE ${tableRef} SET doc = ${expr.docExpr} WHERE ${where}`;
+    const result = await adapter.executeQuery(query, allParams);
+    return { success: true, modified: result.rowsAffected ?? 0 };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { tool: "pg_doc_modify" });
+  }
+}
 
 export function createModifyTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -240,109 +353,10 @@ export function createModifyTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: ModifyDocOutputSchema,
     annotations: write("Modify Documents"),
     icons: getToolIcons("docstore", write("Modify Documents")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { collection, schema, filter, set, unset } =
-          ModifyDocSchema.parse(params);
-        if (!IDENTIFIER_RE.test(collection)) {
-          return formatHandlerErrorResponse(
-            new Error("Invalid collection name"),
-            { tool: "pg_doc_modify" },
-          );
-        }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
-          return formatHandlerErrorResponse(new Error("Invalid schema name"), {
-            tool: "pg_doc_modify",
-          });
-        }
-
-        const modCheck = await checkCollectionExists(
-          adapter,
-          collection,
-          schema,
-        );
-        if (!modCheck.exists) {
-          return modCheck.reason === "schema"
-            ? formatHandlerErrorResponse(
-                new Error(`Schema '${modCheck.name}' does not exist`),
-                { tool: "pg_doc_modify" },
-              )
-            : formatHandlerErrorResponse(
-                new Error(`Collection '${collection}' does not exist`),
-                { tool: "pg_doc_modify" },
-              );
-        }
-
-        // Build SET clause using jsonb_set for set operations
-        // and #- operator for unset operations
-        let docExpr = "doc";
-        const updateParams: unknown[] = [];
-        let paramIdx = 1;
-
-        if (set) {
-          for (const [path, value] of Object.entries(set)) {
-            if (!IDENTIFIER_RE.test(path)) {
-              return formatHandlerErrorResponse(
-                new Error(
-                  `Invalid field path: "${path}". Paths must be valid identifiers.`,
-                ),
-                { tool: "pg_doc_modify" },
-              );
-            }
-            // jsonb_set(doc, '{path}', $N::jsonb, true)
-            const pgPath = path.split(".").join(",");
-            docExpr = `jsonb_set(${docExpr}, '{${pgPath}}', $${String(paramIdx)}::jsonb, true)`;
-            updateParams.push(JSON.stringify(value));
-            paramIdx++;
-          }
-        }
-
-        if (unset) {
-          for (const path of unset) {
-            if (!IDENTIFIER_RE.test(path)) {
-              return formatHandlerErrorResponse(
-                new Error(
-                  `Invalid field path: "${path}". Paths must be valid identifiers.`,
-                ),
-                { tool: "pg_doc_modify" },
-              );
-            }
-            // doc #- '{path}'
-            const pgPath = path.split(".").join(",");
-            docExpr = `${docExpr} #- '{${pgPath}}'`;
-          }
-        }
-
-        if (docExpr === "doc") {
-          return formatHandlerErrorResponse(
-            new Error("No modifications specified"),
-            { tool: "pg_doc_modify" },
-          );
-        }
-
-        const { where, params: whereParams } = parseDocFilter(
-          filter,
-          updateParams.length,
-        );
-        const allParams = [...updateParams, ...whereParams];
-
-        const tableRef = escapeTableRef(collection, schema);
-        const query = `UPDATE ${tableRef} SET doc = ${docExpr} WHERE ${where}`;
-        const result = await adapter.executeQuery(query, allParams);
-        return { success: true, modified: result.rowsAffected ?? 0 };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_modify" });
-        }
-        return formatHandlerErrorResponse(err, { tool: "pg_doc_modify" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleModify(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_doc_remove
-// =============================================================================
 
 export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -356,22 +370,22 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { collection, schema, filter } = RemoveDocSchema.parse(params);
-        if (!IDENTIFIER_RE.test(collection)) {
+        if (!isValidSqlIdentifier(collection)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_remove" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        const schemaName = normalizeDocSchema(schema);
+        if (!isValidSqlIdentifier(schemaName)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_remove",
           });
         }
-
         const rmCheck = await checkCollectionExists(
           adapter,
           collection,
-          schema,
+          schemaName,
         );
         if (!rmCheck.exists) {
           return rmCheck.reason === "schema"
@@ -386,14 +400,11 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const { where, params: whereParams } = parseDocFilter(filter);
-        const tableRef = escapeTableRef(collection, schema);
+        const tableRef = escapeTableRef(collection, schemaName);
         const query = `DELETE FROM ${tableRef} WHERE ${where}`;
         const result = await adapter.executeQuery(query, whereParams);
         return { success: true, removed: result.rowsAffected ?? 0 };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_remove" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_doc_remove" });
       }
     },

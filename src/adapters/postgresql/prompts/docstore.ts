@@ -5,14 +5,7 @@
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupDocstorePrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_docstore",
-    description:
-      "Complete PostgreSQL Document Store setup guide using JSONB collections",
-    arguments: [],
-    handler: (_args: Record<string, string>, _context: RequestContext) => {
-      return Promise.resolve(`# PostgreSQL Document Store Setup Guide
+const DOCSTORE_PROMPT_TEXT = `# PostgreSQL Document Store Setup Guide
 
 PostgreSQL Document Store provides a NoSQL-like document abstraction using native JSONB columns.
 No extensions needed — JSONB is built into PostgreSQL.
@@ -125,7 +118,15 @@ CREATE INDEX idx_products_gin ON products USING GIN (doc);
 2. **Remove fields**: \`pg_doc_modify({ collection: "products", filter: "name=Widget", unset: ["category"] })\`
 3. **Delete documents**: \`pg_doc_remove({ collection: "products", filter: "name=Widget" })\`
 
-Start by listing collections with \`pg_doc_list_collections\`.`);
-    },
+Start by listing collections with \`pg_doc_list_collections\` or inspecting \`postgres://docstore\`.`;
+
+export function createSetupDocstorePrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_docstore",
+    description:
+      "Complete PostgreSQL Document Store setup guide using JSONB collections",
+    arguments: [],
+    handler: (_args: Record<string, string>, _context: RequestContext) =>
+      Promise.resolve(DOCSTORE_PROMPT_TEXT),
   };
 }

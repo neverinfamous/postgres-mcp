@@ -1,13 +1,16 @@
 /**
  * E2E Tests: MCP Resource Reads via SDK Client
  *
- * Uses the official @modelcontextprotocol/sdk client to connect
- * via Legacy SSE transport and read resources end-to-end.
+ * Uses the official @modelcontextprotocol/client to connect
+ * via Streamable HTTP transport and read resources end-to-end.
  */
 
 import { test, expect } from "./fixtures.js";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 
 test.describe.configure({ mode: "serial" });
 
@@ -15,9 +18,9 @@ test.describe("E2E Resource Reads (via MCP SDK Client)", () => {
   let client: Client;
 
   test.beforeAll(async () => {
-    const transport = new SSEClientTransport(
+    const transport = new StreamableHTTPClientTransport(
       new URL(
-        `${process.env.MCP_TEST_URL || `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}`}/sse`,
+        `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}/mcp`,
       ),
     );
     client = new Client(
@@ -102,5 +105,64 @@ test.describe("E2E Resource Reads (via MCP SDK Client)", () => {
     const text = response.contents[0]!.text as string;
     const settings = JSON.parse(text);
     expect(settings).toBeDefined();
+  });
+
+  test("should read dynamic postgres://table/{name} template resource", async () => {
+    const response = await client.readResource({
+      uri: "postgres://table/test_products",
+    });
+
+    expect(response.contents).toBeDefined();
+    expect(response.contents.length).toBe(1);
+    const parsed = JSON.parse(response.contents[0]!.text as string);
+    expect(parsed.name).toBe("test_products");
+    expect(parsed._security_advisory).toContain("UNTRUSTED");
+  });
+
+  test("should subscribe and unsubscribe to postgres://health and postgres://schema", async () => {
+    await client.subscribeResource({ uri: "postgres://health" });
+    await client.subscribeResource({ uri: "postgres://schema" });
+    await client.unsubscribeResource({ uri: "postgres://health" });
+    await client.unsubscribeResource({ uri: "postgres://schema" });
+  });
+
+  test("should keep postgres://insights pull-only (non-subscribable) and nonce-fenced over Streamable HTTP", async () => {
+    await expect(
+      client.subscribeResource({ uri: "postgres://insights" }),
+    ).rejects.toThrow(/not subscribable/i);
+
+    await client.callTool({
+      name: "pg_append_insight",
+      arguments: { insight: "E2E pull-only <script> check" },
+    });
+
+    const response = await client.readResource({ uri: "postgres://insights" });
+    expect(response.contents).toBeDefined();
+    expect(response.contents.length).toBeGreaterThan(0);
+    const text = response.contents[0]!.text as string;
+    expect(text).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(text).toContain("E2E pull-only &lt;script&gt; check");
+    expect(text).not.toContain("<script>");
+  });
+
+  test("should serve SEP-2640 bundled skills via skills/list, skills/get, and skill:// URIs", async () => {
+    const skillsClient = new SkillsClient(client);
+    const listing = await skillsClient.list();
+    const uris = listing.skills.map((s) => s.uri);
+
+    expect(uris).toContain("skill://postgres/SKILL.md");
+    expect(uris).toContain("skill://opentelemetry/SKILL.md");
+    expect(uris).toContain("skill://datadog/SKILL.md");
+
+    const pgSkill = await skillsClient.get("skill://postgres/SKILL.md");
+    expect(pgSkill.skill.frontmatter.name).toBe("postgres");
+
+    const skillEntry = listing.skills.find(
+      (s) => s.uri === "skill://postgres/SKILL.md",
+    );
+    expect(skillEntry).toBeDefined();
+    const verifiedFile = await skillsClient.read(skillEntry!);
+    expect(verifiedFile.verified).toBe(true);
+    expect(verifiedFile.body).toContain("PostgreSQL");
   });
 });

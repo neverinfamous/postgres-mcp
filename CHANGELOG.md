@@ -1,373 +1,960 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are documented in this file.
+This changelog is auto-generated from Git history using lib-git-history.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [Unreleased]
 
-## [Unreleased](https://github.com/neverinfamous/postgres-mcp/compare/v3.1.0...HEAD)
+### Features
 
-See [UNRELEASED.md](UNRELEASED.md) for all pending changes.
+- add live 2-node Patroni HA, pgBackRest infra, and --pgbackrest-docker-user by **Chris** ([e2df9cd](https://github.com/neverinfamous/postgres-mcp/commit/e2df9cd5c9637f081461a7c25f468bd5e66a4c44))
+- add pg_catalog scope invariant, kcache limit max(100), and outbound-fetch default timeout by **Chris** ([a07d8d5](https://github.com/neverinfamous/postgres-mcp/commit/a07d8d591af7aa9fe58d17ca53c18f535e55d3f4))
+- ban ErrorResponseFields.shape success overwrites and add 320-tool outputSchema contracts by **Chris** ([e096395](https://github.com/neverinfamous/postgres-mcp/commit/e09639550be3bce346233b12cef8e5ec684f20de))
+- add AST comment-hygiene gate and 10-tool partman outputSchema contract tests by **Chris** ([6fcc29f](https://github.com/neverinfamous/postgres-mcp/commit/6fcc29f946614a770136dd5576592db1bc7df973))
+- add --resolve-by-title fallback to Datadog dashboard scripts by **Chris** ([7d2f621](https://github.com/neverinfamous/postgres-mcp/commit/7d2f621ba277e98555be1934c7b5605eb9aa97e6))
+- add verify-ssot.ts with Code Mode alias resolution across test-advanced by **Chris** ([186b207](https://github.com/neverinfamous/postgres-mcp/commit/186b20706f43d00f4b35e595f2e8718073de95b4))
+- add datadog.explain_statement for DBM query plans by **Chris** ([228ebae](https://github.com/neverinfamous/postgres-mcp/commit/228ebaef73b56e04c4d446510c70ac3e4546e0c3))
+- bring Grafana dashboards to Datadog parity with PG 18 exporter and Alloy OTLP by **Chris** ([311dc3c](https://github.com/neverinfamous/postgres-mcp/commit/311dc3c4deee0bb60c54af349e652e97daabd1c6))
+- add bench:record script and --no-file-parallelism for docs/benchmarks.jsonl by **Chris** ([7828831](https://github.com/neverinfamous/postgres-mcp/commit/78288314bbb2d8d196b70b3dc2f076d0d7088534))
+- export serializeWithTokenEstimate for handler-dispatch benchmark by **Chris** ([95ece3e](https://github.com/neverinfamous/postgres-mcp/commit/95ece3ec89fab234532677883525dfea35f4591e))
+- expand production hot-path benchmarks and remediate Big Four audit by **Chris** ([1e7f019](https://github.com/neverinfamous/postgres-mcp/commit/1e7f019f8d025c68f2d017b09259e18a738e8b50))
+- add pgbouncer, patroni, pgbackrest, and replication tool groups by **Chris** ([c9fa33e](https://github.com/neverinfamous/postgres-mcp/commit/c9fa33ee8596227e806802330811d91b8fc12512))
+- add AGENTS.md, blast-radius matrix, and prompt/resource codegen by **Chris** ([096ad97](https://github.com/neverinfamous/postgres-mcp/commit/096ad97eafe637c4cfb253c8677431139da4d688))
+- complete 35-metric telemetry, Split-Path exporter, Datadog/Grafana stacks, and S10 insights isolation by **Chris** ([398d056](https://github.com/neverinfamous/postgres-mcp/commit/398d0569e965bd400b2870af04dca06b732c4bb6))
+- optimize targeted DDL, health change-detection, insights, and security by **Chris** ([000f119](https://github.com/neverinfamous/postgres-mcp/commit/000f1191f1d47950b416338dfc509c35e93cdbc2))
+- optimize streaming, cancellation, Code Mode propagation, and tool coverage by **Chris** ([de99885](https://github.com/neverinfamous/postgres-mcp/commit/de99885eaed0767cde9ef64abcb058af3da8827a))
+- complete and optimize MCP tool annotations across all 284 tools by **Chris** ([adf94b8](https://github.com/neverinfamous/postgres-mcp/commit/adf94b84e382ae0ae7b10f8612b2cef90d4f1790))
+- implement documented POSTGRES_URL environment variable by **Chris** ([42afd7f](https://github.com/neverinfamous/postgres-mcp/commit/42afd7f9d6480743cff2cd4fe6abf6e35bc4a42f))
+- add cursor pagination, MCP streaming, FTS facets/sanitization, and 4 OCC versioning tools by **Chris** ([05fe6e8](https://github.com/neverinfamous/postgres-mcp/commit/05fe6e8cda5ebaa1855cda011a0dbad1ff6666f1))
+- add metrics registry, SystemDb SQLite sidecar, Prometheus exporter, and pg_audit_search by **Chris** ([96fd34e](https://github.com/neverinfamous/postgres-mcp/commit/96fd34ed05df2c513638572d0bbcf7d8d0f9c33d))
+- add YAML/JSON config files, --dump-config, pg_server_config, and META_GROUPS by **Chris** ([b2ee4fd](https://github.com/neverinfamous/postgres-mcp/commit/b2ee4fd1ff8509bf2f29050ef4914a725c76648e))
+- add ALLOWED_IO_ROOTS sandbox, HTTP session TTL sweep, and typed error classes by **Chris** ([69f485e](https://github.com/neverinfamous/postgres-mcp/commit/69f485eb00d948beb4117c10813e202cf5182d8b))
+- **[BREAKING]** migrate to split MCP SDK v2.5.0, add SEP-2640 skills, SEP-2549 cache hints, ResourceTemplates, subscriptions, and opt-in OTel by **Chris** ([b0f87a3](https://github.com/neverinfamous/postgres-mcp/commit/b0f87a3b1163fb4017bf7272edce0ca10a54cb61))
+- port update-badges suite from memory-journal-mcp by **Chris** ([76686cb](https://github.com/neverinfamous/postgres-mcp/commit/76686cb7f41abb6f0bc79bb799c8101692e7dfb9))
+- add standalone postgres-server infrastructure and WSL2 Docker support by **Chris** ([ecf8442](https://github.com/neverinfamous/postgres-mcp/commit/ecf844274d54e31de10f763a96b4614a56815cf7))
+- integrate MCP progress reporting into high-latency backup tools by **Chris & Mike** ([810d800](https://github.com/neverinfamous/postgres-mcp/commit/810d800ea7589d4ed41c98d2aa88b7aff3110b45))
 
-## [3.1.0](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.1.0) - 2026-05-14
+### Bug Fixes
 
-### Added
+- extend 30s timeout floor to failover and guard scalar ErrorRecord by **Chris** ([b39e279](https://github.com/neverinfamous/postgres-mcp/commit/b39e2791e0e5c2b364176ffd48a805ca2562bd67))
+- floor switchover timeout at 30s and guard PS 5.1 ErrorRecord in reset-database.ps1 by **Chris** ([1aa0c82](https://github.com/neverinfamous/postgres-mcp/commit/1aa0c821673116a916dbcad136ae9ade395b71ef))
+- deduplicate jsonb refine errors, standardize TABLE_NOT_FOUND category, and preserve pgBackRest integer repo keys by **Chris** ([10db3bd](https://github.com/neverinfamous/postgres-mcp/commit/10db3bda5f8824bf912f439c4abf941fc546599b))
+- align audit diff size metric and relax DumpSchemaSchemaBase by **Chris** ([2587938](https://github.com/neverinfamous/postgres-mcp/commit/258793852252872f91b4dc65db3c463c8fd0b67b))
+- relax schema field on VacuumStats and DuplicateIndexes base schemas by **Chris** ([eabd1af](https://github.com/neverinfamous/postgres-mcp/commit/eabd1af5f5e45d09547ae3713cbfde85cffc43c4))
+- relax array fields in SchemaBase to prevent SDK -32602 leaks by **Chris** ([aed3559](https://github.com/neverinfamous/postgres-mcp/commit/aed3559461fa6b603bd2f5ff4dc668c93a851577))
+- share single fence nonce across pg_constraint_analysis by **Chris** ([7b54f8d](https://github.com/neverinfamous/postgres-mcp/commit/7b54f8d039af8adfdfd05768ee49e59f7e81a930))
+- harden code-map-ts-hook and sync datadog skill by **Chris** ([1cf6595](https://github.com/neverinfamous/postgres-mcp/commit/1cf6595eeca8e066c47930b5fe014ae25c193fdc))
+- preserve SIGKILL grace timer on timeout and avoid clearing it in error handler by **Chris** ([501f5f9](https://github.com/neverinfamous/postgres-mcp/commit/501f5f93e65d39cf33e564d612ea893b0d970460))
+- sanitize and fence pg_cron_unschedule message target by **Chris** ([07c239c](https://github.com/neverinfamous/postgres-mcp/commit/07c239c652fddd2854f8edb50b2b0ce187234cda))
+- remediate fresh code-quality and cross-axis audit findings by **Chris** ([35590d7](https://github.com/neverinfamous/postgres-mcp/commit/35590d7dda2d393c274ed83a10db101bd5a260c4))
+- sanitize echoed validation types and align isolate KV_SECRET_RE by **Chris** ([b8e0756](https://github.com/neverinfamous/postgres-mcp/commit/b8e0756e87154448a21bdcabf37bac7aa16410e1))
+- fail closed on 3-part composite typed literals and extract cast helper by **Chris** ([0ad5200](https://github.com/neverinfamous/postgres-mcp/commit/0ad5200cefb41be1e9e47497efa1ff8f43d0212c))
+- enforce pre-JSON.parse depth caps on HTTP body, OAuth fetch, and index schema by **Chris** ([93dea06](https://github.com/neverinfamous/postgres-mcp/commit/93dea06bc34a784885a20038493cb9da91094879))
+- add error-probe marker on pg_backup_schedule_optimize unknownKey check by **Chris** ([4da55f7](https://github.com/neverinfamous/postgres-mcp/commit/4da55f73d10db2d87c468518e1bcb0bc46c2c171))
+- remediate stale comments, AOC invariant, and cross-axis findings by **Chris** ([039fda2](https://github.com/neverinfamous/postgres-mcp/commit/039fda2b470aba1364ea4bed973026fedd805296))
+- align checklist return shapes/prefixes and add verify-ssot temp-prefix guard by **Chris** ([4093f0d](https://github.com/neverinfamous/postgres-mcp/commit/4093f0d65e7832e93a4f35ebf8f1a2e103962245))
+- expect int8 string for COUNT(*) in core checklists by **Chris** ([1c1b79b](https://github.com/neverinfamous/postgres-mcp/commit/1c1b79b70ea05fd9b41ed5c210b4b960609348c6))
+- require parens on PG_CODEMODE_CALL_RE and fix checklist cleanup/OCC parity by **Chris** ([38657ae](https://github.com/neverinfamous/postgres-mcp/commit/38657aea39a63ee8c2171045376a7e962766f6ed))
+- align stats topN max-bound expectation with StatsTopNSchema by **Chris** ([c3711ce](https://github.com/neverinfamous/postgres-mcp/commit/c3711ce876bdf3a6cb1d4711037fcf6bfbd56f15))
+- add introspection error probes and harden verify-ssot lexer/prose checks by **Chris** ([dea0e84](https://github.com/neverinfamous/postgres-mcp/commit/dea0e846491c3393fbdc967f1d19b34ce1dcd13d))
+- enforce Tool-Reference table-row presence and fix migration checklist ref by **Chris** ([c7f205b](https://github.com/neverinfamous/postgres-mcp/commit/c7f205bd78ca44e4a38a707d8e77e9b9e887a47e))
+- fix checklist cleanup/schema/ref drift and broaden verify-ssot ref checks by **Chris** ([09db5c8](https://github.com/neverinfamous/postgres-mcp/commit/09db5c8e235311652b9003db80936e4f60ddf296))
+- align advanced/codemode checklists and harden verify-ssot doc/source scans by **Chris** ([f0ff563](https://github.com/neverinfamous/postgres-mcp/commit/f0ff563159045d2774c27acb54b397ee8021cca9))
+- harden verify-ssot checks, reset-database.ps1, and advanced/direct checklists by **Chris** ([2e6421c](https://github.com/neverinfamous/postgres-mcp/commit/2e6421c2804ba69c17c01d87bc276ad1a12e5c90))
+- harden reset-database error handling, checklist cleanup, and verify-ssot doc/link checks by **Chris** ([87a1e49](https://github.com/neverinfamous/postgres-mcp/commit/87a1e499cbace634761f8e62e01e84c1008546da))
+- fix sibling checklist refs and graduate verify-ssot/skill flag checks by **Chris** ([3d340d6](https://github.com/neverinfamous/postgres-mcp/commit/3d340d60bceeeb37a9f502bc046d99129b8b9e3c))
+- harden direct-call verification, test-database.sql extension loop, and checklist isolation by **Chris** ([b429c2c](https://github.com/neverinfamous/postgres-mcp/commit/b429c2cb0447bdc25dd0c3b2139a66fc0f2e073c))
+- catch emphasized stale counts, guard post-read lstatSync, and harden reset-database.ps1 cleanup by **Chris** ([637ae23](https://github.com/neverinfamous/postgres-mcp/commit/637ae23bac5cb92ee7181a041744211785e265fa))
+- align core-part2/replication error-path checklists, drop fn_occ_* in reset script, and catch 1-segment Code Mode probes by **Chris** ([551b0a4](https://github.com/neverinfamous/postgres-mcp/commit/551b0a4ca2058f65ed466fbfb0612573f972b737))
+- clean up cron jobs, temp schemas/views, and test roles in reset-database.ps1 by **Chris** ([e528c85](https://github.com/neverinfamous/postgres-mcp/commit/e528c8531d6c5d174e9e1917e5d111671c32278d))
+- harden verify-ssot, reset/seed scripts, atomic instruction writes, and checklist parity by **Chris** ([03b9f05](https://github.com/neverinfamous/postgres-mcp/commit/03b9f05738745651d23b669ad6d24ef7e0128061))
+- catch pg_database_size direct calls, drop test_schema_* in reset script, and update skills JSDoc by **Chris** ([1cd8ccc](https://github.com/neverinfamous/postgres-mcp/commit/1cd8cccce475c21e2882b92df899d82e96ec9d60))
+- harden checklist AST invariant, reserve help aliases, and split verify-ssot scripts by **Chris** ([16633e2](https://github.com/neverinfamous/postgres-mcp/commit/16633e2e2700ba09f48f2bc547087f06301cc8be))
+- align PostGIS createExtension probe and harden SSoT/instruction guards by **Chris** ([628d9c1](https://github.com/neverinfamous/postgres-mcp/commit/628d9c16566a9c9c91822a645f8ee6567f5d0eeb))
+- align partman/jsonb checklist params and harden verify-ssot checks by **Chris** ([84c7ef2](https://github.com/neverinfamous/postgres-mcp/commit/84c7ef2220756c48792006432fa2f78670a65707))
+- align jsonb agg positional select param and add param-map schema invariant test by **Chris** ([4bc6b33](https://github.com/neverinfamous/postgres-mcp/commit/4bc6b339e7abc45d2ae57757edd7f4d2c4492882))
+- align server instructions, checklists, and dynamic verify-ssot checks by **Chris** ([2f8108c](https://github.com/neverinfamous/postgres-mcp/commit/2f8108c864f13fdd6516ad8be082d3eda819e6aa))
+- enforce pre-open leaf lstat and raw pgbackrestDockerUser schema by **Chris** ([4f4d2ac](https://github.com/neverinfamous/postgres-mcp/commit/4f4d2aca4ae42be10d22d7ad78f044315f5c5c5b))
+- saturate metric accumulators and harden dashboard/pgbackrest scripts by **Chris** ([9c4e114](https://github.com/neverinfamous/postgres-mcp/commit/9c4e114c196c26ce7ae68e8fc19c7adaabd63a5d))
+- add Datadog OpenMetrics AD v2 labels to Patroni nodes and verify in check-status by **Chris** ([e89888f](https://github.com/neverinfamous/postgres-mcp/commit/e89888fdcb673d52b504ec5b44952e7d65238485))
+- JSON-encode multiline AD instances label in check-status.mjs inspect by **Chris** ([e76ca81](https://github.com/neverinfamous/postgres-mcp/commit/e76ca816c8a8aa29e0115fac440d3e5c6d9ce43c))
+- harden audit codec/tail, HTTP 405/health, HA example, and infra scripts by **Chris** ([3cff0bc](https://github.com/neverinfamous/postgres-mcp/commit/3cff0bc8c1d764bfb8626800419d0b427333d77f))
+- harden OTel meter swap, SQLite JSON bounds, dashboard CLI redaction, and example PG function metrics by **Chris** ([e597c27](https://github.com/neverinfamous/postgres-mcp/commit/e597c275317f4cacf33ce2d5a937308128be3f63))
+- guard OTel recording, harden SQLite/sidecar JSON parsing, redact dashboard CLI errors, and fix Grafana throughput units by **Chris** ([c360034](https://github.com/neverinfamous/postgres-mcp/commit/c360034180377ffb947f678758abb619062c193f))
+- redact dashboard IDs/URLs in scripts, bound Prometheus duration, and harden tail/status checks by **Chris** ([503b162](https://github.com/neverinfamous/postgres-mcp/commit/503b162a797d70fbffa076375341390547710c42))
+- harden CR line-comment redaction, 413 teardown, SQLite argsJson bounds, and complexity by **Chris** ([2f206be](https://github.com/neverinfamous/postgres-mcp/commit/2f206beac02406523458b8565e42fd4c10f62594))
+- harden SQL redactor continuations, HTTP 413 flush, JSONL/backup bounds, and infra parity by **Chris** ([637b18e](https://github.com/neverinfamous/postgres-mcp/commit/637b18e2784b6d9b2c56b22782d49da22415e00e))
+- fail non-zero in reset-database.ps1 when DB reset or verification steps fail by **Chris** ([3a0ea49](https://github.com/neverinfamous/postgres-mcp/commit/3a0ea49aef7ae658d037ab1660ecfcd112d3e760))
+- sanitize backup fallback table name and align jsonl-loader boundary comment by **Chris** ([ed34203](https://github.com/neverinfamous/postgres-mcp/commit/ed3420354b310513410a0e8d905241f80e7078f5))
+- reject blank version and migrationSql in record/apply by **Chris** ([b25f0d0](https://github.com/neverinfamous/postgres-mcp/commit/b25f0d0219765fe48aa7ca26a493b8598c53fa7a))
+- validate schema and table identifiers in pg_role_rls_policies by **Chris** ([f65e1f8](https://github.com/neverinfamous/postgres-mcp/commit/f65e1f81680569a9402cec56489c10b7c84083e3))
+- throw ValidationError instead of Error on manual validation checks by **Chris** ([ba41f07](https://github.com/neverinfamous/postgres-mcp/commit/ba41f073697f90798eb1ef1266c3a73a075c0c32))
+- validate input schemas before config lookup by **Chris** ([9dcd82d](https://github.com/neverinfamous/postgres-mcp/commit/9dcd82d486ae40013ce16be985ab0e24868a320b))
+- check schema existence in pg_migration_history and avoid double period on error by **Chris** ([6c12d4b](https://github.com/neverinfamous/postgres-mcp/commit/6c12d4bcb4510ef9edaee1019462b9dbbcf47a62))
+- report missing table on pg_create_sequence ownedBy 42P01 errors by **Chris** ([ed23d96](https://github.com/neverinfamous/postgres-mcp/commit/ed23d965e4017298f527f55748e9e9d70e833a0f))
+- allow non-array inputs through JsonbArraySchemaBase for structured errors by **Chris** ([bc57179](https://github.com/neverinfamous/postgres-mcp/commit/bc57179a49510096a7bdb65932a9968710f8b757))
+- validate extension schema existence and clarify retentionKeepTable default by **Chris** ([92e19c0](https://github.com/neverinfamous/postgres-mcp/commit/92e19c043de73e21f9aeb48629b4d4663f73e5cd))
+- return VALIDATION_ERROR on invalid pg_security_firewall_rules type by **Chris** ([5df4180](https://github.com/neverinfamous/postgres-mcp/commit/5df4180615f41f8faa0c1fb4ef4d0d6278aecc84))
+- fall back to reltuples, mark index name optional, describe schema by **Chris** ([6989efa](https://github.com/neverinfamous/postgres-mcp/commit/6989efa5cb9f12b1f14e269cdabe9604b262f2a8))
+- guard partitioned tables in pg_vacuum_stats xid_age by **Chris** ([d1b8d77](https://github.com/neverinfamous/postgres-mcp/commit/d1b8d7787d5ddb37e61f77e0f5a2b9c6c695a841))
+- fix trailing semicolon LIMIT injection in query-pagination and align 9 test suites by **Chris** ([a413734](https://github.com/neverinfamous/postgres-mcp/commit/a413734d86f5fbe97adb252f356a55efbed4c088))
+- preserve bare var re-declarations in ast-constant-eval and harden streamable principal keys by **Chris** ([96954ed](https://github.com/neverinfamous/postgres-mcp/commit/96954ede6a7e84c40725515aaf16567891873b96))
+- normalize blank schema in migration/cascade tools and fail-closed getScopeForToolGroup by **Chris** ([4491a83](https://github.com/neverinfamous/postgres-mcp/commit/4491a8374748299545134310efd4405b589a0502))
+- harden verify-ssot param-map/dynamic-count checks, SystemHealthSchema, and env-example parity by **Chris** ([018333d](https://github.com/neverinfamous/postgres-mcp/commit/018333d0782ee362be7b5b8c7a6d3089554bc16f))
+- remediate fresh full-repo code-quality and cross-axis findings by **Chris** ([a5e3dee](https://github.com/neverinfamous/postgres-mcp/commit/a5e3dee65caa7876d10634d92466715468fb1383))
+- remediate fresh dynamic-audit instruction parity and verify-ssot group fallback by **Chris** ([e58eec2](https://github.com/neverinfamous/postgres-mcp/commit/e58eec20694f700eda3bc0254cbb97a018fe2bd8))
+- harden AST branch/var-destructuring scopes, lazy undo, and split ast-node-rules by **Chris** ([ae51360](https://github.com/neverinfamous/postgres-mcp/commit/ae513600356e03f7d95ac99632523f6fc177e1aa))
+- remediate fresh dynamic-audit findings for codemode help and verify-ssot by **Chris** ([4cad0fb](https://github.com/neverinfamous/postgres-mcp/commit/4cad0fb4ea61625d25bd5415e0f95fb3bacf8d0a))
+- remediate fresh full-repo code-quality audit findings by **Chris** ([49e945f](https://github.com/neverinfamous/postgres-mcp/commit/49e945f4409ccb912f3b5adb84e2f700b477eea7))
+- remediate fresh dynamic-audit findings in codemode checklist and verify-ssot by **Chris** ([94d7588](https://github.com/neverinfamous/postgres-mcp/commit/94d75885dfeaa68a6d988bbe99a49acef8869031))
+- fail closed on non-table _mcp_schema_versions relation by **Chris** ([89480b0](https://github.com/neverinfamous/postgres-mcp/commit/89480b09f23f1ccf6999fd1118748fef29501833))
+- remediate fresh dynamic-audit findings and add Code Mode probe drift check by **Chris** ([9a0b703](https://github.com/neverinfamous/postgres-mcp/commit/9a0b703de47b1058cef1ea518a612a26ee5ae79d))
+- convert test-advanced checklists to Code Mode and fix core-part2 error probe by **Chris** ([4b24b65](https://github.com/neverinfamous/postgres-mcp/commit/4b24b65ad0966ed040fa054320020a3154ac93a3))
+- enforce Code Mode checklist syntax and resource error/cache-hint parity by **Chris** ([c417b73](https://github.com/neverinfamous/postgres-mcp/commit/c417b73dd517d8f1c5ba2d9dafef46047000a42f))
+- harden pgBackRest JSON depth cap and pg_dump_schema dual-schema by **Chris** ([6792862](https://github.com/neverinfamous/postgres-mcp/commit/6792862182e8f48981343dd068f8db9d90f701f4))
+- remediate fresh dynamic-audit SSoT, checklist, and progress monotonicity findings by **Chris** ([1083291](https://github.com/neverinfamous/postgres-mcp/commit/1083291ca40bdf6b35e018dcaef609f4707a8223))
+- sanitize error/log egress and harden sandbox/patroni/schema bounds by **Chris** ([0f92461](https://github.com/neverinfamous/postgres-mcp/commit/0f924616a4e96e58c9d7fe654cd6e3d86e3b63a7))
+- remediate fresh dynamic-audit SSoT and subscription URI findings by **Chris** ([2d40f99](https://github.com/neverinfamous/postgres-mcp/commit/2d40f992b3bd7681e433d6ac37dbc061fea24d9f))
+- enforce canonical DB filter keys and harden kcache/codemode bounds by **Chris** ([bc334e9](https://github.com/neverinfamous/postgres-mcp/commit/bc334e907a70d42c293cc7dd0bd6238e3fa0d035))
+- remediate fresh full-repo comment and AOC hygiene findings by **Chris** ([89c3a7c](https://github.com/neverinfamous/postgres-mcp/commit/89c3a7c2885933165b5682bb33b612e25b0c4d86))
+- remediate fresh dynamic-audit SSoT parity findings by **Chris** ([9d44b6c](https://github.com/neverinfamous/postgres-mcp/commit/9d44b6c3d5e8f6b24ebfd0db71186b07652a0430))
+- enforce isolate JSON depth cap and bound pgbackrest error scan by **Chris** ([5861ef0](https://github.com/neverinfamous/postgres-mcp/commit/5861ef0ca700d1ef65107e7b0a7da6b9371fd65f))
+- remediate fresh comment audit and schema/stats defects by **Chris** ([989dc10](https://github.com/neverinfamous/postgres-mcp/commit/989dc10180e54a9195590f346dd9f7e93678abe9))
+- relax vector SchemaBase bounds and align error/doc parity by **Chris** ([72af0d8](https://github.com/neverinfamous/postgres-mcp/commit/72af0d882f38175b5d5b9039aa6eb5f062dca48d))
+- remediate fresh security audit findings and DML classifier bug by **Chris** ([80c0de4](https://github.com/neverinfamous/postgres-mcp/commit/80c0de4d5974686ab042584a75559c38af0eae03))
+- block PG 17-19 OID/visibility/stat probes and stats-reset functions by **Chris** ([76a05d5](https://github.com/neverinfamous/postgres-mcp/commit/76a05d5b5418ee1e7033ed858af03d27703e557a))
+- remediate fresh full-repo comment/AOC audit findings by **Chris** ([909a167](https://github.com/neverinfamous/postgres-mcp/commit/909a1672d7e6ef38a9853c2638c9ec0f9e111aa6))
+- align jsonb limit docs and harden verify-ssot checks by **Chris** ([8b45541](https://github.com/neverinfamous/postgres-mcp/commit/8b45541ab9be5e35de41eca21a0747aadf985f94))
+- block large-object I/O and OID diagnostic probes under granular scopes by **Chris** ([cc59a80](https://github.com/neverinfamous/postgres-mcp/commit/cc59a8029b8862c14b8704971c6670053fc665c9))
+- remediate fresh full-repo comment/AOC audit and runtime defects by **Chris** ([67d78a0](https://github.com/neverinfamous/postgres-mcp/commit/67d78a0953c016a09e5bb4bc18212441dc03a8f6))
+- validate GROUP_EXAMPLES and harden verify-ssot parity checks by **Chris** ([1d4c679](https://github.com/neverinfamous/postgres-mcp/commit/1d4c679b3c1bef0dc277eae6ed88033c0e51fde3))
+- remediate fresh code-quality audit findings by **Chris** ([2d1d580](https://github.com/neverinfamous/postgres-mcp/commit/2d1d5801c80443d04939aed399dcf0b561868514))
+- harden isolate egress redaction, preview sanitization, and cluster/relkind checks by **Chris** ([f51787c](https://github.com/neverinfamous/postgres-mcp/commit/f51787cb14e556700b2bc43c939520c55c1a1006))
+- tighten AOC anchors and fix surfaced tool defects by **Chris** ([532eb3c](https://github.com/neverinfamous/postgres-mcp/commit/532eb3cce6d17fdbf5a826faca29bf6933ba87f3))
+- allow granular table subscription pre-SDK passthrough and tighten SSoT/checklist parity by **Chris** ([d673f5a](https://github.com/neverinfamous/postgres-mcp/commit/d673f5ae5a8b75810b6168a8f88521ee3ee99dae))
+- close subscribe scope gap, gate root info, return 405 on /metrics, harden backup sidecar by **Chris** ([aad66f8](https://github.com/neverinfamous/postgres-mcp/commit/aad66f8d53ea1146aa206e3430693d9fa0d13a04))
+- harden Dual-Schema bounds, stats math, and partition/backup edge cases by **Chris** ([aafd5b7](https://github.com/neverinfamous/postgres-mcp/commit/aafd5b7669ba40d5d77c50d745788a0cec2d9d79))
+- close OAuth backend-stat probes, JWT typ error reflection, and CSV header escaping by **Chris** ([d5dc551](https://github.com/neverinfamous/postgres-mcp/commit/d5dc5511ac4fc896d61998615407850474a8a077))
+- fail closed on missing checklist markers and standardize codemode headers by **Chris** ([1fa8544](https://github.com/neverinfamous/postgres-mcp/commit/1fa854465968226330595909aa70cff55b94b662))
+- harden checklist slicing/alias guards and align deterministic checklists by **Chris** ([35df7d2](https://github.com/neverinfamous/postgres-mcp/commit/35df7d22daada6a15e8e099a76156e3a8ab78fc0))
+- block omitted OID probes, harden Code Mode redaction/AST, and guard convenience prototypes by **Chris** ([2b03ba2](https://github.com/neverinfamous/postgres-mcp/commit/2b03ba2336b6838408bc66001f48da120af69e8f))
+- narrow part_config projection and harden datadog.explain_statement by **Chris** ([312e09c](https://github.com/neverinfamous/postgres-mcp/commit/312e09ca40c1a87584dba5f14d4382122b75d992))
+- remediate full-repo comment/AOC hygiene and schema/vector edge cases by **Chris** ([293bab3](https://github.com/neverinfamous/postgres-mcp/commit/293bab3cc52a8db362a9e8739f01b72607bd0562))
+- cap partman rejection error scan and refactor settings fencing to single pass by **Chris** ([059fe06](https://github.com/neverinfamous/postgres-mcp/commit/059fe067b37cb3b8011e8a25c87bb6629050bad0))
+- harden CLI secret redaction, W3C trace context, and example stack parity by **Chris** ([c66c158](https://github.com/neverinfamous/postgres-mcp/commit/c66c15870fdb0919e136a3c1f4171fa093f2f00e))
+- harden pg_input_* type lexing, pg_show_settings fencing, and codemode/partman/stats sanitization by **Chris** ([68e7e0b](https://github.com/neverinfamous/postgres-mcp/commit/68e7e0b6b54dad7589dd2a3a5666c576b8fa5f8b))
+- replace checklist placeholders, harden verify-ssot, and sync docstore instructions by **Chris** ([a79544e](https://github.com/neverinfamous/postgres-mcp/commit/a79544ead3bea0f806f64017a2748932f3b89d75))
+- eagerly validate HTTP/security env vars in stdio mode and harden CLI tests by **Chris** ([c30b2a6](https://github.com/neverinfamous/postgres-mcp/commit/c30b2a6a44cdd3d8043f72e39c24de9cf986909e))
+- cap OTel overflow tool cardinality and pre-registration bounds by **Chris** ([440d3a2](https://github.com/neverinfamous/postgres-mcp/commit/440d3a2f004e08b16aa8f5cd900821079e569b91))
+- bound ValidationError message echo in invokePromptSafely by **Chris** ([0bfa6f8](https://github.com/neverinfamous/postgres-mcp/commit/0bfa6f8986fdadf0a771f426cda5c83c001e784e))
+- remediate fresh 10-partition observability audit findings by **Chris** ([4074bf5](https://github.com/neverinfamous/postgres-mcp/commit/4074bf516e1f37f2dbbb86d0f07e4800d90f56f6))
+- fail closed on OID, privilege, and cluster-introspection functions under granular scopes by **Chris** ([e15e78f](https://github.com/neverinfamous/postgres-mcp/commit/e15e78fde04b9b7401382855ad7897598b0e7a6a))
+- preserve required output fields, pg_inherits default lookup, POSIX cleanup, and vitest project consolidation by **Chris** ([02db234](https://github.com/neverinfamous/postgres-mcp/commit/02db2341e8d67487b4ca1ecf8a930c00d9eb848c))
+- block RFC 9637 3fff::/20 IPv6 prefix and harden WWW-Authenticate header sanitization by **Chris** ([d96af2e](https://github.com/neverinfamous/postgres-mcp/commit/d96af2e750519b545038b53834833b5d5f4dc8c5))
+- remediate fresh dynamic-audit findings and share MAX_ERROR_SCAN_CHARS by **Chris** ([a337ecc](https://github.com/neverinfamous/postgres-mcp/commit/a337ecc200a2e2d6ae721c5063c1cdfc3faffa4f))
+- enforce pre-trim MCP_CONFIG_FILE validation and reduce CLI function length by **Chris** ([ffcc26d](https://github.com/neverinfamous/postgres-mcp/commit/ffcc26dfdf5179c66351bdb842a4db058ab54121))
+- remediate fresh prompt-resource audit findings by **Chris** ([3438e63](https://github.com/neverinfamous/postgres-mcp/commit/3438e6373cb0ea9b198df97456d7c01133aecd5a))
+- remediate fresh observability audit findings by **Chris** ([41f48ae](https://github.com/neverinfamous/postgres-mcp/commit/41f48ae64c4fe04b05e93e8b6ce5ccdd905f8e34))
+- remediate full-repo code-quality audit findings by **Chris** ([09a2b1d](https://github.com/neverinfamous/postgres-mcp/commit/09a2b1d3101e2a6e4a780aed22d52c3abe0066de))
+- nonce-fence kcache, partman, and pgbackrest egress and sync SECURITY.md by **Chris** ([e07d67d](https://github.com/neverinfamous/postgres-mcp/commit/e07d67dd55cc67d0899696ed407f16868bc44264))
+- remediate full-repo comment/AOC hygiene audit and 2 logic bugs by **Chris** ([28ebd4f](https://github.com/neverinfamous/postgres-mcp/commit/28ebd4fd2c3d20d5129d2f5632d32f18be36e92b))
+- harden verify-ssot and align instructions and test checklists by **Chris** ([5876c49](https://github.com/neverinfamous/postgres-mcp/commit/5876c49f3061a8601cf102de4b55705f165c32f9))
+- guard adapter audit-hook detach during HTTP startup rollback by **Chris** ([b71ad8b](https://github.com/neverinfamous/postgres-mcp/commit/b71ad8b8edd114c19b8f91049185723f68fae09d))
+- hoist partman response nonce and stabilize cli-hardening test timeouts by **Chris** ([18bdb76](https://github.com/neverinfamous/postgres-mcp/commit/18bdb76710e2e0a39124650d723da4e51af42bbf))
+- align per-response nonce and PostGIS index guidance by **Chris** ([92914b7](https://github.com/neverinfamous/postgres-mcp/commit/92914b78c4ab16cc2ceae6d20956902a75017910))
+- remediate audit findings across telemetry, audit, HTTP, and dashboards by **Chris** ([d9bd47b](https://github.com/neverinfamous/postgres-mcp/commit/d9bd47ba5c812a975e084d16c15205f4057f0d77))
+- harden blank schema qualification, relkind pre-checks, and AST binding order by **Chris** ([643044d](https://github.com/neverinfamous/postgres-mcp/commit/643044da04f8f5c420ff76cf6d4b1cc47369f184))
+- harden regclass/privilege scope targets, backtick redaction, and PG 18 setting redaction by **Chris** ([d0b7332](https://github.com/neverinfamous/postgres-mcp/commit/d0b7332ad55f247a84b37205eb4cdb4adf97737d))
+- preserve config-file fields on env URL override and harden shutdown teardown by **Chris** ([eef01d2](https://github.com/neverinfamous/postgres-mcp/commit/eef01d2c54d4e5ace8f796fc760840bfc5595a2a))
+- pre-cap raw SQL before redaction in cron/kcache and sync code-map by **Chris** ([2ad23ae](https://github.com/neverinfamous/postgres-mcp/commit/2ad23aee9f36dbe84c5d5ad3d272c40462ac9777))
+- persist Loki volume and check postgres_mcp_logs status by **Chris** ([e10e8f1](https://github.com/neverinfamous/postgres-mcp/commit/e10e8f10ecbc332432601c24b4e3c7a57cee4295))
+- remediate fresh full-repo security audit findings by **Chris** ([462aed8](https://github.com/neverinfamous/postgres-mcp/commit/462aed86de51bbfb3fd6fd92d50a6f7ae23487a4))
+- remediate fresh observability audit findings and complexity hotspots by **Chris** ([70ada69](https://github.com/neverinfamous/postgres-mcp/commit/70ada6958a0434666ecbfe5fb4008db54eec91ae))
+- remove duplicate vector.batchInsert key in POSITIONAL_PARAM_MAP by **Chris** ([08aa16e](https://github.com/neverinfamous/postgres-mcp/commit/08aa16e67b41b1bc70b344e01e5e35e0ae4f3acc))
+- remediate fresh full-repo comment audit and surfaced runtime findings by **Chris** ([8f4a964](https://github.com/neverinfamous/postgres-mcp/commit/8f4a964a78e7051db9f059f672b967ab7f738771))
+- remediate fresh prompt and resource audit findings by **Chris** ([9f8c627](https://github.com/neverinfamous/postgres-mcp/commit/9f8c62764284c8887fcf580792e0552a54fd12b6))
+- remediate fresh observability audit findings across metrics, http, audit, redactor, and dashboards by **Chris** ([0ae70dc](https://github.com/neverinfamous/postgres-mcp/commit/0ae70dca4d3fca3efe1d16e17756152272dd9461))
+- harden JSONL loader bigint/lstat and make reset-database.ps1 ASCII-safe by **Chris** ([7febcd3](https://github.com/neverinfamous/postgres-mcp/commit/7febcd368847762e246ad358d420c56b64730c17))
+- close reg*/array coercion and schema-qualified literal scope bypasses by **Chris** ([7464bba](https://github.com/neverinfamous/postgres-mcp/commit/7464bbad80659b27030729cb69bb95882d990485))
+- remediate fresh full-repo comment and AOC hygiene audit by **Chris** ([5decf89](https://github.com/neverinfamous/postgres-mcp/commit/5decf89fadd0d887c2036e7c6f9d6c599d34a2c7))
+- remediate fresh dynamic-audit SSoT, capabilities, and CI findings by **Chris** ([5472bd9](https://github.com/neverinfamous/postgres-mcp/commit/5472bd9d7d77fa7a2f01ddc94904bed67728b80d))
+- enforce raw path validation for allowedIoRoots/args and stdio metrics bind pre-check by **Chris** ([4924f3c](https://github.com/neverinfamous/postgres-mcp/commit/4924f3c3c5f29344668716293712ba286c015dfa))
+- harden metrics watermark, rxBytes bounds, backup listing, and dashboards by **Chris** ([f79231b](https://github.com/neverinfamous/postgres-mcp/commit/f79231b52db0742cae0ded7d422bb1eef6b72066))
+- strip trailing semicolon comments in CopyExport and reject whitespace-only quoted scope targets by **Chris** ([b416ac7](https://github.com/neverinfamous/postgres-mcp/commit/b416ac78aeab20f343efd6ce2cf2cc2b54ad806e))
+- remediate fresh full-repo comment/AOC audit findings and surfaced bugs by **Chris** ([e5d430c](https://github.com/neverinfamous/postgres-mcp/commit/e5d430cfc376e5bc9e5d71ba20f7fbb8912a80b9))
+- remediate fresh dynamic-audit SSoT, instruction, and checklist findings by **Chris** ([6157d9c](https://github.com/neverinfamous/postgres-mcp/commit/6157d9c41670158f0aeb1e6fbba7901aa2891dc2))
+- validate raw pgbackrest/patroni paths and patroni URL ports by **Chris** ([9882c02](https://github.com/neverinfamous/postgres-mcp/commit/9882c02bdce1ab31c5cfbb1772ed7a55dc460b2f))
+- harden backup capture, HTTP metrics/proxy checks, and PG 18 telemetry parity by **Chris** ([0ff5b36](https://github.com/neverinfamous/postgres-mcp/commit/0ff5b36183f0af915b422de3bd453f1a85bbb781))
+- align unaudited executeWithToolMetrics outputTokens with _meta and error envelopes by **Chris** ([1a2b34e](https://github.com/neverinfamous/postgres-mcp/commit/1a2b34e7e5f73abb7a05910b9f3f3f1694a00f08))
+- eliminate interceptor tokenEstimate ceil drift and sync hardened unit tests by **Chris** ([31853f3](https://github.com/neverinfamous/postgres-mcp/commit/31853f3146a81931c96d39e6bb118e0c80987584))
+- enforce pre-trim path bounds/control checks and strict int regex by **Chris** ([1799faa](https://github.com/neverinfamous/postgres-mcp/commit/1799faaa8bfa54072645bfb17ee5416b0dfecf04))
+- remediate fresh prompt-resource-audit findings (L1-L4) by **Chris** ([c8c56f2](https://github.com/neverinfamous/postgres-mcp/commit/c8c56f2a60e73c5455d6fad34460511c6bf4a6ee))
+- remediate fresh full-repo security audit findings (H1, M1, L1-L7) by **Chris** ([73faf5d](https://github.com/neverinfamous/postgres-mcp/commit/73faf5d68e5e354094e378550cda8fada3a46918))
+- remediate fresh full-repo comments audit and surfaced runtime fixes by **Chris** ([4cb8ade](https://github.com/neverinfamous/postgres-mcp/commit/4cb8adec48942b56dae99fff1ce1dc86558b1f17))
+- remediate fresh dynamic-audit findings (M1-M7, L1-L8) by **Chris** ([1828973](https://github.com/neverinfamous/postgres-mcp/commit/1828973543b1c1a3fbea44caeabe1af6c11d143e))
+- use bigint lstat/fstat for 64-bit TOCTOU inode checks by **Chris** ([86ae36f](https://github.com/neverinfamous/postgres-mcp/commit/86ae36fa9f9f200924c46af4bd50168452b1d0da))
+- remediate prompt-resource audit findings (M1-M6, L1-L8) by **Chris** ([43a72b4](https://github.com/neverinfamous/postgres-mcp/commit/43a72b452868fbf24f91f2b410264abde4d16564))
+- remediate fresh full-repo code-quality audit findings (H1-H3, M1-M17, L1-L8) by **Chris** ([1a256d0](https://github.com/neverinfamous/postgres-mcp/commit/1a256d0003f8216ee32cb5c52d4646a4b7aa3f80))
+- remediate full-repo security audit findings (H1-H5, M1-M12, L1-L8) by **Chris** ([60f72b9](https://github.com/neverinfamous/postgres-mcp/commit/60f72b92f283603031bdd4646b6f7f507bdf5040))
+- validate unconfigured ecosystem env vars fail-closed and trim dump helper by **Chris** ([071d910](https://github.com/neverinfamous/postgres-mcp/commit/071d910b5b352054cf0651f733aa3208a61b9821))
+- harden discovery statusText, outbound maxBytes, subscription URI bounds, and CORS wildcard matching by **Chris** ([d13008d](https://github.com/neverinfamous/postgres-mcp/commit/d13008d1da7a0ae4046b2ab08f32d1f5aa69131d))
+- harden stdio startup rollback, stop teardown isolation, and help URI error bounds by **Chris** ([1fda9ab](https://github.com/neverinfamous/postgres-mcp/commit/1fda9ab1254818427e554b42bfe82cf6554a4311))
+- harden db-scope isolation, metadata fencing, and scalar bounds by **Chris** ([d84b6c2](https://github.com/neverinfamous/postgres-mcp/commit/d84b6c29c5dead82d48c01e6969a8adb2978ae0e))
+- preserve config-file serverHost under stdio when HOST env is set by **Chris** ([facdb65](https://github.com/neverinfamous/postgres-mcp/commit/facdb65a3fb975341d3d19aab2fd649bf9f221d3))
+- pin reported_hostname to datadog-unified host (mysql-mcp-wsl2) by **Chris** ([d91a3be](https://github.com/neverinfamous/postgres-mcp/commit/d91a3be37f651e573eb32abd15719eb5d8bd510e))
+- resolve cross-axis security, performance, quality, and comment findings by **Chris** ([814e045](https://github.com/neverinfamous/postgres-mcp/commit/814e045946658fa2f9ed6213e83b51dad28a5b73))
+- strip duplicated summary fields from pg_geo_cluster rows by **Chris** ([533e6bd](https://github.com/neverinfamous/postgres-mcp/commit/533e6bd8ff3752c49313d8d92fb777120ec3e828))
+- fence performance index metadata and align recoverable flags by **Chris** ([8c06c71](https://github.com/neverinfamous/postgres-mcp/commit/8c06c71ecc23eace84e3b392e26563aa5fc384bf))
+- return category resource and suggestion on create_parent TABLE_NOT_FOUND by **Chris** ([4ba92f0](https://github.com/neverinfamous/postgres-mcp/commit/4ba92f0ebae04253f317eb96ef63b2fa4443e9a7))
+- omit reported_hostname in local dev compose so checks attach to datadog-unified host by **Chris** ([4edc134](https://github.com/neverinfamous/postgres-mcp/commit/4edc134fb6d749a961176f1f0d2b70a2a8842422))
+- include recoverable and resource category on health-analysis errors by **Chris** ([50c4289](https://github.com/neverinfamous/postgres-mcp/commit/50c4289d3945ac06d9cd22eee155a96a347fd445))
+- avoid misreporting invalid encrypt options as empty password by **Chris** ([1dbd085](https://github.com/neverinfamous/postgres-mcp/commit/1dbd0850a3f39c14ae3e8205c2f1383fd8f4db78))
+- route not-found and non-partitioned errors through formatHandlerErrorResponse by **Chris** ([c9de5ed](https://github.com/neverinfamous/postgres-mcp/commit/c9de5edd2af203691752c6d4e22d8aa9f14a32a0))
+- harden DBM explain_statement search_path, dashboard CLI, and tmpfs parity by **Chris** ([108c71c](https://github.com/neverinfamous/postgres-mcp/commit/108c71caf5025d1033083cd4f73363e96b32cb16))
+- probe postgres db through pgbouncer healthcheck and clarify Patroni widget by **Chris** ([d6774ce](https://github.com/neverinfamous/postgres-mcp/commit/d6774ceb2856c61eeb980aa749944757d4179f10))
+- correct 42P01 error messages for sequences and view queries by **Chris** ([0ce5707](https://github.com/neverinfamous/postgres-mcp/commit/0ce57073a6d9f1904c3a73cbbb4df1bbd6626693))
+- harden Alloy jsonlog, role script timeout, and interceptor finally by **Chris** ([430d6a2](https://github.com/neverinfamous/postgres-mcp/commit/430d6a2a34bcd4e4a9ff44fa086d5e85f568d6c4))
+- allow nullable primaryKey in pg_object_details output and standardize pg_analyze_query_indexes write-block error by **Chris** ([71e3fa0](https://github.com/neverinfamous/postgres-mcp/commit/71e3fa024c681ec257b757f69ccc579c9f3b4f7f))
+- make OCC SchemaBase fields optional and align core-part1 checklist by **Chris** ([b29b2ae](https://github.com/neverinfamous/postgres-mcp/commit/b29b2aeeed2687e49884585e4374f58b42d45e20))
+- resolve dynamic-audit findings across views, subscriptions, schema, docs, and compose by **Chris** ([90ce5cf](https://github.com/neverinfamous/postgres-mcp/commit/90ce5cff090d2bf32d0c5908033be94b22c006d8))
+- align --dump-config stdio serverHost with loopback binding by **Chris** ([adbdd1b](https://github.com/neverinfamous/postgres-mcp/commit/adbdd1bf5acfb1f9fedf18155e8ebab8ccbe748b))
+- guard in-flight health poll against stale fingerprint mutation after stop by **Chris** ([b687a03](https://github.com/neverinfamous/postgres-mcp/commit/b687a039dbfe1402c6cf7f3dedcf479d3408cae5))
+- refine audit-options/http-server-config comments and avoid eager audit barrel import by **Chris** ([273357d](https://github.com/neverinfamous/postgres-mcp/commit/273357dfb2a9a056fb351b113e5b743a96b629a5))
+- harden activity fencing, partman truncation, and helper invariants by **Chris** ([99b829c](https://github.com/neverinfamous/postgres-mcp/commit/99b829c696c42d4d401b3548b72b214f7254e460))
+- harden startup error stderr bypass, config labels, and option parity by **Chris** ([3e88aca](https://github.com/neverinfamous/postgres-mcp/commit/3e88aca6516d45ebef1e71b7fc373ae3b1366746))
+- harden prompt/resource parity and log redaction by **Chris** ([e2d4040](https://github.com/neverinfamous/postgres-mcp/commit/e2d404003f88299689b9b3b229f644512d44f021))
+- validate oauthResourceUri in test-only parseArgs helper by **Chris** ([388a4a7](https://github.com/neverinfamous/postgres-mcp/commit/388a4a7dab1085c86d10ca79f5e490017bd70004))
+- reject non-ASCII and whitespace in OAuth resourceUri by **Chris** ([2b2f37a](https://github.com/neverinfamous/postgres-mcp/commit/2b2f37a1cf927585adce3b89886874d2cf295102))
+- validate explicit numeric audit options eagerly by **Chris** ([fdc414e](https://github.com/neverinfamous/postgres-mcp/commit/fdc414e5f4600d079ab491ed2c3f561c14676190))
+- close deferred Low security, performance, and test notes by **Chris** ([767619b](https://github.com/neverinfamous/postgres-mcp/commit/767619b75fb7c1f3d146e7398e3f1a752a347987))
+- close Unified Cross-Axis changed-file findings by **Chris** ([33dcc2d](https://github.com/neverinfamous/postgres-mcp/commit/33dcc2dfeca4290d9c260f5da313a485af119cd6))
+- close Wave 5 Low code-quality findings by **Chris** ([abb2b46](https://github.com/neverinfamous/postgres-mcp/commit/abb2b46c7785bcde0cd3fd09e91e4420111054fd))
+- align vacuum deadRatio threshold and truncated count wording by **Chris** ([155eb1a](https://github.com/neverinfamous/postgres-mcp/commit/155eb1a2bafc24ea9af408ce793e21e90f3cac25))
+- close Wave 3 code-quality findings by **Chris** ([53c1c5c](https://github.com/neverinfamous/postgres-mcp/commit/53c1c5cb82eba625267756017b5ae54c1a1f12ce))
+- close Wave 2 Low code-quality findings by **Chris** ([01a78e2](https://github.com/neverinfamous/postgres-mcp/commit/01a78e2cb66a44afdb5c735505f8748af4171d62))
+- close Wave 1 code-quality audit findings (M1-M4, L1-L4) by **Chris** ([cbaae20](https://github.com/neverinfamous/postgres-mcp/commit/cbaae200ed61a683b91fb080ae40cc25d03cf6c5))
+- close deferred Low cross-axis hardening, bounds, JSDoc, and test notes by **Chris** ([9d67ef5](https://github.com/neverinfamous/postgres-mcp/commit/9d67ef5d58c5de0e623eac862918f61daf80c418))
+- harden CLI file open, OAuth resourceUri, trust-proxy-hops, and SECURITY.md parity by **Chris** ([3a517c8](https://github.com/neverinfamous/postgres-mcp/commit/3a517c853a2178715f013141f3a78d32a5053a77))
+- reject literal null root in JSON config files by **Chris** ([f01004c](https://github.com/neverinfamous/postgres-mcp/commit/f01004c6e8a7ee3036f264cc4c705276568640b3))
+- close remaining Pass 2 validation and parser parity gaps by **Chris** ([4eaebb9](https://github.com/neverinfamous/postgres-mcp/commit/4eaebb92ec9fdd1fd6bd7a9a8c98d3b783d84673))
+- align config-file conflict checks, lazy env gating, and option validation parity by **Chris** ([1d0c16e](https://github.com/neverinfamous/postgres-mcp/commit/1d0c16eabc8bf060c370be79c20797674dafb15a))
+- cap bounded file reads to maxBytes+1 and propagate allowed-hosts source label by **Chris** ([fc4a1d0](https://github.com/neverinfamous/postgres-mcp/commit/fc4a1d0f226f907fa2a0d10b582981b138499f59))
+- enforce complexity caps, pre-cap cron/locks text, and harden prompt/resource tests by **Chris** ([4eae84a](https://github.com/neverinfamous/postgres-mcp/commit/4eae84adf53f017a9c893d66dbf4dfb7e13c87e2))
+- resolve cross-axis cron aggregation and test cleanup findings by **Chris** ([56fcd23](https://github.com/neverinfamous/postgres-mcp/commit/56fcd239a30aab0d33242c228a3d835506bae618))
+- compute hasMatViews over full pg_list_views match set by **Chris** ([8f56b53](https://github.com/neverinfamous/postgres-mcp/commit/8f56b53d2bcd08eb4d50472afddb79baba59a1cb))
+- validate view identifier before exists query in pg_drop_view by **Chris** ([7d95e4c](https://github.com/neverinfamous/postgres-mcp/commit/7d95e4c79b7759bd2c0a9d055d4dc04aba981a00))
+- fail closed on missing tx methods in recreateViewAtomically and validate before exists query by **Chris** ([66eba1a](https://github.com/neverinfamous/postgres-mcp/commit/66eba1a7ad6635270583b2e2c8757c2c2685e2a7))
+- sanitize uri and error in subscription change listener error log by **Chris** ([ff8463b](https://github.com/neverinfamous/postgres-mcp/commit/ff8463ba88e6f00909afdd9251ca349613260d80))
+- resolve wave 1 code-quality findings across views, resources, and lifecycle by **Chris** ([2d4771d](https://github.com/neverinfamous/postgres-mcp/commit/2d4771db2f15b889aed07c8b2a99f0e73ef79ab3))
+- converge 6-pass security audit and harden CI workflows, subscriptions, and compose stacks by **Chris** ([8af6675](https://github.com/neverinfamous/postgres-mcp/commit/8af6675d34362da5d8d912ffd1b6c98d5fff0e92))
+- converge prompt-resource audit (Top-N ROW_NUMBER, LIMIT+1 sentinels, fence & log hardening) by **Chris** ([edfdc5b](https://github.com/neverinfamous/postgres-mcp/commit/edfdc5b4519e9dbfcf67e37e0457bcec35d8480d))
+- skip already-unsubscribed sessions during notifyResourceUpdated snapshot loop by **Chris** ([8cd5e25](https://github.com/neverinfamous/postgres-mcp/commit/8cd5e25910b069acae87ff9236f1d7ccfdc42b57))
+- guard stale-epoch closeQuietly in SystemDb.runInit by **Chris** ([b82f58c](https://github.com/neverinfamous/postgres-mcp/commit/b82f58c2f05cc799b81dd29be89a71e9bf9c5621))
+- document SystemDb JSON fallback catch and recommend review for deleted failed cron jobs by **Chris** ([053f2b1](https://github.com/neverinfamous/postgres-mcp/commit/053f2b1bfd2489b6b07cb6ab0bbe7f340030f518))
+- harden view schema/checkOption validation, SystemDb init race, and rate-limit boundary by **Chris** ([8ea1832](https://github.com/neverinfamous/postgres-mcp/commit/8ea1832e9b1d0f72b308e2e0f9adc4b99fe82f55))
+- harden cron resource fencing, proxy hop extraction, and example stacks by **Chris** ([726c31f](https://github.com/neverinfamous/postgres-mcp/commit/726c31f8974c7a36147e6a34746535eb49a0d7c7))
+- converge dynamic-audit findings across prompts, resources, server, and examples by **Chris** ([deddaae](https://github.com/neverinfamous/postgres-mcp/commit/deddaae600eb433afba14f46e6fba8006c283fe4))
+- resolve cross-axis audit findings by **Chris** ([ac69c66](https://github.com/neverinfamous/postgres-mcp/commit/ac69c66bdf7f6b3dce1a23628bb0ac0fc25d93db))
+- harden SystemDb WAL checks, subscription fan-out, and example configs by **Chris** ([3c79f00](https://github.com/neverinfamous/postgres-mcp/commit/3c79f007fa220aaf070f65ff70fe7be6d59f8ff1))
+- disable deprecated fullScopeAllowed in Keycloak realm export by **Chris** ([4d432f5](https://github.com/neverinfamous/postgres-mcp/commit/4d432f595e68036c66be9f0fbc7245a748e7d56c))
+- resolve 7 deferred audit items and split vector input schemas by **Chris** ([3cd6e5b](https://github.com/neverinfamous/postgres-mcp/commit/3cd6e5b2f23bfbf87a6e8a19272393e1ab84d4a8))
+- trim prompt blank lines and fence table not-found errors by **Chris** ([996c613](https://github.com/neverinfamous/postgres-mcp/commit/996c61306f22b9bcadb47d34bbb2ddb7c8dd8d29))
+- harden error fencing, deterministic ordering, and split postgis helpers by **Chris** ([3e54a82](https://github.com/neverinfamous/postgres-mcp/commit/3e54a82ed23dafcaa43ccb74f4ec6916b00bc1f7))
+- sanitize list-tools JSON filter echo and add clean shutdown tests by **Chris** ([c1ba9e7](https://github.com/neverinfamous/postgres-mcp/commit/c1ba9e79dc352569cc8a15cc91708a77660c973c))
+- remediate 3/3 converged dynamic audit findings by **Chris** ([571c3db](https://github.com/neverinfamous/postgres-mcp/commit/571c3dbd97597003aa3ddb4f29b974f713f7da77))
+- remediate 3/3 converged observability audit and cross-axis findings by **Chris** ([97f0f3b](https://github.com/neverinfamous/postgres-mcp/commit/97f0f3be9869b585f826c3b989c76ea7789f8012))
+- harden pooler detection, ordering, and test assertions by **Chris** ([632b5c0](https://github.com/neverinfamous/postgres-mcp/commit/632b5c079461d4796c155a29e98b56c93fd78346))
+- preserve newlines in pg_list_views definitions after literal and secret redaction by **Chris** ([dc62932](https://github.com/neverinfamous/postgres-mcp/commit/dc6293243842b8c522e9be1cb915ac783743b793))
+- enforce vector column type check in pg_vector_dimension_reduce table mode by **Chris** ([e00506c](https://github.com/neverinfamous/postgres-mcp/commit/e00506c333547de59babc0028e9ae5dae6a94f8a))
+- serialize and nonce-fence non-string idColumn egress in pg_vector_dimension_reduce by **Chris** ([fd512a3](https://github.com/neverinfamous/postgres-mcp/commit/fd512a318f7b8db674a1253005f0586156c6da92))
+- bound and nonce-fence string idColumn egress in pg_vector_dimension_reduce by **Chris** ([fb4c2a4](https://github.com/neverinfamous/postgres-mcp/commit/fb4c2a484fba45709d895970aea4d8166aa57f9a))
+- scope partman cron.job check to current_database and thread schema in pg_vector_dimension_reduce by **Chris** ([c02342e](https://github.com/neverinfamous/postgres-mcp/commit/c02342e22e12de775b9e710d892e25cbbf0d8212))
+- bound extension descriptions, fence pool health egress, and align response nonces by **Chris** ([73cf866](https://github.com/neverinfamous/postgres-mcp/commit/73cf86696e260a816370ee1c25d669fec04e0e38))
+- clarify postgis per-view truncation message and guard absent SQL keys in sanitizeCatalogRow by **Chris** ([cf9680d](https://github.com/neverinfamous/postgres-mcp/commit/cf9680d3ed0a4665fb09b3802da784005ae3deff))
+- remediate VectorPerformanceOutputSchema mismatch fields and empty schema normalization by **Chris** ([cee8180](https://github.com/neverinfamous/postgres-mcp/commit/cee818018e7817d813036112ad0aa87f582dbae8))
+- fail closed on quote-only empty identifiers in scope target extraction by **Chris** ([af82a81](https://github.com/neverinfamous/postgres-mcp/commit/af82a811d30cda5cff9a2e009e6a381d3e801ed0))
+- remediate comment, AOC, and stats resource description findings by **Chris** ([bcc87d5](https://github.com/neverinfamous/postgres-mcp/commit/bcc87d541f0f8190aacf7178af21ee33a8bcc9ad))
+- remediate 12-pass dynamic-audit findings in resources, vector bounds, and tests by **Chris** ([d34e5eb](https://github.com/neverinfamous/postgres-mcp/commit/d34e5ebeaef2dfd86282b8366c54e3be9121f774))
+- remediate cross-axis JSDoc, ASCII regclass folding, index truncation notice, and boundary tests by **Chris** ([65542b3](https://github.com/neverinfamous/postgres-mcp/commit/65542b30da1e1906db0e6e4688bc15756f7c8341))
+- keep partman maintenanceMethod unknown on non-missing cron.job errors by **Chris** ([799bdd9](https://github.com/neverinfamous/postgres-mcp/commit/799bdd9554be8f85d8c8f49084a44c02ae06b3df))
+- skip vector index-type exclusivity guidance when index catalog exceeds 200 rows by **Chris** ([ea978e4](https://github.com/neverinfamous/postgres-mcp/commit/ea978e4cdb4dc7eac111b8d3493b329d1d719301))
+- use LIMIT 201/501 lookahead for postgis and vector index catalog truncation by **Chris** ([a6975c2](https://github.com/neverinfamous/postgres-mcp/commit/a6975c27e45e8062aead796d0fca42d0a10a5230))
+- fence manual-review index comment fallbacks without redaction in postgis and vector by **Chris** ([af54df5](https://github.com/neverinfamous/postgres-mcp/commit/af54df590df20960740419daa522124b9cfd6ceb))
+- emit manual-review fallback entries for unquotable postgis and vector identifiers by **Chris** ([557191f](https://github.com/neverinfamous/postgres-mcp/commit/557191f89f5c469ca7a295cfc7ed3c5822b56e3a))
+- add LIMIT 201 truncation sentinels to partman, postgis, and vector resources by **Chris** ([9195955](https://github.com/neverinfamous/postgres-mcp/commit/91959556d01334a53e119964e6374166f6be6255))
+- surface resource truncation flags unconditionally and guard geography lookup failures by **Chris** ([9632b23](https://github.com/neverinfamous/postgres-mcp/commit/9632b23649a9a29b5bef2a239936b9b6f87c2f98))
+- add LIMIT+1 truncation sentinels and inspect full fetched resource windows by **Chris** ([e60a71c](https://github.com/neverinfamous/postgres-mcp/commit/e60a71c9353b9a00e6485336dfa968eb203b0708))
+- block numeric OID regclass bypass, surface catalog truncation, and add pg_proc oid tie-breaker by **Chris** ([62c3f1f](https://github.com/neverinfamous/postgres-mcp/commit/62c3f1f9405055d7728865be214fb774b6846c17))
+- enforce regclass case-folding and fix resource timestamp/comment fencing by **Chris** ([720812a](https://github.com/neverinfamous/postgres-mcp/commit/720812ad6833d549352e336d53d240c25509a924))
+- enforce sequence-function scope/DDL parity and schema-qualified vector queries by **Chris** ([a7209d7](https://github.com/neverinfamous/postgres-mcp/commit/a7209d7feec878165f2010727c4346a2d4451ad3))
+- remediate dynamic-audit resource fencing, partman logging, compose hardening, and extension quoting by **Chris** ([6e73b50](https://github.com/neverinfamous/postgres-mcp/commit/6e73b503895af55f3521720be5d798546f173a7a))
+- catch sanitizeTableName errors inside CopyExportSchema transform by **Chris** ([4f71dcb](https://github.com/neverinfamous/postgres-mcp/commit/4f71dcbaa15fefe939b5bfc6629dab0bc876a324))
+- reject whitespace-only query and suppress empty conflictWarning in CopyExportSchema by **Chris** ([730b179](https://github.com/neverinfamous/postgres-mcp/commit/730b17929abb1072a0f292878d259b1352aed154))
+- remediate Pass 2 code-quality findings and O1 redaction-order parity by **Chris** ([255ca99](https://github.com/neverinfamous/postgres-mcp/commit/255ca992dcc72fa33cfe6c54be934a227326eda7))
+- remediate Pass 1 code-quality findings (H1-H2, M1-M12) by **Chris** ([2af3678](https://github.com/neverinfamous/postgres-mcp/commit/2af3678b0677e3ea8dc65b16e911da28eb741a36))
+- address cross-axis code-quality and test-audit findings by **Chris** ([da90757](https://github.com/neverinfamous/postgres-mcp/commit/da907579aed439bf08b3d77cb14e2f13133ae913))
+- remediate Pass 1 security audit findings (H1, M1-M12) by **Chris** ([aae67c5](https://github.com/neverinfamous/postgres-mcp/commit/aae67c5396dc6f94ae87e9c1ebfad32b328437a8))
+- remediate prompt/resource audit findings and DAG redaction by **Chris** ([39e64c8](https://github.com/neverinfamous/postgres-mcp/commit/39e64c84b28ce0143c9430735d5391549a623f2c))
+- replace index-hints wording with PostgreSQL-accurate EXPLAIN ANALYZE guidance by **Chris** ([d851625](https://github.com/neverinfamous/postgres-mcp/commit/d851625a0f44a3fecf542cef7cc828dbea54ed1f))
+- bound raw error strings to 8192 chars before redaction in crypto/vector by **Chris** ([79f9b00](https://github.com/neverinfamous/postgres-mcp/commit/79f9b00c6fa60e63f7e84dc16fc5d11b48cd9783))
+- relax backup/stats base schemas and sync checklists, code-map, and oauth example by **Chris** ([435c212](https://github.com/neverinfamous/postgres-mcp/commit/435c2121e1237c7a3f8d71a98c1c104906837ecd))
+- resolve unified cross-axis findings (structured pkError, AOC comments, AGENTS.md parity) by **Chris** ([6b4359c](https://github.com/neverinfamous/postgres-mcp/commit/6b4359c5c7b6f57f44625fa6623a69dfc8d76bf8))
+- scan pg_create_partitioned_table key alias and block nextval/currval in partitionKey by **Chris** ([5c1ccdb](https://github.com/neverinfamous/postgres-mcp/commit/5c1ccdbfb6dcb89d360d0c5eca87486e893e13c0))
+- enforce column-type and secondary DDL scope checks on pg_create_partitioned_table by **Chris** ([6b593ee](https://github.com/neverinfamous/postgres-mcp/commit/6b593ee734a6877d7595a8fa7feab58bc124fd20))
+- anchor dollar-quote opener in splitSqlStatements by **Chris** ([6f052ef](https://github.com/neverinfamous/postgres-mcp/commit/6f052effbd8d5f69abd258c0a948c1e71924b473))
+- authorize public schema on unqualified pg_create_sequence ownedBy by **Chris** ([bc6c572](https://github.com/neverinfamous/postgres-mcp/commit/bc6c572320ee66dd0279e6da1cc0a9c5f6803bcc))
+- exclude integer 1 from mixed percentile scale warning by **Chris** ([439ecf5](https://github.com/neverinfamous/postgres-mcp/commit/439ecf586ed944c971afc560805d6427b1bc1d8f))
+- resolve code-quality findings across auth DDL scopes, backup sequence dump, splitter, resources, and stats schemas by **Chris** ([d0895c7](https://github.com/neverinfamous/postgres-mcp/commit/d0895c79271d4a64b4dde46949fd29b22f98fbe2))
+- resolve unified cross-axis findings (full-DDL redaction before diff, bigint inserts, checklist seed counts) by **Chris** ([a6152da](https://github.com/neverinfamous/postgres-mcp/commit/a6152da5469aa046aa7d3010ef7685b8f2c04483))
+- guard undefined schemaRes.rows in dump-helpers and label top-level hasDrift by **Chris** ([38cd9c4](https://github.com/neverinfamous/postgres-mcp/commit/38cd9c4128b9e80aa4f417ed2f8b6bb8fd521a29))
+- preserve default newlines in dump.ts, sanitize diff error logs, and align volumeDrift checklist notes by **Chris** ([7f77d1a](https://github.com/neverinfamous/postgres-mcp/commit/7f77d1a5023a2753d0afffe7c0278ce2830664c4))
+- preserve newlines in DDL/view stubs, diff before redacting, and fence audit diff lines by **Chris** ([514d7f0](https://github.com/neverinfamous/postgres-mcp/commit/514d7f0a5f749b3340963fee8cefbeb6a97bae0a))
+- redact/fence audit diff DDL and cast relpages size calculation to bigint by **Chris** ([f3d6c2f](https://github.com/neverinfamous/postgres-mcp/commit/f3d6c2f04babf826a5d50a85fc4952da9dbed0c1))
+- align Code Mode audit attribution and rowCountCurrent fallback across backup checklists by **Chris** ([d213370](https://github.com/neverinfamous/postgres-mcp/commit/d2133709cba967e0fe329c73a949f3e085131fe6))
+- clarify Code Mode audit tool attribution and rowCountCurrent fallback in backup checklist by **Chris** ([743062c](https://github.com/neverinfamous/postgres-mcp/commit/743062c2ded338de52468485deb1c89b9e4fd4dd))
+- document 50-line diff cap on AuditDiffBackupSchemaBase.compact by **Chris** ([998b4a6](https://github.com/neverinfamous/postgres-mcp/commit/998b4a627933985a6c660edcbd5055de1c8a484a))
+- align AuditListBackupsSchema.compact description and gotchas.md core alias count by **Chris** ([a336cac](https://github.com/neverinfamous/postgres-mcp/commit/a336cac153645ec19cb68b55fddb73986954b1a9))
+- resolve dynamic-audit Convergence Pass 2 findings across backup, prompts, and checklists by **Chris** ([3ccf404](https://github.com/neverinfamous/postgres-mcp/commit/3ccf404003471f119c2e5e1ab9131aa5ab243db8))
+- align backup checklists, dumpSequenceDdl warning, pgvector label, backup.md truncated note, and code-map helper row by **Chris** ([333626f](https://github.com/neverinfamous/postgres-mcp/commit/333626f463ef4322214132dac34426ded32fb052))
+- align backup/core instructions, PostGIS/pgvector prompts, checklists, and repo maps by **Chris** ([b1878a7](https://github.com/neverinfamous/postgres-mcp/commit/b1878a71f9105198b2254ba169172ab8b3e37329))
+- resolve cross-axis findings (LIMIT digit scan, trailing semi, IVFFlat guidance, readonly tx, JSDoc) by **Chris** ([3df0add](https://github.com/neverinfamous/postgres-mcp/commit/3df0add397844824a8eaa552c169497de0151bdd))
+- skip optional GLOBAL/LOCAL modifiers in INTO TEMP detection by **Chris** ([f60477e](https://github.com/neverinfamous/postgres-mcp/commit/f60477e6fb1058436f29afacf667f5587135141c))
+- skip optional UNLOGGED/TABLE modifiers in INTO pg_temp detection by **Chris** ([5631498](https://github.com/neverinfamous/postgres-mcp/commit/5631498be1e16b98dae22b3a6840373d2c1cab7c))
+- flag pg_temp and pg_temp_<N> schema-qualified temp objects as session-dirty by **Chris** ([65b9d49](https://github.com/neverinfamous/postgres-mcp/commit/65b9d49631c58f3e6e7251b4a451634983442aa6))
+- wrap all export queries with newline-safe LIMIT and fence sequence/view fallback DDL by **Chris** ([a0e68a4](https://github.com/neverinfamous/postgres-mcp/commit/a0e68a4d08cc81411ec5b3710dba9a5c6e5698e6))
+- harden pg_copy_export LIMIT enforcement and cap pg_dump_table DDL egress by **Chris** ([48a42b7](https://github.com/neverinfamous/postgres-mcp/commit/48a42b7359c1f4cf7845e61f6c49ac03733b720c))
+- remediate Pass 1 security audit findings (UESCAPE, col.default, pg_temp, backup bounds, dump fencing, prompts) by **Chris** ([e6c2f6f](https://github.com/neverinfamous/postgres-mcp/commit/e6c2f6f967841fac5719d673a4b4cf633abcfd05))
+- resolve code-quality & cross-axis audit findings (E-string lexer, tx cleanup, backup, objects, pgvector, resources) by **Chris** ([27db4de](https://github.com/neverinfamous/postgres-mcp/commit/27db4debbff5dd45a7120964fa9a5d94b9818d42))
+- coerce string percentile array elements in preprocessor by **Chris** ([b3262d2](https://github.com/neverinfamous/postgres-mcp/commit/b3262d261f16167653f99618f6640fdf96d6fe60))
+- move residual .max() bounds from *SchemaBase to handler schemas by **Chris** ([3eccb69](https://github.com/neverinfamous/postgres-mcp/commit/3eccb69e37fb4d30cb2a55c2947a89f6e1fcec83))
+- drop .strict() and .regex() from MCP-visible *SchemaBase definitions by **Chris** ([c883eb9](https://github.com/neverinfamous/postgres-mcp/commit/c883eb982cb34dac76f1681a2b488a7d48c0456a))
+- enforce coerceStrictNumber on pgbouncer limits and clean postgis/vector checklists by **Chris** ([83996aa](https://github.com/neverinfamous/postgres-mcp/commit/83996aa760bea5bb91dd979a485b515f86d12eff))
+- set ttlMs 0 on fenced capabilities resource and list exclusion constraints by **Chris** ([dbaaeab](https://github.com/neverinfamous/postgres-mcp/commit/dbaaeabdb78ff9c706b20264243832e38c05d211))
+- align instruction shapes, fence capabilities/vector versions, and neutralize checklists by **Chris** ([c8f4d13](https://github.com/neverinfamous/postgres-mcp/commit/c8f4d132900082674370570e5e87a1179fad78bf))
+- fence vector recommendations, replace checklist stubs, and align Tool-Reference by **Chris** ([08a85fa](https://github.com/neverinfamous/postgres-mcp/commit/08a85fa026eef5541f969fee74b4e56227f113da))
+- harden vector/extensions resources, dual-schema bounds, prompts, and checklists by **Chris** ([4851ac8](https://github.com/neverinfamous/postgres-mcp/commit/4851ac82c4682c201fb935b887bd885eecd3367a))
+- sanitize and bound invalid type errors in core object tools by **Chris** ([4450f21](https://github.com/neverinfamous/postgres-mcp/commit/4450f2156e740e0b036234ab9b52d68cb909ad2d))
+- redact and nonce-fence formatToolErrorResult messages by **Chris** ([a0960dc](https://github.com/neverinfamous/postgres-mcp/commit/a0960dc644c19353183daf63f3081016ac6a5b8f))
+- fence adapter resource errors and extension list fields by **Chris** ([00ce24a](https://github.com/neverinfamous/postgres-mcp/commit/00ce24ae43f0a26d42e3016c754419c92c9d34a4))
+- cap pg_list_objects limit:0 and fence object detail metadata by **Chris** ([12e0f09](https://github.com/neverinfamous/postgres-mcp/commit/12e0f09dd13e22de3e412f395d45e64d253c5e5a))
+- tighten sequence arg terminator, sanitize error details, and fence objects by **Chris** ([942b2b9](https://github.com/neverinfamous/postgres-mcp/commit/942b2b933e2edca9d8ec796b40abc4fb988f5013))
+- prevent beginTransaction cap TOCTOU and ownerKey collisions by **Chris** ([7494f6e](https://github.com/neverinfamous/postgres-mcp/commit/7494f6ec19dab864ff1ea0ee4ecc069c45933ddb))
+- block LIKE/comma smuggling in column types and sanitize failed BEGIN by **Chris** ([7f24688](https://github.com/neverinfamous/postgres-mcp/commit/7f246885958c88a2f22c4adcb3ee4df4b5f4355d))
+- harden granular OAuth scopes, column-type DDL, and kcache fencing by **Chris** ([3420d60](https://github.com/neverinfamous/postgres-mcp/commit/3420d60b1ddbaec85926521e5bb4f576fbf75d91))
+- resolve cross-axis comments, performance, and security Moderate findings by **Chris** ([09b5520](https://github.com/neverinfamous/postgres-mcp/commit/09b5520003025dd4bdf6f07e02742cb67ccdb4f3))
+- resolve Pass 6 Moderate kcache numeric bounds and threshold overflow by **Chris** ([1687a1d](https://github.com/neverinfamous/postgres-mcp/commit/1687a1d9dc2f42f3cb053b24ba0acc7a91efed96))
+- resolve Pass 5 Moderate single-pass tx lexer, vector relkind, and kcache schema findings by **Chris** ([cca3a26](https://github.com/neverinfamous/postgres-mcp/commit/cca3a2654238a95658c78df2904055f6350df06b))
+- resolve Pass 4 Moderate duplicate lexing and ltree end alias findings by **Chris** ([a2de48d](https://github.com/neverinfamous/postgres-mcp/commit/a2de48d5c249508e699e2d4fe59a812dae111614))
+- resolve Pass 3 Moderate search_path, view lexer, and ltree schema findings by **Chris** ([c65f6a3](https://github.com/neverinfamous/postgres-mcp/commit/c65f6a330f33f455ac3e7b39add035a16076bcac))
+- resolve Pass 2 Moderate cache, pgcrypto, and view lexer findings by **Chris** ([5a1a0ed](https://github.com/neverinfamous/postgres-mcp/commit/5a1a0ed6c7b09f7663ec444448a11ea79762b1e9))
+- remediate code-quality Pass 1 (C1, H1-H9, M1-M12) and split 6 watch files by **Chris** ([bf5198b](https://github.com/neverinfamous/postgres-mcp/commit/bf5198b453809692d566402273522155882d76c8))
+- sanitize error identifiers and complete validation error parity by **Chris** ([61427a3](https://github.com/neverinfamous/postgres-mcp/commit/61427a3e22b0058af72ffaf8b56b2fadd4224512))
+- resolve dynamic-audit Pass 2 parity gaps by **Chris** ([80f7bf8](https://github.com/neverinfamous/postgres-mcp/commit/80f7bf809e0651c9e5c572ebd35aca3391ca8a84))
+- resolve dynamic-audit Pass 1 findings by **Chris** ([7fffb13](https://github.com/neverinfamous/postgres-mcp/commit/7fffb138a5c653c8f3d291f7875053765624d163))
+- harden describe cache keys and cross-axis findings by **Chris** ([822a0bb](https://github.com/neverinfamous/postgres-mcp/commit/822a0bb6af7a3113fea68393ad7e4a6b790e736a))
+- nonce-fence quoted PG identifiers in pg_diagnose_database_performance by **Chris** ([e850f9e](https://github.com/neverinfamous/postgres-mcp/commit/e850f9e033b694453fddefb08e37adad81b414bd))
+- guard truncateVector maxDisplay < 2 and document flat coord folding by **Chris** ([5f11aa8](https://github.com/neverinfamous/postgres-mcp/commit/5f11aa8a54663f52adaabd9f3756d69268d14d24))
+- trigger schema-wide cache invalidation on DROP/ALTER TABLE CASCADE by **Chris** ([3644375](https://github.com/neverinfamous/postgres-mcp/commit/3644375e23396f9866a660994fd0e45d24fa7611))
+- match composite FK positions and map 42P01 QueryError to ResourceNotFound by **Chris** ([55342fc](https://github.com/neverinfamous/postgres-mcp/commit/55342fcc91a7ea093e29a4e807e0cfa5b281c76d))
+- restrict DESCRIBE_TABLE_SQL to table-like relkinds by **Chris** ([7a5ec18](https://github.com/neverinfamous/postgres-mcp/commit/7a5ec18ddbd96700db20d517b272af7c34fc98ac))
+- parse 3-part catalog.schema.table targets in DDL cache invalidation by **Chris** ([bd29f1f](https://github.com/neverinfamous/postgres-mcp/commit/bd29f1fe49383efddf9112335b425dc1d9e5f86d))
+- stream batch insert chunks lazily and fail closed without tx connection by **Chris** ([418890b](https://github.com/neverinfamous/postgres-mcp/commit/418890be43c0c119a5db35c1e15f03a5baf042b7))
+- isolate docker-socket-proxy on internal network for datadog and dozzle by **Chris** ([64672c0](https://github.com/neverinfamous/postgres-mcp/commit/64672c0067ba870712e6e793c082975fdba8fdfa))
+- drop unnecessary datadog-agent privileges and system-probe by **Chris** ([ae45180](https://github.com/neverinfamous/postgres-mcp/commit/ae451809910630a1b4ac6b93e5526d54aeff73e1))
+- use psql getenv for exporter password and scope datadog agent collection by **Chris** ([52f0e18](https://github.com/neverinfamous/postgres-mcp/commit/52f0e185f7cef487de4cf6d542e00051790068e1))
+- harden list/stats/vector bounds and example compose stacks by **Chris** ([5f0ef0d](https://github.com/neverinfamous/postgres-mcp/commit/5f0ef0df03443027c4029bea8e983d45b6b34b25))
+- bound table metadata fence buffer, remove dead limit guards, and document boundaries by **Chris** ([b036d25](https://github.com/neverinfamous/postgres-mcp/commit/b036d25d84cab1c8a768b2e37db393d86206b815))
+- harden table resource SQL redaction, index limit cap, and example exporters by **Chris** ([f2ecfe1](https://github.com/neverinfamous/postgres-mcp/commit/f2ecfe16edff0de2506e11af4c3e4dbe2ac8e079))
+- redact SQL literals in table resource metadata and expand DDL cache verbs by **Chris** ([cae3d55](https://github.com/neverinfamous/postgres-mcp/commit/cae3d55de60eee2dd9b15a095aef20a767543203))
+- align help-group ResourceNotFoundError (-32602) and flatten DDL cache loop by **Chris** ([059c761](https://github.com/neverinfamous/postgres-mcp/commit/059c761ca2c4911a94c23b52d54e23ea642d99f7))
+- clarify update-mode NOT_NULL and BufferSchema finiteness messages by **Chris** ([59fb300](https://github.com/neverinfamous/postgres-mcp/commit/59fb300a8f0487005e48063642a96eec244a61e5))
+- guard BufferSchema distance and simplify with Number.isFinite by **Chris** ([7b6f4eb](https://github.com/neverinfamous/postgres-mcp/commit/7b6f4eb1cdcc710c3824b5824bb01b526d2ccc7e))
+- resolve pass-1 code-quality findings across tables, triggers, and vector tools by **Chris** ([580701d](https://github.com/neverinfamous/postgres-mcp/commit/580701d0390f8c71f42e964991bc765b98bcb288))
+- align basic and enterprise-ha exporter hardening and bearer auth by **Chris** ([4d1255f](https://github.com/neverinfamous/postgres-mcp/commit/4d1255f3652f80f09298ad11d812d3d7aed595dd))
+- harden full-observability-ecosystem exporter audit dir and bearer auth by **Chris** ([6c73ddb](https://github.com/neverinfamous/postgres-mcp/commit/6c73ddb4afbace2ee07be3b1592b546340a83962))
+- promote postgres-pgbouncer to default service and verify health by **Chris** ([01002c7](https://github.com/neverinfamous/postgres-mcp/commit/01002c729ae1ad88796705590dbe8833cd4a05fd))
+- repair exporter compose auth/role defaults, status probe, and Grafana cache ratio by **Chris** ([6ca8027](https://github.com/neverinfamous/postgres-mcp/commit/6ca80273f87de234788f9bd55aac81d7e50cf5da))
+- restore custom Zod validation messages on stats numeric bounds by **Chris** ([ae2ce4b](https://github.com/neverinfamous/postgres-mcp/commit/ae2ce4bc6a2e76b0f6e917f912a130257f943aeb))
+- resolve Cross-Axis Big Four findings (narrow ifNotExists 42P07 check, proportional view scanCap, single-pass cloning) by **Chris** ([04ac70e](https://github.com/neverinfamous/postgres-mcp/commit/04ac70e9e3a5e6033011f166cd98932b4ee58671))
+- allowlist built-in SQL types in metadata fencing and add no-new-privileges to dev compose services by **Chris** ([bbefe57](https://github.com/neverinfamous/postgres-mcp/commit/bbefe57115e2c56d3f9ff82900844297fc18cd6b))
+- fence remaining table/index metadata fields and harden exporter compose runtime by **Chris** ([d893e1a](https://github.com/neverinfamous/postgres-mcp/commit/d893e1a531703f6c54dcd086c91d7de719183e1a))
+- fence schema listing identifiers and table owners, key statsStale pre-fencing by **Chris** ([c7816db](https://github.com/neverinfamous/postgres-mcp/commit/c7816dbfd105d1a9d67ecd74567da1ec38cb3d54))
+- fence unused index summary schema, harden /app read-only in Dockerfile, and isolate exporter audit root by **Chris** ([8ca74cc](https://github.com/neverinfamous/postgres-mcp/commit/8ca74ccf2088499be4ba9940d48132dcc0fa0ea4))
+- fence quoted catalog identifiers, bound catalog SQL def text, and sanitize pg_list_schemas by **Chris** ([9d8e170](https://github.com/neverinfamous/postgres-mcp/commit/9d8e17015bd4e37ba4f010da8d075df890af4df3))
+- extract partition relation targets, share metadata fencing across tables/schema resources, bound stats schemas, and default exporter to pg_monitor by **Chris** ([ef574b5](https://github.com/neverinfamous/postgres-mcp/commit/ef574b5385623fd0042aa2240587545666bf17ef))
+- sanitize QueryError causes, fence table/index metadata, bound exclude lists, and harden exporter compose by **Chris** ([7a20b5a](https://github.com/neverinfamous/postgres-mcp/commit/7a20b5afa75ad7976f92ef26ec488c1bc6903d83))
+- resolve Cross-Axis Big Four findings (lazy vector batch chunks, sanitized errors, dedupe output schemas, simplify doc) by **Chris** ([30b78b4](https://github.com/neverinfamous/postgres-mcp/commit/30b78b419b6b9be1353321b8e71597cee586fa52))
+- add recoverable flag on vector existence errors, drop duplicate output schema keys, merge test import by **Chris** ([91b8f0a](https://github.com/neverinfamous/postgres-mcp/commit/91b8f0a1186b6e3bbb8fe0179aac0cd9e36e47db))
+- relax PostGIS/index MCP base schemas, harden vector error payloads, fix compose exporter, and sync instructions by **Chris** ([3899db1](https://github.com/neverinfamous/postgres-mcp/commit/3899db12c4912498af8fcc02a2e7cd449df332e3))
+- resolve Pass 2 code-quality findings (LIKE predicate, fail-closed DDL, teardown, grep array) by **Chris** ([eeed9c2](https://github.com/neverinfamous/postgres-mcp/commit/eeed9c238e4b2e0b6bb7f1e218c3e10e2ce73f05))
+- resolve Pass 1 code-quality findings (H1-H3, M1-M10) by **Chris** ([2e9abc5](https://github.com/neverinfamous/postgres-mcp/commit/2e9abc545602a41fdf10dff389b801726af535ab))
+- atomic multi-chunk vector inserts, scoped index cache invalidation, and lazy log key scan by **Chris** ([aaad264](https://github.com/neverinfamous/postgres-mcp/commit/aaad2643df90ac99c08c2e87393d2c0b3ab79e92))
+- include LATERAL sz alias in handleUnusedIndexes fallback COUNT query by **Chris** ([c4c98a3](https://github.com/neverinfamous/postgres-mcp/commit/c4c98a3aa86c52410e3d8eb380b8b9190fc10a0e))
+- apply Cross-Axis Big Four fixes (tx fail-closed, CTE budget, URI delimiter, AOC) by **Chris** ([dc8bdd9](https://github.com/neverinfamous/postgres-mcp/commit/dc8bdd923f57a4be27bc15b80dab0375e6a51f73))
+- prevent CTE names from shadowing write/DDL target tables (Pass 3 A1) by **Chris** ([2704d23](https://github.com/neverinfamous/postgres-mcp/commit/2704d236bd5185cc15a098d86f4f75930b1760a5))
+- remediate Pass 2 audit findings (A1, D1, D3) by **Chris** ([1b4acc6](https://github.com/neverinfamous/postgres-mcp/commit/1b4acc66c8304e579a04e44415304d80ef5eb5da))
+- remediate Pass 1 audit findings (C1-C2, H1-H2, M1-M5) by **Chris** ([f8425b6](https://github.com/neverinfamous/postgres-mcp/commit/f8425b67710a240d4fe436bf12a7534243c78541))
+- apply Cross-Axis Big Four fixes (CTE, rawError, ReDoS, dev/ino, AOC) by **Chris** ([0bb74bd](https://github.com/neverinfamous/postgres-mcp/commit/0bb74bdd422e843adf243aee9691b2c1c5f6c0ca))
+- close PostGIS/vector output-schema and instruction parity gaps by **Chris** ([772ae13](https://github.com/neverinfamous/postgres-mcp/commit/772ae13553b9547892e83ca46b64a0777e638c51))
+- add method and nullable preview to VectorDimensionReduceOutputSchema by **Chris** ([2f3755d](https://github.com/neverinfamous/postgres-mcp/commit/2f3755d3505d150f5c90726da1701c149d5d6646))
+- align PostGIS/vector output schemas, vector instructions, and badge failure guard by **Chris** ([d4f7a5c](https://github.com/neverinfamous/postgres-mcp/commit/d4f7a5c982acdfe66d6dcc8410795bec7be73a64))
+- close dynamic audit parity gaps (ANALYSE, vector output, E2E badges) by **Chris** ([5a3f191](https://github.com/neverinfamous/postgres-mcp/commit/5a3f1913605b3e9ef97411fabc4c17b286b801d4))
+- apply Cross-Axis Big Four security and comment hygiene fixes by **Chris** ([1507023](https://github.com/neverinfamous/postgres-mcp/commit/15070231c8ea426742738275729949566ada301b))
+- filter duplicate index keys by indnkeyatts and bound PostGIS distance/cluster params by **Chris** ([ce681d6](https://github.com/neverinfamous/postgres-mcp/commit/ce681d6c1033a88a46d8645606786628dff25c2c))
+- match index relam in duplicate check and align windowSize/buckets caps by **Chris** ([b827783](https://github.com/neverinfamous/postgres-mcp/commit/b8277831c51e9e8dd868a665ffb972a4c832a9c6))
+- remediate Pass 6 locking, duplicate index, window/postgis bounds, and vector checks by **Chris** ([666a819](https://github.com/neverinfamous/postgres-mcp/commit/666a819dda25353e628a84c8b3589f1b143b4fbd))
+- keep GeometryBufferSchema simplify tolerance in meters by **Chris** ([fa7f142](https://github.com/neverinfamous/postgres-mcp/commit/fa7f142cd7ad2a8ebe5a1955e669b4c07419878e))
+- remediate Pass 4 pg_count wildcard and parseVector delimiter checks by **Chris** ([fc04a6f](https://github.com/neverinfamous/postgres-mcp/commit/fc04a6f01cfd14cd53fbe2c2bcebac09e810939b))
+- remediate Pass 3 EXPLAIN state, schema bounds, vector metric, and parseVector findings by **Chris** ([740af53](https://github.com/neverinfamous/postgres-mcp/commit/740af5306558c6a3062e651c364268957ae782c4))
+- remediate Pass 2 moderate findings across EXPLAIN options, list_tables limit, and PostGIS PointSchemaBase by **Chris** ([86a40f2](https://github.com/neverinfamous/postgres-mcp/commit/86a40f2622989b8b81fa0aa134d1d41dd83332c2))
+- remediate Pass 1 critical and moderate code-quality findings by **Chris** ([c9ac662](https://github.com/neverinfamous/postgres-mcp/commit/c9ac662da7c7adb7fe952ccb649169c21b10b642))
+- apply cross-axis Big Four code-quality and comment hygiene fixes by **Chris** ([c0d1f93](https://github.com/neverinfamous/postgres-mcp/commit/c0d1f93b9ad447f1c0799156a9d12b1f56e1d784))
+- avoid scanning skipped non-sensitive keys in isolate linear redactor by **Chris** ([8701054](https://github.com/neverinfamous/postgres-mcp/commit/87010540e00fbed55f7fddd15ded666f3838ad7f))
+- replace escaped-quote redaction regex with O(N) linear scanner by **Chris** ([87d338b](https://github.com/neverinfamous/postgres-mcp/commit/87d338bfac28b087792d282528d57783e583ba91))
+- split plain and JSON-escaped secret redaction regexes in isolate bootstrap by **Chris** ([dd7706b](https://github.com/neverinfamous/postgres-mcp/commit/dd7706b17fec59e0044d8b9fadd121e70ceded12))
+- redact JSON-escaped secrets in isolate previews and sanitize trigger/sequence identifiers by **Chris** ([a6e6b22](https://github.com/neverinfamous/postgres-mcp/commit/a6e6b2276ea02a8355bd1d4a68bfbe96472caf6c))
+- prevent raw SQL args.schema spoofing and redact KV secrets in truncated isolate previews by **Chris** ([710ff4a](https://github.com/neverinfamous/postgres-mcp/commit/710ff4acb341775db1824e7717423fbeb773ea70))
+- harden SQL relation scope parsing, POST Content-Type, catalog/vector fencing, and bounds by **Chris** ([b45e6a2](https://github.com/neverinfamous/postgres-mcp/commit/b45e6a222669c68be828cb7c82f14a2ada5989a1))
+- honor env-only PGPORT and PGPASSWORD in test-only args parser by **Chris** ([471dfb8](https://github.com/neverinfamous/postgres-mcp/commit/471dfb8905f84ba96850bdd3b67e92dd9ba9c00b))
+- preserve empty password env overrides over config file and align URL parsing by **Chris** ([203b870](https://github.com/neverinfamous/postgres-mcp/commit/203b870e6402b33b0c2dfc0734e9092d45c4d4b4))
+- relax AddColumnSchemaBase.dimensions ingress and cap at 16000 by **Chris** ([12bade9](https://github.com/neverinfamous/postgres-mcp/commit/12bade917b126bd126c5e203ba9bbccf8fd75fce))
+- align PostGIS SRID ingress, listViews cap, server instructions, and Tool-Reference by **Chris** ([1cc2554](https://github.com/neverinfamous/postgres-mcp/commit/1cc25543ac0fbdafc10f8044fef2f16fcbc6bc19))
+- cite winning CLI/env source in pgBackRest identifier errors by **Chris** ([3bf5709](https://github.com/neverinfamous/postgres-mcp/commit/3bf5709482763160fe2bb6df9b5fda62fe77973b))
+- cite winning urlSource in parsePatroniUrls errors by **Chris** ([291cf11](https://github.com/neverinfamous/postgres-mcp/commit/291cf11e1b6db8b8c93573d02ea67882a3792dce))
+- resolve changed-file Big Four findings (code-quality, comments) by **Chris** ([1ed554f](https://github.com/neverinfamous/postgres-mcp/commit/1ed554fedcf566393b4df757567cf91a6390a4bd))
+- eager blank DB flags, shared HTTP rollback logging, and UUID test dirs by **Chris** ([24570d0](https://github.com/neverinfamous/postgres-mcp/commit/24570d09c42c87ff9d5b5cf321ccb07bba6c5e52))
+- layer PGBOUNCER_SSL=true over config/CLI URLs and extract resolvePatroniUrls by **Chris** ([70c7edf](https://github.com/neverinfamous/postgres-mcp/commit/70c7edf71935198dcdd362cb71a5e6e433783281))
+- resolve cross-axis Big Four findings (code-quality, comments, performance) by **Chris** ([4f5d2a9](https://github.com/neverinfamous/postgres-mcp/commit/4f5d2a9c409657e54bbb6dd2e9ca7a7466556d7c))
+- sanitize rawMethod in pg_fuzzy_match ValidationError (Pass 3) by **Chris** ([9000243](https://github.com/neverinfamous/postgres-mcp/commit/9000243cb3140a2c11e0c95c304af51a9a8bc22b))
+- resolve Pass 2 security audit findings (A1, A2, C1, D1) by **Chris** ([383d87c](https://github.com/neverinfamous/postgres-mcp/commit/383d87c448b9e1ab8ce592f2413c895a780a4168))
+- resolve Pass 1 security audit findings (M1-M4, L1-L8) by **Chris** ([2d02d6a](https://github.com/neverinfamous/postgres-mcp/commit/2d02d6af641579a491c0d52703bb197723783275))
+- preserve additive ssl/pgbouncerSsl in config-file URL shadowing by **Chris** ([f933854](https://github.com/neverinfamous/postgres-mcp/commit/f93385478229441c8312c51542429b828186216c))
+- enforce assertSafeSnapshotFilename in readSnapshotMetadataSidecar by **Chris** ([253cecf](https://github.com/neverinfamous/postgres-mcp/commit/253cecf063057246f3f6ae3fb58b393c9fc02f43))
+- resolve Pass 2 code-quality audit findings by **Chris** ([a7058d1](https://github.com/neverinfamous/postgres-mcp/commit/a7058d1f8042d54d761dc9a017890461584d05ef))
+- resolve Pass 1 code-quality audit findings (M1-M5, L1-L6) by **Chris** ([a7d62c1](https://github.com/neverinfamous/postgres-mcp/commit/a7d62c1f1b5612d651a33d292b4899403a288d1c))
+- align stats instructions, stats checklists, and cli code-map by **Chris** ([96830fd](https://github.com/neverinfamous/postgres-mcp/commit/96830fd05b7cd1015334b608c3c53d31d79f3f2c))
+- cite POSTGRES_PORT vs PGPORT in test-helper args.ts by **Chris** ([59ad4ce](https://github.com/neverinfamous/postgres-mcp/commit/59ad4ceba1caec203167ba825e4c7752e42ba6ca))
+- use exitCode drain, dynamic URL error labels, and trimmed --filter JSON by **Chris** ([326dd06](https://github.com/neverinfamous/postgres-mcp/commit/326dd069dce8dcd9ac80f6fc8a53aa0f324b4198))
+- break ecosystem-options ESM cycle, drop dead env check, and add AOC JSDoc by **Chris** ([d62623f](https://github.com/neverinfamous/postgres-mcp/commit/d62623f5e80093a490e4b758147ad066e2ffc9b2))
+- harden option error labels, BOM JSON configs, blank --filter, and option-parsers split by **Chris** ([31fe60f](https://github.com/neverinfamous/postgres-mcp/commit/31fe60fd8fe952fb058548beb5c39c21f8418b12))
+- align stats window tool max limit to 1000 by **Chris** ([f74de26](https://github.com/neverinfamous/postgres-mcp/commit/f74de2621b0b0ab2443bf17edf81cf68d03d3a06))
+- simplify fuzzy maxDistance default and add backup-sidecar AOC JSDoc by **Chris** ([2acae6c](https://github.com/neverinfamous/postgres-mcp/commit/2acae6c0072368f25c65f435d46d585ead87b656))
+- remove stale totalSampled references and list backup-sidecar in code-map by **Chris** ([27c6773](https://github.com/neverinfamous/postgres-mcp/commit/27c67738ad3af99d29bab6f0fce597768ca3dc67))
+- align schema bounds, resource error fencing, backup-io split, and docs by **Chris** ([017a8b8](https://github.com/neverinfamous/postgres-mcp/commit/017a8b8db026493cc4052814f9fc44ba39fd7413))
+- harden shutdown teardown, Commander error sanitization, and option labels by **Chris** ([709f5a0](https://github.com/neverinfamous/postgres-mcp/commit/709f5a0d0ffe05f022618d48e5e5477c73aefc93))
+- bound error fencing to 4096 chars and fence audit read errors by **Chris** ([73d6cc5](https://github.com/neverinfamous/postgres-mcp/commit/73d6cc50e0dd392b5ba4f009650ede1fa2f3d677))
+- add OAuth error parity and fence table-resource errors by **Chris** ([88f6276](https://github.com/neverinfamous/postgres-mcp/commit/88f6276bcdd8d1f276ea76e3f1a43405598a4ea1))
+- harden table-resource fallback JSON and align resource CTE tests by **Chris** ([4661f35](https://github.com/neverinfamous/postgres-mcp/commit/4661f355b4e3e2e1cfc85a11c546462faff7ff32))
+- restore union[number,string] on text-search base schemas for structured E2E errors by **Chris** ([2b0b719](https://github.com/neverinfamous/postgres-mcp/commit/2b0b719c74aea5e5f77c72848e8dc784b78e86f2))
+- update pg_stats_top_n description to match 100-row cap by **Chris** ([8b8fdc3](https://github.com/neverinfamous/postgres-mcp/commit/8b8fdc3b4161aa59473970416b7d81098f68042d))
+- align text-search base schemas and log view rollback errors by **Chris** ([2900b9a](https://github.com/neverinfamous/postgres-mcp/commit/2900b9a80a6966df3020ab84af4ea893195ecc82))
+- enforce min/max bounds on text-search limit, threshold, and maxDistance by **Chris** ([afe7fdf](https://github.com/neverinfamous/postgres-mcp/commit/afe7fdf37aed6e28e7f2b6e4f36b77365bd1055c))
+- pass selectCols directly in buildHybridSearchSql by **Chris** ([f9539ad](https://github.com/neverinfamous/postgres-mcp/commit/f9539adbfa2db31eceec8de71cb88b5a7cc93800))
+- remediate Pass 3 code-quality findings (C3, D1) by **Chris** ([68b8b60](https://github.com/neverinfamous/postgres-mcp/commit/68b8b60869dc6c39cd53ecb805298889541fd0d7))
+- remediate Pass 2 code-quality findings (B1, D2) by **Chris** ([9e0db01](https://github.com/neverinfamous/postgres-mcp/commit/9e0db01d242944b594f3d4bbc16f3174e9944809))
+- remediate Pass 1 code-quality audit findings (M1-M10, L1-L13) by **Chris** ([b1b0da4](https://github.com/neverinfamous/postgres-mcp/commit/b1b0da4d9e3139cd8776bc05804d072dd9d218b6))
+- preserve minCalls clamping and numClusters error wording by **Chris** ([fe605fd](https://github.com/neverinfamous/postgres-mcp/commit/fe605fd7199ea573019eb735f329b0552924c1c9))
+- apply cross-axis Big Four fixes after security convergence by **Chris** ([3aa5806](https://github.com/neverinfamous/postgres-mcp/commit/3aa5806a40bdd8f6e6cb7d56791832abe785bcb1))
+- enforce unconditional Windows preStat and 4 KiB read floor by **Chris** ([5cec2a9](https://github.com/neverinfamous/postgres-mcp/commit/5cec2a9d2b2392424a9b91002b9728295deaa19d))
+- remediate Pass 2 security audit findings (A1, B1, C1, D2) by **Chris** ([61fb9b8](https://github.com/neverinfamous/postgres-mcp/commit/61fb9b89db994388f725d7a77b4abd4d8a7f9345))
+- remediate Pass 1 security audit findings (M1-M6, L1-L8, DP1) by **Chris** ([766a8a2](https://github.com/neverinfamous/postgres-mcp/commit/766a8a260bd9d84664b4eb6162eb4b2402a2d7d9))
+- remove bun fallback from update-badges auto-commit by **Chris** ([b285194](https://github.com/neverinfamous/postgres-mcp/commit/b285194493d3b8e6ece78c0acb5f55e5c90aaee6))
+- check string length on serializeWithTokenEstimate result by **Chris** ([fb79a54](https://github.com/neverinfamous/postgres-mcp/commit/fb79a54f219090ea01412e459a8c0dcb2a0ec3d0))
+- address cross-axis Big Four findings by **Chris** ([25cb62d](https://github.com/neverinfamous/postgres-mcp/commit/25cb62d55888168e9223899a251448444b12d55c))
+- classify InsufficientScopeError as authorization, split args.ts, and align resource tests & Tool-Reference by **Chris** ([136fd99](https://github.com/neverinfamous/postgres-mcp/commit/136fd99fe66d8bb6cfe4fdf9ab272a2ca74d5a35))
+- harden OAuth error passthrough, explicit ttlMs default, and error fencing by **Chris** ([3eafc80](https://github.com/neverinfamous/postgres-mcp/commit/3eafc80ea1c875a2c18a4307c867034a509954d8))
+- make PgBouncer URL ssl additive so false cannot downgrade sslmode=require by **Chris** ([8e4db32](https://github.com/neverinfamous/postgres-mcp/commit/8e4db32458e001db574883dd463d9e02210f80fe))
+- prevent PGBOUNCER_SSL env downgrade and await auditLogger.close on rollback (M-A1, M-B1) by **Chris** ([c16985d](https://github.com/neverinfamous/postgres-mcp/commit/c16985d53994ef6e4397f05283fb266528c133be))
+- isolate allowUnauthenticatedNetwork env check and reject blank toolFilter (M1, M2) by **Chris** ([1d52f40](https://github.com/neverinfamous/postgres-mcp/commit/1d52f4052f9ea7175ea42e2ec3fad4c9e408ce85))
+- align dual-schema bounds, CLI help, docs, and code-map by **Chris** ([cb7406a](https://github.com/neverinfamous/postgres-mcp/commit/cb7406a9e5ebe04bec4f8819195d251e4d23c3fc))
+- enforce strict scalar bounds on handler schemas to preserve structured validation errors by **Chris** ([1f391d9](https://github.com/neverinfamous/postgres-mcp/commit/1f391d94b660e095d0ba66bf93f91c2af68798c0))
+- harden pgProps null-proto and sanitize error/recommendation identifiers by **Chris** ([8cb1c4d](https://github.com/neverinfamous/postgres-mcp/commit/8cb1c4dd6e9eaa043aa72d1c96acd880f95b77a2))
+- bound split('.') and sanitize DB identifiers in roles/perf tools by **Chris** ([a29ec1e](https://github.com/neverinfamous/postgres-mcp/commit/a29ec1ebb7bed90d7fd0e49ed4b3f83d93b33aa3))
+- sanitize DB identifier fields in pg_stat_activity and pg_locks by **Chris** ([b8ac0a3](https://github.com/neverinfamous/postgres-mcp/commit/b8ac0a32a11c52e9fe313a636a8ef537c39cc977))
+- remediate pass 3 low defense-in-depth findings by **Chris** ([8f1b7bf](https://github.com/neverinfamous/postgres-mcp/commit/8f1b7bf20ecc93622b77de54279d2e692adb602d))
+- remediate pass 2 security audit findings by **Chris** ([0377ab3](https://github.com/neverinfamous/postgres-mcp/commit/0377ab3b0e40b7b7d028e5b9fbfcacf2da725d7d))
+- remediate pass 1 security audit findings by **Chris** ([a9f7265](https://github.com/neverinfamous/postgres-mcp/commit/a9f7265e5413fd924e61003c35e5867097da905a))
+- remediate pass 9 rollback symmetry and bloat identifier comment by **Chris** ([8de6d60](https://github.com/neverinfamous/postgres-mcp/commit/8de6d6094aa534288e88a117a55844be2b88a2c7))
+- remediate pass 8 findings in bloat sanitization and server rollback by **Chris** ([6f95500](https://github.com/neverinfamous/postgres-mcp/commit/6f9550028c71e6339dd4b1469e2fa11fd9eb7f39))
+- remediate pass 7 findings in coerceLimit, ecosystem URLs, and server stop by **Chris** ([4eb0da0](https://github.com/neverinfamous/postgres-mcp/commit/4eb0da0fdcabe023127c1b8851c2fb3edbbf8b06))
+- remediate pass 6 findings in coerceLimit and server startup rollback by **Chris** ([fc902a6](https://github.com/neverinfamous/postgres-mcp/commit/fc902a603f66c8079759af670d1108807cd2e33e))
+- remediate pass 5 low findings across cli, server, perf, and stats by **Chris** ([2856a9f](https://github.com/neverinfamous/postgres-mcp/commit/2856a9f2149f9b87675f438956f34aba5fe4f395))
+- remediate pass 4 code-quality findings across audit, perf, and stats by **Chris** ([23e260e](https://github.com/neverinfamous/postgres-mcp/commit/23e260ef383ec74a5ea2c7c1a77e206d33a3feb2))
+- remediate pass 3 code-quality findings and extract server lifecycle helper by **Chris** ([6bbd780](https://github.com/neverinfamous/postgres-mcp/commit/6bbd7803696148eab886d9924d4dfb6c39ce1a90))
+- remediate pass 2 code-quality findings and extract logger codec by **Chris** ([03860d5](https://github.com/neverinfamous/postgres-mcp/commit/03860d57aedcc471a14289ceec62ecd4905eda3e))
+- remediate pass 1 code-quality findings across audit, cli, perf, and stats by **Chris** ([43e430a](https://github.com/neverinfamous/postgres-mcp/commit/43e430aecc642dc8da0923cd95f806241ead2930))
+- route bloat-risk minRows validation through ValidationError by **Chris** ([a49d1e9](https://github.com/neverinfamous/postgres-mcp/commit/a49d1e944be24bce7372692e59ab67ae3b18a58f))
+- route connection-spike validation errors through formatHandlerErrorResponse by **Chris** ([46a8ca3](https://github.com/neverinfamous/postgres-mcp/commit/46a8ca3ca0d1ea69dfabf4f592a237f4a8916b50))
+- align checklists, instructions, performance fencing, args help, and public datadog skill by **Chris** ([1ab39e6](https://github.com/neverinfamous/postgres-mcp/commit/1ab39e609e0d1f4cde5c5569bc942da825e42336))
+- harden example Datadog isolation, least-privilege AD role, and audit I/O guards by **Chris** ([3407227](https://github.com/neverinfamous/postgres-mcp/commit/34072272b22ade58e2a83914787b8e521f63954b))
+- standardize sanitizeLogText across cli, shutdown, and ecosystem URL errors by **Chris** ([5c26949](https://github.com/neverinfamous/postgres-mcp/commit/5c26949645e277269c3e4b71d02011d2488aa4f0))
+- add <seconds> metavar to --oauth-clock-tolerance in args-tables help by **Chris** ([2621f7c](https://github.com/neverinfamous/postgres-mcp/commit/2621f7cae1e9153c82e2b3a913b8fb993ec50f0d))
+- remediate CLI audit findings (bind guard, password parity, bounds, complexity) by **Chris** ([38569ae](https://github.com/neverinfamous/postgres-mcp/commit/38569ae1bce5adf19670ceabb7ea932f3f460021))
+- restore canonical limit:0 error message in pg_stats_time_series by **Chris** ([2130ecd](https://github.com/neverinfamous/postgres-mcp/commit/2130ecdf6903599612fd8be930a194ed7e95a3ab))
+- remediate Pass 8 Low code-quality findings (backup-io sanitize/isFile, sort tie-breaker, HypoPG fallback, resolveTotalCount reuse) by **Chris** ([1f28546](https://github.com/neverinfamous/postgres-mcp/commit/1f285469eb5cc3863fca7eee64512a48678d4e05))
+- remediate Pass 7 code-quality findings (audit search SQLite fallback, stderr sanitization, ValidationError in args.ts) by **Chris** ([99bc680](https://github.com/neverinfamous/postgres-mcp/commit/99bc6801607752de7921de054436acf090d0d9f1))
+- remediate Pass 6 code-quality findings (rotation cascade fail-closed, tie-breaker sort, E-literal escaping, blank io roots) by **Chris** ([6b4a2bf](https://github.com/neverinfamous/postgres-mcp/commit/6b4a2bf4a1b9726ad0a2aa9e8124ae730a09f1a3))
+- remediate Pass 5 code-quality findings (logger stderr/NaN, tmp UUID, blocking lookahead, stats/pretty/args/instructions) by **Chris** ([5c1b7e8](https://github.com/neverinfamous/postgres-mcp/commit/5c1b7e82b8f32760e37654393c8cc50d64289db4))
+- remediate Pass 4 code-quality findings (tail truncation, EEXIST tmp cleanup, resource error visibility, strict vector/jsonb limits) by **Chris** ([70ab6c3](https://github.com/neverinfamous/postgres-mcp/commit/70ab6c3549ba91f827b770310a617cb190e6b662))
+- remediate Pass 3 code-quality findings (paren bounds, USING nested subqueries, activity blocking errors, stats/vector strictness) by **Chris** ([513929a](https://github.com/neverinfamous/postgres-mcp/commit/513929a74ebaa44cdf9bd04b64153a2817804090))
+- remediate Pass 2 code-quality findings (USING subquery scope, logger-tail guard, schema/CLI hardening) by **Chris** ([e6eddc7](https://github.com/neverinfamous/postgres-mcp/commit/e6eddc7a2b5593174fda8a52330db954332ec8fe))
+- remediate Pass 1 code-quality findings (3-part SQL scope, audit/CLI/codemode/schema hardening) by **Chris** ([64fc236](https://github.com/neverinfamous/postgres-mcp/commit/64fc2361c752c1444d3a9c203b81c90d5ec72364))
+- align gotchas.md row caps, remove dead quarter interval, add buckets range by **Chris** ([ab1cf06](https://github.com/neverinfamous/postgres-mcp/commit/ab1cf06770393e6c0954ccd60f016aae72e459fe))
+- align stats limit descriptions and performance.md defaults/bounds by **Chris** ([a6f777e](https://github.com/neverinfamous/postgres-mcp/commit/a6f777ef2eaacbe17016e74a8d3daf48be39dbc1))
+- align detectBloatRisk, anomaly limit describe, and capacity planning checklist by **Chris** ([43f3afa](https://github.com/neverinfamous/postgres-mcp/commit/43f3afa8dd8af2dc53f2b4d5eb508d1450b5bb69))
+- fix exporter POSTGRES_URL, align instructions/CLI/skills/code-map by **Chris** ([6faba78](https://github.com/neverinfamous/postgres-mcp/commit/6faba78ddfb2f763bec2f5bb8741c0d0914d214b))
+- add remaining right Y-axis overrides in PG and HA dashboards by **Chris** ([9c1f50b](https://github.com/neverinfamous/postgres-mcp/commit/9c1f50b6928af6fa0f9ba40d580dbe85b5c986ff))
+- separate mixed-unit right Y-axes in Grafana dashboards by **Chris** ([3c5a59d](https://github.com/neverinfamous/postgres-mcp/commit/3c5a59d64ad8900926e6402318103d633bd834a9))
+- allow snapshot dir in getStats and fix full-observability example by **Chris** ([2ad953b](https://github.com/neverinfamous/postgres-mcp/commit/2ad953b33f97566c012225aea29cf85cde4120b2))
+- exclude pgbouncerSsl from config-file URL shadowing by **Chris** ([8738de2](https://github.com/neverinfamous/postgres-mcp/commit/8738de2d62da5b74ca63f02bce89fa8ab27bafd2))
+- honor explicit false opentelemetry in config dump and forward env to startHttpServer by **Chris** ([11ebae0](https://github.com/neverinfamous/postgres-mcp/commit/11ebae0dbafc4e78867b6076c5a50ade73c39246))
+- validate programmatic dump ints, URL port bounds, pre-connect allowed-hosts, and session stop catch by **Chris** ([5f67db2](https://github.com/neverinfamous/postgres-mcp/commit/5f67db2955c6106255db36cef44685c427ba808b))
+- share sync HTTP teardown helper, sanitize all CLI errors, and tighten URL/config/int checks by **Chris** ([7804b1e](https://github.com/neverinfamous/postgres-mcp/commit/7804b1e53368b08dd8e05b630fb8b045ffa9651c))
+- harden URL SSL/protocol validation, dump sanitization, shutdown isolation, and arg bounds by **Chris** ([e5b7730](https://github.com/neverinfamous/postgres-mcp/commit/e5b7730ad9e9d6b87d3623a4b03acf71b05a05bd))
+- fence table expressions, sanitize tool suggestions, and prevent digest double-fencing by **Chris** ([8f74f85](https://github.com/neverinfamous/postgres-mcp/commit/8f74f85ec990c94db2df5a3021958af6d42f671d))
+- redact and fence pg_stat_statements queries in performance tools by **Chris** ([d468fd6](https://github.com/neverinfamous/postgres-mcp/commit/d468fd67be055e592f58063896d8cfdded9ec9ce))
+- remediate Pass 1 security audit findings across SQL relations, Code Mode, resources, and bounds by **Chris** ([8cfd134](https://github.com/neverinfamous/postgres-mcp/commit/8cfd134226d41fc0efbb1aa0cda5a7b212f405fc))
+- log pre-truncate rowCount fallback failure in pg_truncate by **Chris** ([e5f57f6](https://github.com/neverinfamous/postgres-mcp/commit/e5f57f651bf10024d918cbffd5683a4df5223f62))
+- enforce safe integer bounds in postgis, text, and vector index parameters by **Chris** ([63759bd](https://github.com/neverinfamous/postgres-mcp/commit/63759bd2bb7c4f17b292c4b2a90762061596b44b))
+- remediate Pass 1 code-quality findings across transactions, SQL relations, CLI, Code Mode, and tool groups by **Chris** ([ae64fe4](https://github.com/neverinfamous/postgres-mcp/commit/ae64fe4040442357bd0e338d80bceb5710e74ba9))
+- harden snapshot prune roots, disable split-path sqlite queue, and fix HTTP rollback order by **Chris** ([f770019](https://github.com/neverinfamous/postgres-mcp/commit/f7700190880c51877f22643807956717d4c08ffd))
+- enforce SDK maxToolInputElements, non-mutating instructions --check, and sync skills/docs/checklists by **Chris** ([4a4fc34](https://github.com/neverinfamous/postgres-mcp/commit/4a4fc3488ba04d9131e3914d92ba8b071a2538c8))
+- resolve blank env fallbacks, stdio blank-flag checks, and startHttpServer length by **Chris** ([5b1a665](https://github.com/neverinfamous/postgres-mcp/commit/5b1a665b4400f2e98c8d44ea03614421b8a803bb))
+- harden config file I/O, startup validation order, stream sanitization, and HTTP shutdown by **Chris** ([b5de9b8](https://github.com/neverinfamous/postgres-mcp/commit/b5de9b8a91fc1bffbdfd2533800c4b0365bd4a5b))
+- redact SQL literals in kcache query previews by **Chris** ([70459bd](https://github.com/neverinfamous/postgres-mcp/commit/70459bdeb1a24a96e7719c5b319c8bc088bdae76))
+- harden table error mapping, SQL redaction, fencing, and complexity by **Chris** ([7809f7c](https://github.com/neverinfamous/postgres-mcp/commit/7809f7c6996a4e60accfe9640fcf84b982268ac0))
+- harden record-bench --commit preflight, error propagation, and delta warning by **Chris** ([48daf20](https://github.com/neverinfamous/postgres-mcp/commit/48daf20a72d9595c77a828949b60b5d9f5e41577))
+- use Vitest 5 json reporter outputFile in record-bench.mjs by **Chris** ([b76c9b0](https://github.com/neverinfamous/postgres-mcp/commit/b76c9b05f357df915fa81a0194d96fbdb4618896))
+- require allowFunctionCall in readSingleRelation to preserve INSERT/COPY/TABLE targets by **Chris** ([1e086df](https://github.com/neverinfamous/postgres-mcp/commit/1e086dffe26257f2e5680077e71b4d4750364368))
+- handle parenthesized JOINs and quoted CTE case-sensitivity in extractSqlRelations by **Chris** ([052a582](https://github.com/neverinfamous/postgres-mcp/commit/052a582097949e2a8cc2604d3076fc8e879ce690))
+- prevent non-recursive CTE self-shadowing in OAuth relation extraction by **Chris** ([060475b](https://github.com/neverinfamous/postgres-mcp/commit/060475b0710cecae28f5f6b72fc001e2b6dfea80))
+- handle function calls, column-alias lists, and JOINs in FROM relation extraction by **Chris** ([1e3cf92](https://github.com/neverinfamous/postgres-mcp/commit/1e3cf923a6e9f22c1f521e32b9ee3788e0ee6215))
+- scope CTE names lexically, traverse parenthesized FROM items, and bail U& escapes in session-dirtying fast-path by **Chris** ([edcde86](https://github.com/neverinfamous/postgres-mcp/commit/edcde86bd59f1739c05065cd49ea8773134a3483))
+- scope collectCteNames to WITH clause headers in extractSqlRelations by **Chris** ([3c6d7ef](https://github.com/neverinfamous/postgres-mcp/commit/3c6d7ef006eb621d209cb52a9c7be5c4965641fd))
+- fail closed in extractSqlRelations on malformed or oversized SQL by **Chris** ([3f2de70](https://github.com/neverinfamous/postgres-mcp/commit/3f2de70095397f080d5e70edea86e65b79c98086))
+- close quoted nextval and remaining JSONB read-only dispatch gaps by **Chris** ([7400580](https://github.com/neverinfamous/postgres-mcp/commit/7400580f453d220d0b39fde2ee262c0df8919f9c))
+- harden read-only query dispatch, DDL risk scanner, and redaction invariants by **Chris** ([3db6931](https://github.com/neverinfamous/postgres-mcp/commit/3db69315217572fb7f4575f69094b6a23664469a))
+- restore Windows O_NOFOLLOW lstat fallback in readDecompressedSnapshotFile by **Chris** ([bb85081](https://github.com/neverinfamous/postgres-mcp/commit/bb850811048d3af9752a96450e244b9fcc049846))
+- remediate Pass 1 code-quality audit findings (H1-H3, M1-M12, L1-L8) by **Chris** ([cfe2f2d](https://github.com/neverinfamous/postgres-mcp/commit/cfe2f2dc97b22ca3d7e962ff92dd3f6576876631))
+- match JSON number byte length in estimateJsonBytesInner and add JWT sub claim in oauth-scopes.spec.ts by **Chris** ([b222bc3](https://github.com/neverinfamous/postgres-mcp/commit/b222bc32baf5c6ce68307b78fff5376650522f13))
+- prevent control-character bypass in redactPgSettingValue by **Chris** ([a6ec2c8](https://github.com/neverinfamous/postgres-mcp/commit/a6ec2c87ceb9d63621e475af99da54a15112cf1d))
+- redact sensitive pg_settings in postgres://settings resource via shared redactPgSettingValue by **Chris** ([2a2621a](https://github.com/neverinfamous/postgres-mcp/commit/2a2621a3059a1ba486455e679a7f14f2d8ef975e))
+- remediate Pass 1 security audit findings (H1, M1-M7, L1-L8) and sync SECURITY.md/AGENTS.md by **Chris** ([d009956](https://github.com/neverinfamous/postgres-mcp/commit/d0099560be509ea4f44d4829047b9e07988814ec))
+- harden rotateIfNeeded symlink check, serialize flush(), and normalize recent() ordering by **Chris** ([222bbc1](https://github.com/neverinfamous/postgres-mcp/commit/222bbc1b713ac56f863f91171395a8a7c968a559))
+- migrate benchmark suites to Vitest 5 test-context API by **Chris** ([97ed930](https://github.com/neverinfamous/postgres-mcp/commit/97ed93016364df5cd5dfb958211874b869eaa95c))
+- restore QueryAnomaliesInput.minCalls clamping contract by **Chris** ([5d9e3ea](https://github.com/neverinfamous/postgres-mcp/commit/5d9e3ea8778b73490e516cd376105e3efe3e3a7b))
+- enforce EMPTY_STRICT_SCHEMA.parse in zero-arg handlers by **Chris** ([fbb3da2](https://github.com/neverinfamous/postgres-mcp/commit/fbb3da24530e74fd1b488e4e30b341f333c4e50b))
+- remediate pass-8 findings (partitioning schema resolution, jsonb validate_path Zod parse) by **Chris** ([786131c](https://github.com/neverinfamous/postgres-mcp/commit/786131cee3b903e4dba3222f6cb4d7f0f5e95545))
+- add limit+1 pagination lookahead to search-tools and matching by **Chris** ([30486d4](https://github.com/neverinfamous/postgres-mcp/commit/30486d4cb00e8ea1a195e7baa69aad0ade1ff498))
+- remediate pass-6 findings (prototype-safe alias maps, performance limit int bounds) by **Chris** ([5fc0654](https://github.com/neverinfamous/postgres-mcp/commit/5fc065474f8a98f9dde022a8c6e68df19e640e41))
+- remediate pass-5 findings (snapshot limit+1, docstore/performance strict numbers, kcache/window bounds) by **Chris** ([317bed1](https://github.com/neverinfamous/postgres-mcp/commit/317bed111e973f42216ef38a918fab61c991066d))
+- remediate pass-4 findings (cluster catch, RoleListSchemaBase limit, catalog limit+1) by **Chris** ([c3c8b1f](https://github.com/neverinfamous/postgres-mcp/commit/c3c8b1fd26f829bea65f4b70f23d36cf6a64a181))
+- remediate pass-3 findings (cron CoercibleJobId, docstore depth cap, security audit/privileges) by **Chris** ([3b2d61d](https://github.com/neverinfamous/postgres-mcp/commit/3b2d61d32cbdae03676523e5317e6286a20903d5))
+- wrap handleCreatePartition pre-check in try/catch by **Chris** ([4f362a3](https://github.com/neverinfamous/postgres-mcp/commit/4f362a339f1484b36c84fc8fbc0010e2f6fe4549))
+- remediate pass-1 code-quality findings (C1, H1-H3, M1-M13, L1-L8) by **Chris** ([a6f6d54](https://github.com/neverinfamous/postgres-mcp/commit/a6f6d5408aed87e1e1bb92d4f74780f485f41822))
+- sync 320-tool/29-group SSoT parity, path-neutrality, and Code Mode help by **Chris** ([e0b1ceb](https://github.com/neverinfamous/postgres-mcp/commit/e0b1ceb82a24e79d6c7b5c058e208b5ecfb61086))
+- raise workerServer fixture timeout and consolidate psql provisioning calls by **Chris** ([9abd646](https://github.com/neverinfamous/postgres-mcp/commit/9abd646b53a2c4adbb18a854051370875195ca5f))
+- harden backup pruning, audit logger bounds, jsonl discard, and infra parity by **Chris** ([ef6598c](https://github.com/neverinfamous/postgres-mcp/commit/ef6598c3c7c9b005bff149b3502aaf960c10b1ae))
+- move stringifyWithTokenEstimate to utils/tokens to eliminate upward server import by **Chris** ([b5c8bce](https://github.com/neverinfamous/postgres-mcp/commit/b5c8bce9d363c31f87dcfdf51acf77518f5ab06e))
+- emit _meta.tokenEstimate on extension status resources and sync code-map help prose by **Chris** ([d30d151](https://github.com/neverinfamous/postgres-mcp/commit/d30d15162809daaa3504aeec7937ef881a2ab48f))
+- harden prompt/resource boundaries, egress fencing, scope guard, and parity by **Chris** ([08fc143](https://github.com/neverinfamous/postgres-mcp/commit/08fc1436554cc780ed69a2c27d291f3130e78a4a))
+- expose all pg.* namespaces under --tool-filter codemode by **Chris** ([56f8f69](https://github.com/neverinfamous/postgres-mcp/commit/56f8f6937bd4d047baf7d995c359022325182b37))
+- preserve pending dirtyVersion across hydrateFromSystemDb so pre-attach metrics flush to SystemDb by **Chris** ([90fed74](https://github.com/neverinfamous/postgres-mcp/commit/90fed74c6035b44a21013d7a65e38517e3be1822))
+- align pg_doc_remove scope to admin, isolate scope-map test, and move playwright output to .test-output/ by **Chris** ([8ffb57a](https://github.com/neverinfamous/postgres-mcp/commit/8ffb57af50df3f0ee7829b7af058443b9e46ba5e))
+- skip git rev-parse subprocess in isReleaseBranch outside git repos by **Chris** ([1697525](https://github.com/neverinfamous/postgres-mcp/commit/16975256cad500329d300ea987f022ccd92801e2))
+- allow positive byte thresholds (>= 1) for audit max size options by **Chris** ([65f65ab](https://github.com/neverinfamous/postgres-mcp/commit/65f65ab9aea47f87a08bae4465376d5a177ec68a))
+- harden CLI validation, config parity, shutdown lifecycle, and JSON subcommands by **Chris** ([01476ab](https://github.com/neverinfamous/postgres-mcp/commit/01476ab9b6fd12d8a4cecefc570a4d9f9eb011cb))
+- harden Streamable HTTP, SSE timeouts, session TTL, and server lifecycle by **Chris** ([c819957](https://github.com/neverinfamous/postgres-mcp/commit/c8199575c104b05bf1030a5aecc9a92cb18089b7))
+- serialize fleet-harmonization port 3194 and retry Windows SQLite dir cleanup by **Chris** ([a6bcfb6](https://github.com/neverinfamous/postgres-mcp/commit/a6bcfb60f343402940f3ffbf40e9418915e7fe37))
+- align audit tokenEstimate calculation and pass ALLOWED_IO_ROOTS in HTTP E2E specs by **Chris** ([c2c17b3](https://github.com/neverinfamous/postgres-mcp/commit/c2c17b3137a6d006b12d49a60338042f672f6c7c))
+- repair stale mocks and admin tool count in unit tests by **Chris** ([4268415](https://github.com/neverinfamous/postgres-mcp/commit/426841598d18f5276f2f76b61dc26f8a64bca271))
+- make Keycloak OAuth stack runnable (PG18 volume, POSTGRES_* env, port overrides) by **Chris** ([2051644](https://github.com/neverinfamous/postgres-mcp/commit/20516448335ea06afd08320771dd20535595b55d))
+- bind request-scoped progress notifications, exempt /health from rate limit, and allow sub-less OAuth JWTs by **Chris** ([8e8da2a](https://github.com/neverinfamous/postgres-mcp/commit/8e8da2a66305d57e4a3d9dbadd573847074b1913))
+- **[BREAKING]** overhaul Code Mode to isolated-vm, enforce 4-layer read-only SQL boundary, and harden 25-group SQL/OAuth/HTTP controls by **Chris** ([614446b](https://github.com/neverinfamous/postgres-mcp/commit/614446b598ec4b3ec8aea56e5e636ecc408657fd))
+- shift worker and stateless test ports out of 3000-3102 range by **Chris** ([91a8206](https://github.com/neverinfamous/postgres-mcp/commit/91a82067cec09bf35481cbff4192f935b549b274))
+- add Playwright globalTeardown, tree-kill E2E servers, and cap workers by **Chris** ([a12c6cb](https://github.com/neverinfamous/postgres-mcp/commit/a12c6cbe06553cf34f64d9307113eb184a868960))
+- resolve 25 advisories, fix ESLint 8.73 errors, and migrate Dockerfile to pnpm by **Chris** ([327b085](https://github.com/neverinfamous/postgres-mcp/commit/327b085335858b4fa9ef3f852cbf2ba09a2ebde8))
+- harden Code Mode readonly aliases, VM realm isolation, and SQL identifier validation by **Chris** ([83d8c2b](https://github.com/neverinfamous/postgres-mcp/commit/83d8c2b4335768a7eadffac3d612e9cdfa9a4437))
+- stop auto-generating generic release notes by **Chris** ([ab391f3](https://github.com/neverinfamous/postgres-mcp/commit/ab391f3e967a9c3c7033f91554cec318eb69b43a))
+- resolve restrict-template-expressions error in backup progress notification by **Chris & Mike** ([aaeba42](https://github.com/neverinfamous/postgres-mcp/commit/aaeba42ea623e5985423df0b6ebf95fc3caf8e75))
+- resolve progressToken transport and typescript invocation errors for progress notifications fleet-wide by **Chris & Mike** ([b0fd094](https://github.com/neverinfamous/postgres-mcp/commit/b0fd094bf991800c5615bb0988ba1f4458777046))
+- Resolve undefined schema imports in migration benchmarks by **Chris & Mike** ([a3d3a9b](https://github.com/neverinfamous/postgres-mcp/commit/a3d3a9bd4014b6c9416c3899450a6982e0ae81bd))
 
-- **CI/CD Utilities**: Automated coverage badge updates in `README.md` and `DOCKER_README.md` upon test suite execution.
-- **Connection Pool**: Added `initializationSql` config to safely execute session setup queries on connection checkout.
-- **Security Tools**: Introduced 9 new tools for auditing, SSL/TLS monitoring, data masking, and firewall management.
-- **Roles Tools**: Introduced 12 new tools for comprehensive role CRUD, privilege, and row-level security management.
-- **Document Store Tools**: Introduced 9 new tools for NoSQL-style JSONB document management, indexing, and filtering.
+### Performance
 
-### Changed
-
-- **Dependencies**: Updated `typescript` (6.0.3), `eslint` (10.3.0), `jose` (6.2.3), `zod` (4.4.3), `@playwright/test` (1.60.0), `@types/node` (25.8.0), `vitest` and `@vitest/coverage-v8` (4.1.6), and `typescript-eslint` (8.59.3).
-- **Docker Dependencies**: Pinned transitive Dockerfile dependencies to address known CVEs: `diff` (9.0.0), `tar` (7.5.15), and `brace-expansion` (5.0.6).
-- **GitHub Actions**: Updated CI workflows to the latest tagged versions with strict SHA pinning.
-- **Payload Optimization**: Optimized default `limit` and truncation parameters across Performance, Core, Monitoring, Docstore, and Schema tools to prevent LLM token bloat. Increased max `limit` in Stats tools to 1000 for broader dataset analysis.
-- **Introspection Tools**: Streamlined `pg_schema_snapshot` compact mode to default exclusively to tables, views, and indexes.
-- **Schema Tools**: Added an `exclude` array parameter to `pg_list_views` to safely filter out large system/extension views.
-
-### Fixed
-
-- **Validation (Split Schema)**: Resolved Zod validation leaks across Monitoring, Partman, Kcache, Core, Performance, Stats, Docstore, Roles, Vector, and Text tool groups by migrating input schemas to `z.unknown().optional()`. This ensures type mismatches return structured handler errors instead of raw `-32602` MCP framework exceptions.
-- **Validation (Object Existence)**: Enforced strict P154 object existence verification across Migration, Citext, Pgcrypto, Core, Ltree, Backup, and Performance tool groups to explicitly handle nonexistent schemas, tables, and views instead of failing silently.
-- **Validation (Type Coercion)**: Replaced `coerceNumber` with `coerceStrictNumber` in Stats, Migration, and Monitoring tools to prevent invalid string inputs from silently bypassing validation and resolving to `NaN` or `undefined`.
-- **Parameter Aliasing**: Fixed alias mapping bugs across Schema, Roles, Text, Admin, and Ltree tools, ensuring aliases like `tableName`, `maxvalue`, and `setting` resolve properly through Zod preprocessing.
-- **Error Handling**: Standardized parsing for missing extensions (`ltree`, `pg_stat_kcache`, `pgcrypto`, `fuzzystrmatch`) and native Postgres sequence, dimension mismatch, and operator exceptions, translating them into structured, actionable errors.
-- **Backup & Kcache Tools**: Fixed `hasDifferences` field compliance in `pg_audit_diff_backup`. Fixed BIGINT/NUMERIC precision by casting to `float8`. Ensured successful reads reliably return `success: true`.
-- **Docstore Tools**: Fixed `$in`/`$nin` operators, native dot-notation parsing, and JSONB containment (`@>`) for nested object filters. Added missing structured error handling for nested queries.
-- **Ltree & Transactions Tools**: Rejected negative `length` values and fixed validation bypass for malformed syntax in `pg_ltree_lca`. Truncated multi-statement query outputs to cap payload sizes.
-- **Migration Tools**: Fixed cross-schema scoping in internal tracking tables to accurately support the optional `schema` parameter.
-- **Partman Tools**: Fixed a schema-resolution bug in `helpers.ts` where the extension was hardcoded to `public`/`partman`. Tools now dynamically detect the installed namespace.
-- **Pgcrypto Tools**: Fixed `gen_random_bytes` to natively support `raw` output. Restored full algorithm options visibility in base schemas.
-- **PostGIS Tools**: Standardized payload key names and fixed missing point fallback logic in `pg_distance` and `pg_point_in_polygon`.
-- **Roles Tools**: Fixed `validUntil` timestamp serialization, prevented malformed queries from empty privilege arrays, and corrected parameter mismatches in role creation tools.
-- **Security Tools**: Fixed SQL syntax generation for empty patterns in `pg_security_sensitive_tables` and handled empty object payloads correctly.
-- **Vector Tools**: Corrected inline schema definitions and verified full array serialization parity against native vector inputs.
-- **Testing**: Fixed state bleed issue in `reset-database.ps1` where test extensions fell back to `topology` instead of `public`. Resolved fragile assertions in E2E codemode tests and PowerShell encoding bugs.
+- remediate fresh full-repo performance audit findings by **Chris** ([e4c3486](https://github.com/neverinfamous/postgres-mcp/commit/e4c3486b95652b6c4070374fc94255cd6f76f7c8))
+- bound query text inside kcache/performance CTEs and sort by queryid by **Chris** ([2246c49](https://github.com/neverinfamous/postgres-mcp/commit/2246c4968af5e75de13bbdb74ad7e864d0851a98))
+- index table subscriptions by canonical schema.table for O(1) DDL dispatch by **Chris** ([dcf0495](https://github.com/neverinfamous/postgres-mcp/commit/dcf0495d99035f84a220d0f49c0587d99be8165c))
+- remove Reflect in fenceTableCommentList and optimize batch insert by **Chris** ([92cfda4](https://github.com/neverinfamous/postgres-mcp/commit/92cfda48898f9dc4c2013987d90bbd7f9cf5be04))
+- route catalog reads read-only, coalesce describes, and defer vector check by **Chris** ([4e4d86b](https://github.com/neverinfamous/postgres-mcp/commit/4e4d86bb2c3331570d769efc96aff4108e3441ff))
+- defer schema existence check in pg_diagnose_database_performance by **Chris** ([f676fe4](https://github.com/neverinfamous/postgres-mcp/commit/f676fe4461250cad56066dfa4ec176bca29ca2ef))
+- defer catalog checks and eliminate describe subqueries by **Chris** ([868e8e7](https://github.com/neverinfamous/postgres-mcp/commit/868e8e7017392ec16ad762f17b4f3093295b0766))
+- reuse per-response fence nonce and defer catalog checks by **Chris** ([1574f5a](https://github.com/neverinfamous/postgres-mcp/commit/1574f5a1ab85d362083429cce00f2e1e804d5a6e))
+- replace eager Object.keys allocation in reviveSandboxBuffers by **Chris** ([bfe2b4d](https://github.com/neverinfamous/postgres-mcp/commit/bfe2b4db8c0942a8ce7397be7106088a388cd4ed))
+- raise fast-path node budgets and cap Error log escaping by **Chris** ([9d6dd98](https://github.com/neverinfamous/postgres-mcp/commit/9d6dd983b1002e06e601c52252daa8e48475a8f5))
+- guard isolate instanceof walks and add post-LIMIT queryIndexesPage (Pass 2) by **Chris** ([5071d86](https://github.com/neverinfamous/postgres-mcp/commit/5071d866f0a7ec174f89209fbf8052003bc2b689))
+- fix H1-H2 O(N^2) relation extraction and M1-M11 hot-path bottlenecks (Pass 1) by **Chris** ([9075080](https://github.com/neverinfamous/postgres-mcp/commit/9075080e1e832c79fa1455754bc4f9978fe46579))
+- optimize E2E polling/parallelism and harden protocol stubs by **Chris** ([bfb1545](https://github.com/neverinfamous/postgres-mcp/commit/bfb1545d2eaf72f9bc640d575c62c8ed2cfd0924))
+- lazy-load http-server-helpers in startHttpServer and align README list-tools by **Chris** ([76943e9](https://github.com/neverinfamous/postgres-mcp/commit/76943e9948936c3e7430de1301c8ba3f26397ca7))
+- avoid delete on serializeWithTokenEstimate envelope by **Chris** ([8572aa8](https://github.com/neverinfamous/postgres-mcp/commit/8572aa8cd16cccb74e2cd2f69f9ca48af4cba8f3))
+- bump readRemainingChunks fallback buffer from 512B to 64KiB by **Chris** ([919129e](https://github.com/neverinfamous/postgres-mcp/commit/919129edbb279256e7570e03e7f9c3310314b3c6))
+- single-buffer sidecar read and combined catalog existence check (Pass 2) by **Chris** ([e3b2c0d](https://github.com/neverinfamous/postgres-mcp/commit/e3b2c0d739720014e4da06130e1a561d3390a6c6))
+- remediate performance audit Pass 1 findings across SQL, CLI, codemode, and audit by **Chris** ([70dc9a2](https://github.com/neverinfamous/postgres-mcp/commit/70dc9a239fefb76394de1816ddc6f3059137612f))
+- pre-filter top_groups before bucketing in grouped time series by **Chris** ([0c4deda](https://github.com/neverinfamous/postgres-mcp/commit/0c4dedae4e0a8916dd5b3e8a3e5e98d117dd2eaa))
+- cap sampling sampleSize, fold distribution moments into bucketed CTE, pre-filter time-series groups by **Chris** ([399681a](https://github.com/neverinfamous/postgres-mcp/commit/399681a3f9fe48c60ab488703ba5272da1867dab))
+- apply Pass 5 CTE/projection fixes (cron counts, kcache totals, stats single-pass, cluster sort) by **Chris** ([0dadf93](https://github.com/neverinfamous/postgres-mcp/commit/0dadf93eaf4948fc63287b604f421be08d42a4af))
+- apply Pass 4 fixes (hashable stats join, lock-filtered blocking query, single cron CTE, drop unused cluster WindowAgg) by **Chris** ([92ac62f](https://github.com/neverinfamous/postgres-mcp/commit/92ac62fd39d2e34590731043d5480e0ed28022f2))
+- apply Pass 3 fixes (cluster LIMIT 1 lateral, cron FILTER, kcache CTE) by **Chris** ([df4101d](https://github.com/neverinfamous/postgres-mcp/commit/df4101d7802a0184870bd46d94968365bb93162a))
+- consolidate ungrouped distribution moments and histogram into single CTE query by **Chris** ([bb35512](https://github.com/neverinfamous/postgres-mcp/commit/bb35512c720b69126ad934626a3a4c5c670e9000))
+- apply Pass 1 performance audit fixes (H1-H2, M1-M12, L1-L8) by **Chris** ([72919fa](https://github.com/neverinfamous/postgres-mcp/commit/72919fa09c6981f1dce95da81baacd0ee6db4ee3))
+- fix Pass-3 findings in postgis, text, and citext by **Chris** ([7a96194](https://github.com/neverinfamous/postgres-mcp/commit/7a96194f6c7f15a1e5bd0c7632d79fcc458f2e92))
+- fix Pass-2 findings in vector, diagnostics, and handler-dispatch benchmark by **Chris** ([bdf2ccc](https://github.com/neverinfamous/postgres-mcp/commit/bdf2ccc036e86f8960c8fec47e97a4e45c88456d))
+- remediate Pass-1 performance findings H1-H5, M1-M12, L1-L8 by **Chris** ([b62213d](https://github.com/neverinfamous/postgres-mcp/commit/b62213db4c6c255e6eef766168cb1dfb0e1d444e))
+- parallelize convenience/object catalog queries and defer bloat size post-LIMIT (P-C2) by **Chris** ([7dd9829](https://github.com/neverinfamous/postgres-mcp/commit/7dd982930cb66c4ce7d34cb9b6a7c6a136c54abd))
+- remediate Batch 3 re-audit findings across P-D2, P-D3, P-BENCH by **Chris** ([c388efb](https://github.com/neverinfamous/postgres-mcp/commit/c388efb9ddb453a54b8318b9b01709034aca4c2a))
+- remediate Batch 2 re-audit findings across P-C1, P-C2, P-C3, P-D1 by **Chris** ([772013a](https://github.com/neverinfamous/postgres-mcp/commit/772013ad0e68d7534d2fce3c397e4f2d663ddc95))
+- remediate Batch 1 re-audit findings across P-A1, P-A2, P-A3, P-B1 by **Chris** ([efccbca](https://github.com/neverinfamous/postgres-mcp/commit/efccbca78274c78168b84a4d58051129278538ca))
+- remediate full-repo performance audit findings (H1-H21, M1-M12, L1-L8) by **Chris** ([d57a8f6](https://github.com/neverinfamous/postgres-mcp/commit/d57a8f6b125de496bbe0cafea5014e436e777659))
+- adopt tsup, tsgo, and cached run-checks pipeline by **Chris** ([ba5e3d2](https://github.com/neverinfamous/postgres-mcp/commit/ba5e3d227f23e66f93701a8a67294b2c631377fc))
 
 ### Security
 
-- **Dependencies**: Bumped `hono` to `4.12.18` (HTML Injection), `ip-address` to `10.2.0` (XSS), and `fast-uri` to `3.1.2` (Path Traversal) via package overrides.
+- harden regclass/pgcrypto bounds and migration/ssl/rls fencing by **Chris** ([ee49454](https://github.com/neverinfamous/postgres-mcp/commit/ee494547a26bf2967356831f9a2d9038ec8ecb1c))
+- fleet-standard Code Mode sandbox hardening by **Chris** ([6d8fdb3](https://github.com/neverinfamous/postgres-mcp/commit/6d8fdb36a44ee3eacd4c468cc54a799a2ab7c31e))
 
-## [3.0.7](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.0.7) - 2026-04-08
+### Code Quality
 
-### Fixed
+- harden Date/statements redaction budgets, unify pgBackRest single-pass fencing, and share jsonb refine helper by **Chris** ([14721d9](https://github.com/neverinfamous/postgres-mcp/commit/14721d9ffc693e4c2a9746a806dcd7b6715d4fa5))
+- split watch-list modules and align Datadog logs \ by **Chris** ([96fd203](https://github.com/neverinfamous/postgres-mcp/commit/96fd203c52d943bf6c2e05526d83c629f509c0e6))
+- extract helper modules from four near-500-line files by **Chris** ([a4f2397](https://github.com/neverinfamous/postgres-mcp/commit/a4f2397c7587f028f70ea33b0dc331157b88ad29))
+- split verify-ssot I/O helpers and guard Date in recursive isRecord walkers by **Chris** ([c5f02c0](https://github.com/neverinfamous/postgres-mcp/commit/c5f02c0101da4d4bbdc222a7406ac9e2687b2a9e))
+- extract backup copy-export query helpers and sync relkind test mocks by **Chris** ([906ea28](https://github.com/neverinfamous/postgres-mcp/commit/906ea284d936b306829cddb9e88a64400a073a83))
+- complete fresh full-repo comment/AOC hygiene audit and out-of-scope fixes by **Chris** ([43974d0](https://github.com/neverinfamous/postgres-mcp/commit/43974d02af322f5f1438c0ed43d9be2a8ba10f13))
+- split resource registry, isolate subscription rollback, and normalize scope URIs by **Chris** ([d31367b](https://github.com/neverinfamous/postgres-mcp/commit/d31367b96028e5c15be77e4d56a8b2a7d7b9576e))
+- bound general array redaction and trim audit manager/logger files by **Chris** ([71c2b57](https://github.com/neverinfamous/postgres-mcp/commit/71c2b575bb16f2d63d12d635498799581a6877ac))
+- extract logHealthPollFailure to keep startHealthSubscriptionPoller under 80 lines by **Chris** ([9dbba59](https://github.com/neverinfamous/postgres-mcp/commit/9dbba599cccf0b71475303523e8e031d3de0aeb3))
+- split complex builders, watch-list modules, and harden audit env bounds by **Chris** ([0d50a91](https://github.com/neverinfamous/postgres-mcp/commit/0d50a91ddf34ad5e33bfd9d608cc06d452c0c524))
+- tighten OAuth resourceUri bounds and deduplicate DB config checks by **Chris** ([b56ebc3](https://github.com/neverinfamous/postgres-mcp/commit/b56ebc37e352eec417bdd9eeb3e73a796be2d3e6))
+- converge dynamic-audit low fixes and split watch modules by **Chris** ([d7dc7e4](https://github.com/neverinfamous/postgres-mcp/commit/d7dc7e4e2a8f2d1d9164895d0e54f8d9a399ade0))
+- reuse shared type-guards, catalog limit, and view scanCap helpers by **Chris** ([40a8435](https://github.com/neverinfamous/postgres-mcp/commit/40a8435db1b5cd077a4966e9d11780388274800e))
+- resolve Pass 1 code-quality findings L1-L7 by **Chris** ([4508a72](https://github.com/neverinfamous/postgres-mcp/commit/4508a7241a39b3d864621e17dc772111af7878f7))
+- extract row-ID fencing helpers with AOC notes to management-helpers by **Chris** ([fba755a](https://github.com/neverinfamous/postgres-mcp/commit/fba755aa7a1431bc24c9486ed1a06bb07ad38205))
+- resolve cross-axis performance, comments, and SECURITY.md findings by **Chris** ([bb919f5](https://github.com/neverinfamous/postgres-mcp/commit/bb919f587b2bb3da5275000db3541815bd62c9dd))
+- extract pgbackrest-options from ecosystem-options (L-A2) by **Chris** ([7d339cb](https://github.com/neverinfamous/postgres-mcp/commit/7d339cb8c12890e5f0bfbc2b1016e25facfcf902))
+- remove legacy SSE transport and close lint/scripts-typecheck gaps by **Chris** ([c46b444](https://github.com/neverinfamous/postgres-mcp/commit/c46b44449952d8f743e052b8e8f3f1bc4d85c12e))
+- resolve all 1,104 ESLint warnings across src/ by **Chris** ([c3d0ca9](https://github.com/neverinfamous/postgres-mcp/commit/c3d0ca92acc2b9749b62c337bfc4e4f0dc4c308a))
 
-- **kcache**: Updated `pg_kcache_database_stats` Zod schema description to clarify that omitting the `database` parameter queries all databases.
-- **kcache**: Added robust numeric coercion for internal calculation limits to prevent unhandled TypeErrors when parameters specify string numbers.
-- **core**: Hardened Validation logic to explicitly coerce and clamp cache TTL values.
+_389 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-## [3.0.6](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.0.6) - 2026-04-08
+## [v3.1.0 - 2026-05-14]
 
-### Security
+_18 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-- **hono**: Pinned to `4.12.12` to address moderate vulnerabilities including path traversal and middleware bypass.
+## [v3.0.7 - 2026-04-09]
 
-### Changed
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-- **Dependencies**: Bumped `@vitest/coverage-v8`, `typescript-eslint`, and `vitest`.
-- **Dockerfile**: Extracted duplicated CVE patch instructions into `scripts/patch-npm-deps.sh` to eliminate stage drift and enforce cache purging.
+## [v3.0.6 - 2026-04-08]
 
-### Fixed
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-- **anomaly-detection**: Modified `pg_detect_bloat_risk` to return empty responses instead of validation errors on nonexistent schemas.
-- **caching**: Added robust validation for `METADATA_CACHE_TTL_MS` to prevent cache expiration failures.
-- **core**: Removed `.unknown()` from column type schemas to constrain default values and prevent DDL validation errors.
-- **kcache**: Ensured `query_preview` remains preserved during compact payload generation across CPU, IO, and query tools.
-- **kcache**: Increased API parameter bounds from 10 to 100 and improved property aliasing.
-- **kcache**: Added `coerceNumber` data preprocessing to all numeric thresholds to properly handle string inputs.
-- **partitioning**: Patched syntax errors by escaping embedded single quotes within DDL fragment values.
+## [v3.0.5 - 2026-04-05]
 
-## [3.0.0](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.0.0) - 2026-04-05
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Added
+## [v3.0.4 - 2026-04-05]
 
-- Worker-thread Code Mode sandbox with resource limits, RPC bridge, and configurable timeouts.
-- Transport-agnostic Auth module supporting `SCOPE_PATTERNS`, `BASE_SCOPES`, and RFC 6750.
-- Audit subsystem with session token estimates, JSONL logging, redaction, and `pg_audit_*` tools.
-- 13 new statistics and admin tools (including `pg_stats_outliers`, `pg_append_insight`, and `pg_jsonb_pretty`).
-- 22 group-specific help resources accessible via `postgres://help`.
-- Playwright E2E test coverage for Code Mode, authentication, and backups.
-- Parameter extensions and aliases for core tools (e.g., `toType`, `indexName`).
-- Agent-optimized documentation and Code Mode integration guides.
-- **`pg_transaction_status` tool** — New read-only tool in the `transactions` group that checks the state of an active managed transaction without modifying it. Returns status (`"active"`, `"aborted"`, `"not_found"`). Exposed in Code Mode as `pg.transactions.status()`. Transaction tools: 7 → 8.
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Changed
+## [v3.0.3 - 2026-04-05]
 
-- **BREAKING**: Core write tools require `write` scope; destructive tools require `admin`.
-- Modularized source files using strict `kebab-case` convention.
-- Optimized payload sizes (~30–41% reduction) by reducing default limits (10-20), capping max limits (50-100), and omitting null/empty sections across Performance, Stats, Monitoring, and Introspection tools.
-- Implemented configurable safety limits (default 100, max 500) for `pg_schema_snapshot` and `pg_dependency_graph` to prevent context window exhaustion in large database environments.
-- Applied `openWorldHint: false` to all tools.
-- Centralized default connection pool timeout to 30,000ms.
-- Switched to SWC compilation for Vitest and reduced npm package size by excluding test/source map artifacts.
-- **Dependency Updates**
-  - `jose`: 6.2.0 → 6.2.1
-  - Dockerfile: bumped npm-bundled `tar` patch from 7.5.10 → 7.5.11 and `minimatch` to 10.2.4
-  - `package.json` overrides: exactly pinned `tar` to 7.5.11 and `minimatch` to 10.2.4
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Removed
+## [v3.0.2 - 2026-04-05]
 
-- Obsolete `META_GROUPS` shortcut bundles.
-- Unused `hono` router dependency.
-- Duplicate validation logic across performance handlers.
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Fixed
+## [v3.0.1 - 2026-04-05]
 
-- Corrected the static `totalResources` count reported by the `postgres://capabilities` resource to 23.
-- Standardized P154 error structures and double-quote formatting across all 230+ tools.
-- Resolved Split Schema Pattern violations across Search, JSONB, Vector, Stats, Performance, and Admin groups.
-- Improved reliability for Performance tools (`pg_stat_statements`, `pg_diagnose_database_performance`, `pg_cache_hit_ratio`): fixed output schemas, aligned error reporting with P154, and handled empty parameter objects.
-- Implemented strict numeric type coercion (`coerceNumber`) and Zod validation for performance tools to prevent native type mismatches and raw MCP errors.
-- Partitioning tools: Fixed membership checks, added `ifNotExists` parameters, and implemented pagination limits.
-- Transaction tools: Fixed `isolation_level` alias mapping and improved transaction error hints.
-- Fixed factual inaccuracies in `performance.md` documentation.
-- Improved resilience in Admin and Monitoring tools when handling missing tables or extensions.
-- Bypassed Docker Hub rate-limit blocks in CI using authenticated pulls.
-- Resolved various logic regressions in cascade simulators, progress logging, and snake_case alias parsing.
-- **Introspection Tools Silent Empty Results** — `pg_dependency_graph`, `pg_topological_sort`, `pg_constraint_analysis`, and `pg_cascade_simulator` now explicitly return a structured error (`success: false`) when queried against nonexistent schemas or tables instead of silently returning empty findings.
-- **Migration Record Status** — `pg_migration_record` now inserts entries with `status: 'recorded'` instead of defaulting to `'applied'`, distinguishing metadata-only records from executed migrations.
-- **Anomaly Detection Tools Numeric Coercion** — `pg_detect_query_anomalies`, `pg_detect_bloat_risk`, and `pg_detect_connection_spike` now gracefully fall back to default values for non-numeric parameter inputs instead of producing raw framework output validation errors.
-- **Migration Group Tool Icons** — Fixed tool group icons correctly mapping to `migration` instead of `introspection`.
-- **Export Syntax** — Added missing `export` keyword to `InvalidFtsConfigError` class in `fts-config.ts` to unblock test imports.
-- **Documentation Consistency** — Updated tool counts in project README files and server instructions to accurately reflect the 232 tool cap.
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v3.0.0 - 2026-04-05]
+
+_13 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v2.3.0 - 2026-03-09]
+
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v2.2.0 - 2026-03-09]
+
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v2.1.0 - 2026-03-08]
+
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v2.0.0 - 2026-03-02]
 
 ### Security
 
-- Patched prototype pollution vulnerabilities in `hono`.
-- Replaced raw exceptions with `PostgresMcpError` to prevent SQL syntax leaks.
-- Enforced SLSA Build L3 compliance via `--provenance` in publishing workflows.
-- Patched vulnerabilities in Docker builds.
-- Added `push` trigger to `secrets-scanning.yml` for early leak detection on feature branches.
-- Cleaned `.trivyignore` to contain only CVE IDs (removed inert path entries).
-- **Schema Validation** — Mitigated an SQL injection risk in diagnostics and anomaly-detection modules by replacing ad-hoc string escaping with `validateIdentifier()` schema validation.
+- fix CVE-2026-27904, CVE-2026-27903 (minimatch ReDoS) (#64) by **Chris LeRoux** ([16b6611](https://github.com/neverinfamous/postgres-mcp/commit/16b6611f14721dfe04e2f763606b5cc97a350107))
 
-## [2.2.0] - 2026-03-09
+_2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Added
+## [v1.3.0 - 2026-02-22]
 
-- **`pg_diagnose_database_performance` tool** — Read-only diagnostic tool that consolidates 7 parallel queries into a single actionable report yielding slow queries, blocking locks, and connection pressure.
-- **Anomaly Detection Suite** — Added 3 proactive monitoring tools (`pg_detect_query_anomalies`, `pg_detect_bloat_risk`, `pg_detect_connection_spike`) measuring query Z-scores and connection bottlenecks.
-- **Migration Tool Group** — Promoted migration utilities (`pg_migration_init`, `record`, `apply`, `rollback`, `history`, `status`) to a dedicated group requiring `WRITE` OAuth scopes.
-- **Benchmarking & Testing infrastructure** — Introduced 18 Vitest scenarios covering introspection error paths and schema parsing performance, bringing total benchmark throughput metrics up to date.
+### Bug Fixes
 
-### Changed
+- patch CVE-2026-25547 brace-expansion 5.0.0 -> 5.0.1 (#44) by **Chris LeRoux** ([68b7e66](https://github.com/neverinfamous/postgres-mcp/commit/68b7e66bfeb166182670dc619f80e6264e61b7e4))
 
-- **Group Separation** — Separated the 12-tool introspection group into read-only `introspection` (6 tools) and write-oriented `migration` (6 tools). Tool count increased to 231.
-- **`pg_schema_snapshot` Concurrent Query Execution** — Replaced 9 sequential queries with `Promise.all()`, drastically reducing total execution latency on complex targets.
-- **`pg_topological_sort` Optimization** — Consolidated foreign key iteration arrays down to a single pass mechanism removing double iterations.
-- **Code Mode Stability** — Migration methods explicitly exposed to the runtime bindings dictionary enabling full Code Mode operability.
-- **Documentation Modernization** — Refreshed README and DOCKER_README benchmark metrics and group tool count definitions (e.g. `ext-perf`, `dba-schema`).
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Removed
+## [v1.2.0 - 2026-02-10]
 
-- **Dead Code Cleanup** — Purged unused exports, unused interfaces, obsolete routing abstractions, and isolated benchmark-only generation scripts to reduce bundle friction.
+_6 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Fixed
+## [v1.1.0 - 2026-01-29]
 
-- **Raw Zod Error Handling Leaks** — Added missing `try/catch` and P154 structuring across Admin, JSONB, Vector, Text, Citext, Partitioning, and Monitoring tools. Fixed `-32602` SDK SDK errors triggering on empty requisite params, invalid numeric formats, and arbitrary ENUM rejections. Enforced "Split Schema" pattern ensuring the MCP client filters properly without crashing server handlers.
-- **Duplicate Hash Checking** — Abstracted redundant 20-line block across migration execution paths to enforce consistent detection.
-- **Index Generation Typo** — Duplicate `pg_vector_create_index` exceptions now correctly refer to "Index" instead of "Table".
-- **Legacy Transport Resolution** — The server can now fall back to legacy SSE protocols (`/sse`/`POST /messages`) concurrently with the modern `StreamableHTTPServerTransport` (`/mcp`), enabling standard tools like the Python SSE client.
-- **Partition Verification Parity** — `pg_list_partitions` and `pg_partition_info` emit consistent structured error shapes instead of merging failed outcomes into generic success payloads with warning traits.
+### Features
 
-### Security
+- Add params support for parameterized WHERE clauses by **Temp** ([35b98db](https://github.com/neverinfamous/postgres-mcp/commit/35b98db27fb8d3048448de6418fb461b5beb007b))
+- SQL injection remediation for WHERE, FTS config, and table names by **Temp** ([3a9fc87](https://github.com/neverinfamous/postgres-mcp/commit/3a9fc8742b7a77585a59e7a852536fdb0ce55567))
+- add outputSchema to all 8 stats tools for MCP 2025-11-25 compliance by **Temp** ([8d453f5](https://github.com/neverinfamous/postgres-mcp/commit/8d453f5b3f76d642e7987614adf0141948b9cbde))
+- add outputSchema to all 6 partitioning tools for MCP 2025-11-25 compliance by **Temp** ([15df854](https://github.com/neverinfamous/postgres-mcp/commit/15df854812aeaca39fec394c97c937c88f88e392))
+- add outputSchema to all 12 schema tools for MCP 2025-11-25 compliance by **Temp** ([1805459](https://github.com/neverinfamous/postgres-mcp/commit/18054595132fe2c6071e4d176de2f3a3c547431d))
+- add outputSchema to all 9 backup tools for MCP 2025-11-25 compliance by **Temp** ([3008b65](https://github.com/neverinfamous/postgres-mcp/commit/3008b6503e02268dfcb1439eaa66df46ef619fb3))
+- add outputSchema to all 11 monitoring tools for MCP 2025-11-25 compliance by **Temp** ([e082ba5](https://github.com/neverinfamous/postgres-mcp/commit/e082ba52edb8eb20bc01fdfc183bf674a5050b52))
+- add outputSchema to all 20 performance tools for MCP 2025-11-25 compliance by **Temp** ([98f6a1b](https://github.com/neverinfamous/postgres-mcp/commit/98f6a1b01ab32b0084dcbff27bb42f268a6b8fb3))
+- add outputSchema to all 13 text tools for MCP 2025-11-25 compliance by **Temp** ([3108abe](https://github.com/neverinfamous/postgres-mcp/commit/3108abeb4e7c406efd31988162848405a7c95865))
+- add outputSchema to all 19 JSONB tools for MCP 2025-11-25 compliance by **Temp** ([7cf6437](https://github.com/neverinfamous/postgres-mcp/commit/7cf6437ea13fd0ea4b0d15d032416affda5696d8))
+- modernize tool registration and add progress notifications by **Temp** ([e3bcb50](https://github.com/neverinfamous/postgres-mcp/commit/e3bcb5010a741f69db585c86648cca5f8872d467))
 
-- **Alpine & Docker Pipeline Hardening** — Upgraded Docker Scout severity thresholds. Force-installed `zlib>=1.3.2-r0` directly from Alpine edge inside Dockerfile stages to patch CVSS 4.6 and CVSS 2.9 CVEs. Integrated Aquasecurity Trivy via `trivy-action`. Replaced `curl` HEALTHCHECK with native Node 24 fetch API reducing attack surface.
-- **Session Auth & Trust Proxy Configuration** — Added `--trust-proxy` parameter allowing left-most `X-Forwarded-For` verification upon rate checking upstreams. Included logger warnings alerting developers on unauthenticated HTTP endpoints.
-- **Action Supply-Chain Fastening** — Pinned all 37 Github Actions throughout CI/CD triggers to exact SHA constraints instead of rolling version tags.
-- **DDL Template Hardening** — Removed unsafe `.replace(TRACKING_TABLE, ...)` string modifications in favor of explicitly verified SQL object builder pipelines.
+### Bug Fixes
 
-## [2.1.0] - 2026-03-08
+- Remediate CVE-2026-24842 in tar package (CVSS 8.2) by **Temp** ([25672f7](https://github.com/neverinfamous/postgres-mcp/commit/25672f751bf6789ed64942e71883c2ea187c932b))
+- change jobId output schema type from number to string by **Temp** ([b9e999c](https://github.com/neverinfamous/postgres-mcp/commit/b9e999c649a58af2805e59d5285c132dfe1e1dcf))
+- expose pg_vector_validate as direct MCP tool by **Temp** ([d92087c](https://github.com/neverinfamous/postgres-mcp/commit/d92087c24043bb9446968409ffa1a88fcd83fa86))
+- expose pg_vector_validate as direct MCP tool - Add VectorValidateOutputSchema to schemas/vector.ts - Export schema from schemas/index.ts - Add outputSchema property to tool definition in basic.ts - All 468 tests passing by **Temp** ([6c2e6a3](https://github.com/neverinfamous/postgres-mcp/commit/6c2e6a3a9c1a47733e51efb00f88421718af47d4))
+- vector output schema validation bugs - pg_vector_aggregate field names (average_vector/group_key) to match handler output - pg_vector_embed always returns object format {preview,dimensions,truncated} by **Temp** ([56f9e3c](https://github.com/neverinfamous/postgres-mcp/commit/56f9e3cc25a1863cd84d1e3bb542c25e595cb940))
+- return user-friendly error for pg_vector_validate invalid input types by **Temp** ([331e7da](https://github.com/neverinfamous/postgres-mcp/commit/331e7dad9f2c3cd05f31ab103dff55c7a1bc7c17))
+- Fix output schema validation and Split Schema for 3 vector tools by **Temp** ([b7ff721](https://github.com/neverinfamous/postgres-mcp/commit/b7ff72111b2fa1f879318bd4512953004e72947b))
+- Preserve params in StatsHypothesisSchema transform by **Temp** ([fd70bec](https://github.com/neverinfamous/postgres-mcp/commit/fd70bec2b926fba6c65751c22e0fcb5be51980a0))
+- pg_set_config output schema validation error by **Temp** ([ffb6216](https://github.com/neverinfamous/postgres-mcp/commit/ffb621626bbcc1a693e435a5f4440e9302fbb2ee))
+- pg_cache_hit_ratio Zod output schema error - Remove .nullable() wrapper that broke MCP's Zod-to-JSON Schema conversion. Handler now always returns object with nullable fields. by **Temp** ([e84c17e](https://github.com/neverinfamous/postgres-mcp/commit/e84c17e4c0e86bfc61abaf0869dbfbf8a26618de))
+- pg_jsonb_stats output validation for SQL NULL columns by **Temp** ([5684fe1](https://github.com/neverinfamous/postgres-mcp/commit/5684fe1ba528bd2cc4d1ad0bc5d1052283de5eed))
+- JSONB path parsing for negative indices and documentation by **Temp** ([9eee66d](https://github.com/neverinfamous/postgres-mcp/commit/9eee66d2e1ac3a68cbcff90863fc76708a716868))
+- Complete Split Schema remediation for 11 JSONB tools by **Temp** ([e3d4a1d](https://github.com/neverinfamous/postgres-mcp/commit/e3d4a1d1281f7effd11b2b7eb454744dc6bebe5c))
+- Split Schema pattern for 6 JSONB tools + output schema bug fixes by **Temp** ([de6e433](https://github.com/neverinfamous/postgres-mcp/commit/de6e433eebaa07645b461c53eee8e7b42bea138b))
+- quote savepoint identifiers and cleanup orphaned transactions on code mode errors by **Temp** ([7b065de](https://github.com/neverinfamous/postgres-mcp/commit/7b065dedf09e3d4f49d019ef21a5965607fb423a))
+- pg_create_index schema.table format parsing by **Temp** ([d8cd975](https://github.com/neverinfamous/postgres-mcp/commit/d8cd975c29f233faed124566a201e8db36e4b0e3))
+- resolve pg_analyze_query_indexes output schema error and add listExtensions alias by **Temp** ([dbaacb1](https://github.com/neverinfamous/postgres-mcp/commit/dbaacb189c89e8db983d6b8f1a4660c53fed5523))
+- correct ListSchemasOutputSchema to accept string array by **Temp** ([54825e7](https://github.com/neverinfamous/postgres-mcp/commit/54825e70f7b4b6c281ab306334131e834d881a75))
+- correct outputSchema validation for uptime, replication, alerts by **Temp** ([96f58f9](https://github.com/neverinfamous/postgres-mcp/commit/96f58f996ae1ef9b6aa8a858b717beac8801390e))
+- correct outputSchema for diff and merge tools to match handler output by **Temp** ([c65355a](https://github.com/neverinfamous/postgres-mcp/commit/c65355a54036b053a2c58c98dec9ec4728c1bbe3))
 
-### Changed
+### Performance
 
-- **Version Number SSoT** — Configured `utils/version.ts` to derive the runtime version directly from `package.json`, preventing mismatches across documentation and CLI constants.
-
-- **Sandbox Optimization** — `Proxy` blocklist and `async/await` IIFE modules are permanently instantiated instead of reallocated.
-- **Query Evaluation Speed** — Replaced `sanitizeContext` internal loop with optimized `slice(0)` and compiled 20 WHERE regex conditions into one evaluation node.
-
-### Fixed
-
-- **Raw Zod Error Handling Leaks & Parameter Type Safety:**
-  - `pg_cron_job_run_details`, `pg_cron_cleanup_history` fixed invalid `jobId` rejection.
-  - `pg_vector_create_index`, `pg_vector_embed`, `pg_vector_distance`, `pg_vector_normalize` refined validation.
-  - Pgcrypto tools (`hash`, `hmac`, `gen_salt`, `gen_random_bytes`, `crypt`) produce structured errors for empty params.
-  - Citext, Kcache, Partman, and Cron tools gracefully fallback on wrong-type numbers.
-  - Text, Ltree, JSONB, Monitoring, and Admin tools now strictly utilize `try/catch` and `formatPostgresError` for valid MCP output constraints.
-  - Eliminated `@typescript-eslint/no-unsafe-assignment` lint errors globally using `z.coerce.number()`.
-- **Systematic Output Alignment (P154 structured errors):**
-  - Partitioning tools, FTS functions, Text matchers (`limit: 0`), and Sequence iterators now accurately flag truncation limits.
-  - Nonexistent schemas and tables appropriately respond with `success: false` and standard exception details bypassing earlier framework `isError` schema rejection.
-- **Duplicate Object Detection:**
-  - `pg_ltree_create_index` prevents duplicate GiST structures regardless of naming deviations.
-- **SQL Parsing & Parameterization:**
-  - `pg_cluster` handles `schema.table` dot-notation accurately.
-  - FK constraints (`23503`) violations return clean relational checks rather than raw failures.
-  - PostGIS boundary checks resolve flat `[lat, lng]` injection correctly.
-- **Transport Backward Compatibility:**
-  - Streamable HTTP protocol (MCP 2025-11-25) now seamlessly operates alongside legacy `/sse` POST message clients via dual-route logic.
-- **CI Fixes** — Granted `GITHUB_TOKEN` to `secrets-scanning.yml` resolving Gitleaks failure on PRs.
+- reduce pg_cron_job_run_details default limit from 100 to 50 by **Temp** ([89bd39d](https://github.com/neverinfamous/postgres-mcp/commit/89bd39d6143a3dd15191ee6c4743c66b08d6747f))
 
 ### Security
 
-- **Defense in Depth SQL Interpolation:**
-  - Replaced ad-hoc catalog variable injections with parameterized `$1, $2` constraints across Performance, Monitoring, Admin, PostGIS, and Backup abstraction layers.
-- **Where-Clause Abuse Limits:**
-  - Blocklist expanded to preclude `dblink_connect`, `dblink_exec`, `dblink`, `pg_notify`, and `pg_execute_server_program`.
-- **DDoS Slowloris Threat Tracking:**
-  - HTTP `maxBodySize` listener strictly applies tracking against data chunked envelopes directly mitigating `Content-Length` evasion patterns. Replaced probabilistic cache purge cycles for tracking hashes with deterministic `setInterval` limits.
-- **Header Standards:**
-  - Deprecated `X-XSS-Protection`, incorporated `Referrer-Policy: no-referrer`, and disabled generic `Permissions-Policy`. Default `ssl: true` flags force-reject unauthorized protocols without explicit bypass parameters.
-- **NPM Package Auditing** — Hardened pipeline, updated `minimatch`, `hono`, and `jose` addressing ReDoS constraints. Removed local MCP Registry dummy tokens.
+- enhance log sanitization with stack trace handling and taint-breaking output by **Temp** ([e025f50](https://github.com/neverinfamous/postgres-mcp/commit/e025f50a854dfc824ad1b5319d6224209017ed12))
 
-## [2.0.0] - 2026-03-02
+_18 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Added
+## [v1.0.2 - 2026-01-25]
 
-- **Introspection Tool Group** — Unveiled a major comprehensive suite of 6 advanced read-only `pg_catalog` discovery tools focusing on DDL dependency routing:
-  - `pg_dependency_graph` (Foreign key connections).
-  - `pg_topological_sort` (Safe DDL dropping rules logic).
-  - `pg_cascade_simulator` (Cascade routing mapping severity evaluation).
-  - `pg_schema_snapshot` (Complete table/extensions overview in one pull with `compact` mode configuration).
-  - `pg_constraint_analysis` (Checking PK constraints, non-indexed FK, unused defaults).
-  - `pg_migration_risks` (Advising upon schema table drops).
-- **Migration Group Tool Tracking** — Initiated a subset of 5 utilities implementing `_mcp_schema_versions` storage for executing, validating, restoring, and tracking schema upgrades. Use `pg_migration_apply` and `pg_migration_record`.
-- **System Architecture Extensibility:**
-  - Included 58 new `ToolFilter` unit verification benchmarks confirming group extraction routing. Added internal validation checks bridging 8 categories and resolving mock API limits.
-  - Added 59 micro-benchmarks checking codebase infrastructure throughput capabilities.
+_4 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Changed
+## [v1.0.1 - 2026-01-25]
 
-- **Repository Rename** — Successfully transitioned the core project from `postgresql-mcp` to `postgres-mcp`, aligning documentation paths, `.env` constraints, and npm packaging structures.
-- **Tool Filter Adjustments & Shortcuts** — Standardized 16 IDE codemode combinations splitting generic components:
-  - `dba-manage` separated into `dba-schema` & `dba-infra`.
-  - `dev-power` configured into `dev-schema` & `dev-analytics`.
-  - Deprecated `base-core` bundle entirely.
-- **File System Refactoring & Documentation Output** — Centralized and converted `server-instructions.ts` strings down to markdown documents parsed organically via `generate-server-instructions.ts` keeping internal syntax clean. Added `backgroundWorkers` response logic for activities.
-- **Code Mode Stability Enhancements** — Reconfigured `vm.Script` into LRU buffers yielding significant performance savings during repetitious loops. Utilized `process.memoryUsage.rss()` to stabilize metric loads across Windows operations.
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
-### Removed
+## [v1.0.0 - 2026-01-25]
 
-- **Worker Isolation Mechanism** — Abstracted and permanently wiped out unused, un-operational `worker_threads` mode files configuring `Code Mode` dependencies.
-- **Non-Functional Graphing Variables** — Eliminated `includeIndexes` dummy parameter inside Dependency schemas causing confusion against active constraints.
+### Features
 
-### Fixed
+- add pg_list_extensions tool to core group by **Temp** ([f8629d5](https://github.com/neverinfamous/postgres-mcp/commit/f8629d5399e087132fb1055d4fa74779ef474ce1))
+- add parent/name aliases for parentTable parameter by **Temp** ([22f3678](https://github.com/neverinfamous/postgres-mcp/commit/22f3678a79629aea18fa5a092a9237fe1c9e1c99))
+- Add groupLimit parameter to timeSeries and distribution for payload size control by **Temp** ([642c455](https://github.com/neverinfamous/postgres-mcp/commit/642c4556eb6d41cef0e052d9d96a58aa336660ef))
+- add AI-optimized payloads to pg_stat_statements and document indexStats limit by **Temp** ([e236334](https://github.com/neverinfamous/postgres-mcp/commit/e236334b595cd76471edb87ee2d02e39b6fe956e))
+- add MCP resource annotations to all 20 resources by **Temp** ([8c00cdd](https://github.com/neverinfamous/postgres-mcp/commit/8c00cdd20da476711715c8efdaa3230fe915c516))
+- add truncation indicators and type validation by **Temp** ([4f54d21](https://github.com/neverinfamous/postgres-mcp/commit/4f54d210495e6726daaa9af36ef30929d6f9e7d2))
+- add excludeSystemSchemas parameter to analyzeCandidates by **Temp** ([f594a07](https://github.com/neverinfamous/postgres-mcp/commit/f594a07100ccaff369cc30f45e9f1b80028fe5c4))
+- add limit/truncation to listColumns, consistent response fields for analyzeCandidates by **Temp** ([5af279c](https://github.com/neverinfamous/postgres-mcp/commit/5af279ce099f394febef9004fdecd9d2fd54fb46))
+- Add pagination to show_partitions and dynamic schema detection in cleanup hints by **Temp** ([adbec4e](https://github.com/neverinfamous/postgres-mcp/commit/adbec4e9ea38798c04e4685570bb330dbde4539a))
+- add simplify param to pg_geometry_buffer, fix camelCase fields in pg_geometry_transform by **Temp** ([fd5b6a6](https://github.com/neverinfamous/postgres-mcp/commit/fd5b6a6bfa30ccda5320ffdd19a38265b895c63e))
+- add pg_buffer simplify/limit and pg_geo_cluster warnings/hints by **Temp** ([ed0c84e](https://github.com/neverinfamous/postgres-mcp/commit/ed0c84e8dcb5737dfd31ace728402456a849f13f))
+- add top-level aliases and fix GeoJSON object support by **Temp** ([8b5eee1](https://github.com/neverinfamous/postgres-mcp/commit/8b5eee116d99ecbd54b84efbde60d41bf91c1562))
+- add summarize option to pg_vector_dimension_reduce table mode by **Temp** ([63435e6](https://github.com/neverinfamous/postgres-mcp/commit/63435e6badf8296ab1aeb68e68eb6246ff50778e))
+- add limit/truncation to pg_list_partitions, standardize bounds field by **Temp** ([4a1ce88](https://github.com/neverinfamous/postgres-mcp/commit/4a1ce88299a1d4d4d440d7f61a83f7c03665d235))
+- add alreadyExisted response field and listViews truncation by **Temp** ([b962978](https://github.com/neverinfamous/postgres-mcp/commit/b9629789dd96301fecf58629527e50822b8e86aa))
+- add partitioned table support to pg_dump_table by **Temp** ([e00f4e5](https://github.com/neverinfamous/postgres-mcp/commit/e00f4e5da45844279d7afe1fbf8f3f92849f4575))
+- Add top-level aliases, copyExport default limit, and documentation improvements by **Temp** ([86a4fbf](https://github.com/neverinfamous/postgres-mcp/commit/86a4fbf1384fc5c92f8992168ad442887d9539b6))
+- add top-level aliases for all 11 monitoring tools by **Temp** ([8101ff2](https://github.com/neverinfamous/postgres-mcp/commit/8101ff2dab023f44517264b91c4c5826a3eaf4e5))
+- Add top-level aliases, schema.table format, and tableName alias by **Temp** ([e3893e6](https://github.com/neverinfamous/postgres-mcp/commit/e3893e68115e006fe8bc8a1a3602e4bc3f865f7a))
+- add AI-optimized payload defaults for stats tools by **Temp** ([0c6c89d](https://github.com/neverinfamous/postgres-mcp/commit/0c6c89d8bcc6223b201a957c63f9ffc9e3f3e7f8))
+- add top-level performance tool aliases for Code Mode ergonomics by **Temp** ([85dfd01](https://github.com/neverinfamous/postgres-mcp/commit/85dfd01eb669e0133097217a03e3e1b6451acd7d))
+- expose column singular alias in pg_text_search MCP schema by **Temp** ([9fa531c](https://github.com/neverinfamous/postgres-mcp/commit/9fa531ca9cdd7861b4775bfc801a0bb0c296c7a6))
+- add startSel/stopSel/maxWords/minWords convenience params to pg_text_headline by **Temp** ([7f0e217](https://github.com/neverinfamous/postgres-mcp/commit/7f0e217f020c7efcff813aae3bdcd3d37888a3d2))
+- add top-level aliases and schema.table format support for all 13 text tools by **Temp** ([1ad05f2](https://github.com/neverinfamous/postgres-mcp/commit/1ad05f2fc6b91ae47bd7173499633700f2c6fb0d))
+- add top-level aliases and fix pg_jsonb_object MCP tool call by **Temp** ([ad6b204](https://github.com/neverinfamous/postgres-mcp/commit/ad6b204c4ef51d620fa3e87cd2af342b285f5387))
+- add params positional arg for exists, enhance error messages by **Temp** ([143d55a](https://github.com/neverinfamous/postgres-mcp/commit/143d55a4cd1a8769bdce0518f48b3c2b9319eecf))
+- auto-quote string literals in pg_create_table defaultValue, remove redundant pg_list_tables data field by **Temp** ([364a31e](https://github.com/neverinfamous/postgres-mcp/commit/364a31e4a9bac6c5b1a6488426e15ab167d6a0af))
+- Add pg_drop_table existed property, pg_object_details partitioned_table/materialized_view support, and pg_analyze_query_indexes verbosity parameter by **Temp** ([dda554d](https://github.com/neverinfamous/postgres-mcp/commit/dda554d9ea7ffa95993f881965fc73d8e85b0a93))
+- add top-level aliases for core starter tools by **Temp** ([0e7e297](https://github.com/neverinfamous/postgres-mcp/commit/0e7e297938921ed0adba1bc9c6bf741951074c10))
+- add top-level aliases, uuid convenience property, and ServerInstructions docs by **Temp** ([16a0274](https://github.com/neverinfamous/postgres-mcp/commit/16a0274c53c1bb3749f5782accf7e6d0a1f2a26e))
+- add top-level aliases, enhanced error handling, and comprehensive docs by **Temp** ([36a10f9](https://github.com/neverinfamous/postgres-mcp/commit/36a10f9582d68994ada3f095ae3ac87c4f5d1486))
+- add top-level pg.citextXxx() aliases for code mode by **Temp** ([d0648bc](https://github.com/neverinfamous/postgres-mcp/commit/d0648bc9ffab01ae15561e8534146c5dcdb42348))
+- add analyzeCandidates filters and schemaAdvisor previousType by **Temp** ([a968816](https://github.com/neverinfamous/postgres-mcp/commit/a968816e269df9553733224eb45c0897c1de5496))
+- Add SRID normalization, bounds validation, and enhanced documentation by **Temp** ([d64bc63](https://github.com/neverinfamous/postgres-mcp/commit/d64bc6368be741986e1f7b8e4eb20500f963fcaf))
+- add schema.table support to pg_vector_search, top-level hybridSearch alias, and centroid preview format by **Temp** ([a103310](https://github.com/neverinfamous/postgres-mcp/commit/a103310c436ee4bad24abafb5c7bc6b9de041d15))
+- Add schema.table support to pg_hybrid_search by **Temp** ([6a2680a](https://github.com/neverinfamous/postgres-mcp/commit/6a2680a311ee14ebdb9497f5e8b5ba9b5173733e))
+- Add schema.table parsing, method alias, and documentation improvements by **Temp** ([8e52487](https://github.com/neverinfamous/postgres-mcp/commit/8e524875a64b55e59ae2aee29401d7995bca29d8))
+- standardize error handling across all stats tools by **Temp** ([0afcd93](https://github.com/neverinfamous/postgres-mcp/commit/0afcd936ab4f093a2e44c8df39ec43681433bf3c))
+- add p-value calculation to hypothesis test by **Temp** ([f4caaa6](https://github.com/neverinfamous/postgres-mcp/commit/f4caaa630b799b1982abea23b26dfec41ae55886))
+- Add schema.table format support to all 8 stats tools by **Temp** ([e9faec2](https://github.com/neverinfamous/postgres-mcp/commit/e9faec212be9c9ce72385e0a5517d3256fe21aee))
+- add schema.table support and primaryKey validation to createPartitionedTable by **Temp** ([9ce7eb3](https://github.com/neverinfamous/postgres-mcp/commit/9ce7eb3628af3b6dc34dfdb60d21fec9563fd51b))
+- add existed field to dropView/dropSequence responses by **Temp** ([77370b3](https://github.com/neverinfamous/postgres-mcp/commit/77370b30177c7331609816efa5d0c1caaa6ad830))
+- add schema.name format and checkOption validation for createView by **Temp** ([a63f30d](https://github.com/neverinfamous/postgres-mcp/commit/a63f30d595155289415943ce3910e8d99b4bc725))
+- add notNull alias and defaultValue type coercion - Add notNull property as alias for !nullable in describeTable column metadata - Accept numbers and booleans for defaultValue with auto-coercion to string - Update ColumnInfo type to include notNull field - Update ServerInstructions documentation by **Temp** ([f15e425](https://github.com/neverinfamous/postgres-mcp/commit/f15e4250fea8e5009c50f0041c4bc72380a578f6))
+- add insertedCount alias to pg_batch_insert response by **Temp** ([1b9424e](https://github.com/neverinfamous/postgres-mcp/commit/1b9424e29b26da5715e60f2ed5798e0c6ef3615c))
+- add Code Mode for sandboxed LLM code execution by **Temp** ([989a939](https://github.com/neverinfamous/postgres-mcp/commit/989a9390bb3c775edb90a655d84fe2f101bff7ff))
+- performance tuning docs, logger improvements, and identifier utilities by **Temp** ([61acdea](https://github.com/neverinfamous/postgres-mcp/commit/61acdea6c472694e5bf2f96b22c98b14d1c7f002))
+- Add group and meta-group definitions to tool-filtering, along with corresponding types and documentation updates. by **Temp** ([a45a2e5](https://github.com/neverinfamous/postgres-mcp/commit/a45a2e5695eb1dead0e273788a79622b160a7fb3))
+- Introduce new resources and prompts for PostgreSQL extensions including pg_cron, pg_partman, pgvector, pg_stat_kcache, pgcrypto, and PostGIS. by **Temp** ([130fd07](https://github.com/neverinfamous/postgres-mcp/commit/130fd077b9c56fdab79d6448f61d93b42de6d4ca))
+- add 9 pgcrypto tools for cryptographic operations, update documentation, and introduce core adapter files. by **Temp** ([ed6be8a](https://github.com/neverinfamous/postgres-mcp/commit/ed6be8ae68ae4e329bba440963629caf97e2223c))
+- Introduce PostgreSQL adapter with ltree extension tools and core type definitions. by **Temp** ([ea4a09a](https://github.com/neverinfamous/postgres-mcp/commit/ea4a09aa7234b84f33c4a44d7b804c118fb752eb))
+- Add `citext` functionality. by **Temp** ([7f27141](https://github.com/neverinfamous/postgres-mcp/commit/7f271411a0461fb88d851fe18611f11e3b6da327))
+- implement PostgresAdapter with pg_partman and pg_stat_kcache tools, updating documentation and tool filtering. by **Temp** ([362f93c](https://github.com/neverinfamous/postgres-mcp/commit/362f93c48b9c706c7f9bb6a94cd61d26a3044254))
+- Add PostgreSQL adapter with tools for `pg_cron` job scheduling and management. by **Temp** ([327aca4](https://github.com/neverinfamous/postgres-mcp/commit/327aca44272ada320cb7d690547ed363acebb579))
+- add new PostgreSQL prompts for extension setup, health, index tuning, backup, PostGIS, and pgvector, and update documentation. by **Temp** ([c5ea4da](https://github.com/neverinfamous/postgres-mcp/commit/c5ea4daf0e1e6ba40cc6335cd72d40bfdeb6ca2e))
+- Introduce extensive PostgreSQL resource management with new, modular handlers for locks, tables, capabilities, performance, and more, alongside documentation updates. by **Temp** ([3b5310d](https://github.com/neverinfamous/postgres-mcp/commit/3b5310dce0daae1d972d02aa043cb9927906324e))
+- Add v0.2.0 release notes detailing 146 tools and update project status to 'Initial Implementation Complete'. by **Temp** ([5101080](https://github.com/neverinfamous/postgres-mcp/commit/5101080019218492f4b919d6ead7ca7b3f27f869))
 
-- **Documentation Refresh** — Consolidated instructions rectifying incorrect feature listings, parameter omissions (like `includeRowCounts`), output inconsistencies, and false `test-tools.md` threshold metrics. Fixed internal Code Mode capabilities stating incorrect subset limits.
-- **Introspection/Migration Quality Improvements:**
-  - Added filter boundaries ignoring extension-owned architectures (`topology`, `cron`, `tiger`) when examining graphs or building schema mapping.
-  - Eliminated cyclic-reference locks within topological DDL sorting tools processing recursive rows.
-  - Restored true NO ACTION severity constraints during Cascade Simulator procedures rather than coalescing RESTRICT rules universally.
-- **Runtime Overheads** — Pinned `.gitignore` constraints preventing accidental local artifacts like `.eslintcache`, test output `.nyc_output`, and `build` volumes.
-- **Dependencies** — Incremented `@modelcontextprotocol/sdk` (1.26.0 -> 1.27.1), Postgres packages, and base TypeScript nodes. Passed Trivy and security resolution patches across `@types/node`.
+### Bug Fixes
 
-## [1.3.0] - 2026-02-15
+- HTTP 'Transport already started' crash when MCP Inspector connects by **Temp** ([c508c10](https://github.com/neverinfamous/postgres-mcp/commit/c508c10904509c072726544ebe98ce6383295b31))
+- Split Schema fixes for pg_ltree_query, pg_ltree_match, pg_ltree_convert_column, pg_ltree_create_index - Aliases (name, tableName, col) now work in direct MCP tool calls by **Temp** ([9d616e8](https://github.com/neverinfamous/postgres-mcp/commit/9d616e8368c9bc4ae62f54214df5408622cad40e))
+- pg_citext_list_columns Split Schema - expose limit/schema params for direct MCP calls by **Temp** ([4a943c0](https://github.com/neverinfamous/postgres-mcp/commit/4a943c046ea753b744ceb268b9cc8c74c40fac08))
+- Add user-friendly interval validation error and clarify retentionKeepTable default by **Temp** ([ce100f4](https://github.com/neverinfamous/postgres-mcp/commit/ce100f40dc38740897f555b436a2a56e9ef7d7d4))
+- pg_cron_job_run_details limit:0 now returns all rows by **Temp** ([71b06e9](https://github.com/neverinfamous/postgres-mcp/commit/71b06e9102d08d03ba9586346c50835a2a57f4c1))
+- add pg_geometry_buffer null warning, pg_geo_transform default limit by **Temp** ([ff1b9d5](https://github.com/neverinfamous/postgres-mcp/commit/ff1b9d56e898b30a2403858a9be4dc7166698581))
+- pg_vector_dimension_reduce table mode aliases by **Temp** ([c2c2fbf](https://github.com/neverinfamous/postgres-mcp/commit/c2c2fbf17f4f46930ac43e4e4fd197b2209a6ab3))
+- Stats tools Split Schema alias fixes for correlation/regression/timeSeries by **Temp** ([69239f4](https://github.com/neverinfamous/postgres-mcp/commit/69239f40fcdd427ccc10e4487327c0252ac3018a))
+- Support isDefault: true for DEFAULT partitions by **Temp** ([fabc8b6](https://github.com/neverinfamous/postgres-mcp/commit/fabc8b6fb6b3b382ed7d3498e1f17c14d8b96866))
+- partitioning tools Split Schema fixes for alias parameter support in direct MCP tool calls by **Temp** ([ad28ec2](https://github.com/neverinfamous/postgres-mcp/commit/ad28ec2ea6b17c1421a6ecc17da91b273d710a2f))
+- pg_query_plan_stats limit:0 behavior + AI-optimized payloads for 4 performance tools by **Temp** ([1d0e603](https://github.com/neverinfamous/postgres-mcp/commit/1d0e6036f1d04de78194225fcc42c20a46a9669d))
+- pg_index_recommendations Split Schema - expose sql/query params to MCP clients by **Temp** ([b83455f](https://github.com/neverinfamous/postgres-mcp/commit/b83455ff27231c71de90ac216c2f841a8e8b263e))
+- add tableName alias Split Schema support for 8 text tools by **Temp** ([517c96c](https://github.com/neverinfamous/postgres-mcp/commit/517c96c4c6b90d63b86f9a6e7918c5f4b6516ad9))
+- standardize pg_jsonb_extract response to always return 'rows' by **Temp** ([76c0830](https://github.com/neverinfamous/postgres-mcp/commit/76c083054579b5feaa5fb14a58f6494e27923922))
+- correct pg_jsonb_agg response structure documentation by **Temp** ([04f3847](https://github.com/neverinfamous/postgres-mcp/commit/04f38472352275c3aa868a2c273d23a6325de767))
+- add name alias to pg_describe_table Split Schema by **Temp** ([888d87a](https://github.com/neverinfamous/postgres-mcp/commit/888d87a1f3760d8cbfa71e9638116b07aec72cc6))
+- pg_get_indexes Split Schema pattern for MCP parameter visibility by **Temp** ([bed0de4](https://github.com/neverinfamous/postgres-mcp/commit/bed0de4675e9cc8329aefb03e9756fe86d4f6f51))
+- Split Schema pattern for 5 core tools - pg_object_details, pg_create_table, pg_drop_table, pg_create_index, pg_drop_index now work correctly in direct MCP tool calls, including tableName alias for pg_create_table by **Temp** ([0f3df66](https://github.com/neverinfamous/postgres-mcp/commit/0f3df66d28d32d286fa5a4c2e8542c90b6c058b5))
+- enable alias parameters in direct MCP tool calls for 9 core tools by **Temp** ([64adc7a](https://github.com/neverinfamous/postgres-mcp/commit/64adc7a0a7c1820ede40b915880306f630e4c1c5))
+- pg_object_details and pg_analyze_query_indexes direct MCP tool call parameter visibility by **Temp** ([bcca81c](https://github.com/neverinfamous/postgres-mcp/commit/bcca81c3a8ae301543a1ddb72a829f65b96a41fb))
+- MCP schema visibility for direct tool calls by **Temp** ([0bf2f4e](https://github.com/neverinfamous/postgres-mcp/commit/0bf2f4e88532230f825593b9d4ebdd3ce783089e))
+- correct help examples and enable lquery alias for MCP calls by **Temp** ([df6a1f1](https://github.com/neverinfamous/postgres-mcp/commit/df6a1f16ad086eb56bade9cde4fa954387d6f345))
+- correct partman and kcache test mocks after payload optimization by **Temp** ([3c66c76](https://github.com/neverinfamous/postgres-mcp/commit/3c66c76f22a8b0d7c3b2742a91cf09e3949565a3))
+- add type validation and default limit for analyzeCandidates by **Temp** ([6d5a27c](https://github.com/neverinfamous/postgres-mcp/commit/6d5a27c26f0d981a4b2773bcd3ad4488a3582b87))
+- limit:0 now returns all rows, added truncation indicators to topCpu/topIo by **Temp** ([6f5f8b8](https://github.com/neverinfamous/postgres-mcp/commit/6f5f8b831f1fb82972185801610d08b0714da632))
+- improve payload optimization and code mode help examples by **Temp** ([9812118](https://github.com/neverinfamous/postgres-mcp/commit/98121188a0da54a4e5def824158a4cb900bf32f8))
+- clarify help() aliases - rename to methodAliases, filter redundant prefixes by **Temp** ([df632ca](https://github.com/neverinfamous/postgres-mcp/commit/df632cad1dc6e15acc133fc59e4e64a2877d1cf7))
+- add DECLARE r RECORD to partman cleanup DO block by **Temp** ([61de1b5](https://github.com/neverinfamous/postgres-mcp/commit/61de1b5c6134926ac4ba50ed75165133bc08f1e6))
+- clean error messages, undo_partition orphan note, reset script cleanup by **Temp** ([55f1bbc](https://github.com/neverinfamous/postgres-mcp/commit/55f1bbcdfcae24e8d06e16d65a9fcd2a454a741b))
+- cron tools direct MCP alias support + top-level pg.cronXxx() aliases by **Temp** ([22cb474](https://github.com/neverinfamous/postgres-mcp/commit/22cb474515ddf727133de4fd8369c86870ede549))
+- allow simplify: 0 to disable buffer simplification by **Temp** ([502494e](https://github.com/neverinfamous/postgres-mcp/commit/502494ed3f481ba0ae220b0fc471fdb3d81a59b5))
+- schema.table parsing, numeric normalization, default simplify - pg_geometry_column now parses schema.table format (e.g., 'myschema.locations') - pg_geo_cluster returns numeric values instead of strings in summary/clusters - pg_buffer applies default simplify: 10m for LLM-optimized payloads by **Temp** ([49daa49](https://github.com/neverinfamous/postgres-mcp/commit/49daa498fbf9b0d60e4596f1cd9011e9fabf3bbf))
+- remove raw WKB from pg_intersection, pg_bounding_box, pg_geo_transform responses by **Temp** ([d552324](https://github.com/neverinfamous/postgres-mcp/commit/d552324703d5fadea51e5d2ec125e0edfa1ed0b3))
+- Split Schema pattern for 3 vector tools + benchmark payload optimization by **Temp** ([6ce776f](https://github.com/neverinfamous/postgres-mcp/commit/6ce776f9b0431b8ca1d97fa7af2ee0b243155a12))
+- add default 100 row limit for bernoulli/system sampling with percentage by **Temp** ([3df58c1](https://github.com/neverinfamous/postgres-mcp/commit/3df58c167f0d75a9b95a7fa90ae58d4d4c5b7c4c))
+- implement Split Schema pattern for Stats tool group - Stats tools direct MCP tool call fix: All 8 stats tools now work correctly when called directly via MCP protocol using the Split Schema pattern - pg_stats_time_series limit:0 fix: Now correctly returns all time buckets when limit: 0 is specified - pg_stats_time_series truncation indicators: Returns truncated and totalCount when default limit (100) is applied - Updated ServerInstructions.ts to document timeSeries default limit behavior by **Temp** ([aae3b5f](https://github.com/neverinfamous/postgres-mcp/commit/aae3b5f6d76284cdd8bf55255f40ef40d7d52b25))
+- partitioning write tools direct MCP tool call fix by **Temp** ([22a12c0](https://github.com/neverinfamous/postgres-mcp/commit/22a12c09f0abe37c9a35dbcbdc42a9804a99551a))
+- pg_list_views now always returns truncated field for response consistency by **Temp** ([df9ee87](https://github.com/neverinfamous/postgres-mcp/commit/df9ee87ed8099a483076924e41fb4d616f948173))
+- pg_list_functions direct MCP tool call now respects parameters by **Temp** ([f3f31b9](https://github.com/neverinfamous/postgres-mcp/commit/f3f31b9f771ab56d64b800f9a61e905d7ba39e65))
+- enable Direct Tool Calls for pg_create_view, pg_drop_view, pg_create_sequence, pg_drop_sequence by **Temp** ([0a64037](https://github.com/neverinfamous/postgres-mcp/commit/0a640378da59e66916c5945517646026ca2ceac1))
+- implement dumpTable limit parameter for includeData mode by **Temp** ([253fec0](https://github.com/neverinfamous/postgres-mcp/commit/253fec06cf8240e65c716b35fc1f35b14a58ede2))
+- copyExport returns truncated/limit fields for any limit that causes truncation by **Temp** ([52bef7d](https://github.com/neverinfamous/postgres-mcp/commit/52bef7dab03ca41d14ff2d36427e47a5467bf390))
+- copyExport truncated flag now only true when rowCount === limit by **Temp** ([b660804](https://github.com/neverinfamous/postgres-mcp/commit/b66080477a5a8e10d079ad6516ce36de07cc205b))
+- Remove invalid metadata permission from CodeQL workflow by **Temp** ([54c5dc1](https://github.com/neverinfamous/postgres-mcp/commit/54c5dc19e94c9a39f10909c135bc382b54e5bfb4))
+- Add metadata:read permission and include workflow in paths trigger by **Temp** ([cae6657](https://github.com/neverinfamous/postgres-mcp/commit/cae6657de292358311cd9c5ce76411f4de5d73f9))
+- Add packages:read permission to resolve CodeQL custom properties error by **Temp** ([98f22c0](https://github.com/neverinfamous/postgres-mcp/commit/98f22c0cd53eab0f3f093a365b8b3be339457450))
+- remove invalid 'metadata' permission from CodeQL workflow by **Temp** ([be947a7](https://github.com/neverinfamous/postgres-mcp/commit/be947a765954eca49635461b51fefef5c31ec533))
+- Normalize pg_cluster response to always include message field by **Temp** ([dccca0b](https://github.com/neverinfamous/postgres-mcp/commit/dccca0b9ae0acd3b1e9808486784d3cac9429cf5))
+- add repository-projects permission for CodeQL v4 by **Temp** ([ea43b3e](https://github.com/neverinfamous/postgres-mcp/commit/ea43b3ef36e8ea3b96cff6677c6d961b53cf1135))
+- apply Split Schema pattern to query_plan_compare and partition_strategy_suggest by **Temp** ([0e0582e](https://github.com/neverinfamous/postgres-mcp/commit/0e0582e8a023b805aedd0bde916efa65b8769b5a))
+- apply Split Schema pattern to EXPLAIN tools for MCP visibility by **Temp** ([ebab3b9](https://github.com/neverinfamous/postgres-mcp/commit/ebab3b90eb938d8c215582e1c1a36436a55ee08b))
+- add default limit and fix direct MCP tool calls - Add default limit: 100 to pg_trigram_similarity and pg_fuzzy_match - Apply Split Schema pattern to all 13 text tools for MCP visibility - Export preprocessTextParams and base schemas from schemas/index.ts - Update CHANGELOG.md with new fixes by **Temp** ([514025b](https://github.com/neverinfamous/postgres-mcp/commit/514025b2b33920d7d7f4106171c3d145f6683609))
+- pg_create_fts_index defaults ifNotExists to true for safer operation by **Temp** ([d96a3fb](https://github.com/neverinfamous/postgres-mcp/commit/d96a3fb1106c36e170b6d37be9e94d43810caec7))
+- add filter/where support to similarity tools, parameter aliases by **Temp** ([a415c8e](https://github.com/neverinfamous/postgres-mcp/commit/a415c8e8508031ba80a531e76e097ae06f089f0d))
+- prevent Code Mode double-wrapping in pg_jsonb_object by **Temp** ([86cfdd6](https://github.com/neverinfamous/postgres-mcp/commit/86cfdd68aebc5a349bb7fcbb6dec74e41af7f9c7))
+- pg_jsonb_object code mode wrapping and pg_batch_insert JSONB serialization by **Temp** ([6bfb22d](https://github.com/neverinfamous/postgres-mcp/commit/6bfb22d7381225e5ecc52d12874d4192e497c2f1))
+- pg_transaction_execute now joins existing transactions by **Temp** ([65e31bd](https://github.com/neverinfamous/postgres-mcp/commit/65e31bd60f5a2336cd7ad245e9a7c0e357313c14))
+- add schema.table format support and improve type detection - Add schema.table format parsing for pg_citext_convert_column and pg_citext_schema_advisor - Fix previousType display to show 'citext' instead of 'USER-DEFINED' for already-citext columns - Expand citext documentation in ServerInstructions.ts with all 6 tools - Update tests to include udt_name in mock responses by **Temp** ([4d4878a](https://github.com/neverinfamous/postgres-mcp/commit/4d4878af4034950f98ebd59e489d0a7b665dce43))
+- auto-prefix public schema to targetTable in undo_partition by **Temp** ([d2f2f74](https://github.com/neverinfamous/postgres-mcp/commit/d2f2f741cb365a76875020a15747bbeb762dd8b7))
+- add schema auto-resolution to analyzeHealth by **Temp** ([8076029](https://github.com/neverinfamous/postgres-mcp/commit/8076029d38cc1c30f4f0b9220d0818118d4c1fbc))
+- add schema auto-resolution to showConfig and enhance documentation by **Temp** ([e4a2b22](https://github.com/neverinfamous/postgres-mcp/commit/e4a2b228a2ac9ec3d2876ea08372255f31a6b4a3))
+- updateExisting mode now updates additionalColumns, expose pg_vector_validate as MCP tool by **Temp** ([5df33f6](https://github.com/neverinfamous/postgres-mcp/commit/5df33f6572b0dce791a365ca320b427d628ab65a))
+- return error object for invalid groupBy expressions in pg_vector_aggregate by **Temp** ([4148d9b](https://github.com/neverinfamous/postgres-mcp/commit/4148d9be5f77bc53d0da3be9df7298935729200b))
+- generate unique random vectors in test_embeddings seeding by **Temp** ([10596cf](https://github.com/neverinfamous/postgres-mcp/commit/10596cf196bc0101d99b17b0ca80555287f8e498))
+- pg_vector_aggregate direct tool call parameter marshaling by **Temp** ([c0deb1a](https://github.com/neverinfamous/postgres-mcp/commit/c0deb1a45301f1a11e8ff41fb06766652391aecd))
+- add column type validation to pg_vector_aggregate and standardize error handling by **Temp** ([0229ce4](https://github.com/neverinfamous/postgres-mcp/commit/0229ce45ccae75a1245d6e1dedeae98ee3ee5f15))
+- add hypothesis populationStdDev validation and improve timeSeries error message by **Temp** ([5947616](https://github.com/neverinfamous/postgres-mcp/commit/5947616672432e74c417313623dccfb4a5cc4f6a))
+- add timeSeries valueColumn validation and percentiles mixed scale warning by **Temp** ([e25b2ee](https://github.com/neverinfamous/postgres-mcp/commit/e25b2ee0b0c49c548fea2353ff335bc7834abb9b))
+- standardize error handling and add new aliases by **Temp** ([ab45ee3](https://github.com/neverinfamous/postgres-mcp/commit/ab45ee3971ca9990c395627d9f27c386bb72d65d))
+- multi-column partition key validation now parses comma-separated columns by **Temp** ([c58ec00](https://github.com/neverinfamous/postgres-mcp/commit/c58ec008187ff02c0ee47eccb3390d88d5fea29c))
+- add forValues DEFAULT support to createPartition for API consistency by **Temp** ([b8a306d](https://github.com/neverinfamous/postgres-mcp/commit/b8a306d00adb4260292dfdb3b8b39780d604fb77))
+- add schema.table format support and fix DEFAULT partition attachment by **Temp** ([cd5433f](https://github.com/neverinfamous/postgres-mcp/commit/cd5433f8b4b5fb7a9465c6db61005305621e1a6b))
+- schema.table support and DEFAULT partition handling by **Temp** ([cf9bb8f](https://github.com/neverinfamous/postgres-mcp/commit/cf9bb8fb51677406606b46595c3ae1c16bbec529))
+- add alias support/schema.table parsing to listPartitions/partitionInfo by **Temp** ([f8b22d8](https://github.com/neverinfamous/postgres-mcp/commit/f8b22d86f2db0170fa4977129ccd32f27fa0bf6b))
+- improve documentation and type coercion by **Temp** ([ade4744](https://github.com/neverinfamous/postgres-mcp/commit/ade47447bc39855eeceeab232c3279388ca2f1c6))
+- embedded schema.table format takes priority over explicit schema param by **Temp** ([e75fd12](https://github.com/neverinfamous/postgres-mcp/commit/e75fd1241ee673d0feed28a6c1b3c7687dd2b2db))
+- positional args in code mode + tableName alias in copyImport by **Temp** ([f04a3de](https://github.com/neverinfamous/postgres-mcp/commit/f04a3dedacaae2a5c1225d9755d3300d7b5134d7))
+- copyImport schema.table parsing + scheduleOptimize changeVelocity numeric by **Temp** ([8cb47dc](https://github.com/neverinfamous/postgres-mcp/commit/8cb47dcc3fba3de9d103965c312afbe37822fda5))
+- copyExport schema.table parsing and limit parameter by **Temp** ([34451c3](https://github.com/neverinfamous/postgres-mcp/commit/34451c3affc46d730eb75f5d1684b42c0a45d272))
+- add table validation, schema.table parsing, and numeric coercion by **Temp** ([2ac2d25](https://github.com/neverinfamous/postgres-mcp/commit/2ac2d25b999dd22644bf44aeb2c3d4d5d2e93a75))
+- coerce numeric fields to JavaScript numbers by **Temp** ([26839cd](https://github.com/neverinfamous/postgres-mcp/commit/26839cde5230e9e684045814eea039301dc130e5))
+- resolve performance tool bugs and add queryPlanCompare params support by **Temp** ([99c3349](https://github.com/neverinfamous/postgres-mcp/commit/99c3349b904b24269edd82f7863f994bfa59db15))
+- add select/limit to extract, orderBy/limit to agg, elements alias to array by **Temp** ([9f37f00](https://github.com/neverinfamous/postgres-mcp/commit/9f37f009e764920fdef9b6809f1d672787571bc8))
+- coerce numeric string fields to JavaScript numbers by **Temp** ([01bac9d](https://github.com/neverinfamous/postgres-mcp/commit/01bac9d73d53c597fc919655e30ee31912a70ddc))
+- coerce numeric fields to JavaScript numbers for type consistency by **Temp** ([91cf05b](https://github.com/neverinfamous/postgres-mcp/commit/91cf05bbe2e5a069c35c889cbd4d36242bafabeb))
+- coerce numeric fields to JavaScript numbers in stat tools by **Temp** ([fe595a3](https://github.com/neverinfamous/postgres-mcp/commit/fe595a35b137200b3b30aec8463cf77848beba26))
+- correctly report skipped field in pg_create_fts_index by **Temp** ([b24ec05](https://github.com/neverinfamous/postgres-mcp/commit/b24ec056b2a89f9e7a30e1346e2d125c474161e1))
+- Add AS alias support in pg_jsonb_agg and whole-column replacement in pg_jsonb_set by **Temp** ([cc17418](https://github.com/neverinfamous/postgres-mcp/commit/cc17418ef8e58ce7ab475dd25049774f4a7e081f))
+- auto-coerce integer path values in pg_jsonb_insert by **Temp** ([6df23af](https://github.com/neverinfamous/postgres-mcp/commit/6df23afaf7b6c5bcd79168d40a8014d021f24916))
+- coerce counts to numbers and add help examples by **Temp** ([c204eb1](https://github.com/neverinfamous/postgres-mcp/commit/c204eb17768fe820308be8125511f5d797d97126))
+- expression index column display shows actual expressions instead of NULL by **Temp** ([0d1f4cc](https://github.com/neverinfamous/postgres-mcp/commit/0d1f4ccfff469524456ee6f3886d5d10e8730b21))
+- remove unused variables and imports (CodeQL) by **Temp** ([9d437ef](https://github.com/neverinfamous/postgres-mcp/commit/9d437ef018c5bcc2ff48d559b15516d63f162d99))
+- add CodeQL suppression for false positive alerts by **Temp** ([6feddb6](https://github.com/neverinfamous/postgres-mcp/commit/6feddb6db164004750db9c974557cfb95c368ed4))
+- uptime() hours field, capacityPlanning() negative days validation, alertThresholdSet() code mode validation by **Temp** ([20beaa7](https://github.com/neverinfamous/postgres-mcp/commit/20beaa7bbaeae401ac380881c5a8dace60a9e489))
 
-### Added
+### Performance
 
-- **Core Tool Enhancements**: Added `schema.table` parsing format support to text, admin, postgis, citext, and ltree tools.
-- **Top-Level Code Mode Aliases**: Added comprehensive top-level convenience aliases to Code Mode for all major tool groups including core, performance, admin, monitoring, backup, text, jsonb, postgis, cron, citext, ltree, pgcrypto, and transaction tools.
-- **Dependency Updates**: Bumped `@modelcontextprotocol/sdk` to v1.4.1, `hono` to v4.12.0, `pg` to v8.18.1, `uuid` to v11.1.0, and `zod` to v3.24.2.
+- remove duplicate candidate arrays from analyze_candidates response by **Temp** ([c93c543](https://github.com/neverinfamous/postgres-mcp/commit/c93c54308b52d4254e834789d4bd5e49218fb6ee))
+- reduce pg_citext_analyze_candidates default limit from 100 to 50 - Reduces default limit to 50 candidates to prevent transport-level truncation - Updates ServerInstructions.ts documentation to reflect new default by **Temp** ([ff04d43](https://github.com/neverinfamous/postgres-mcp/commit/ff04d43128c65a1afac178286617e609095da20c))
+- Add pagination and payload optimization for partman tools by **Temp** ([66e8159](https://github.com/neverinfamous/postgres-mcp/commit/66e81596d6e30a2f2311eea41dd668958563e47b))
+- add pagination to listJobs and truncation indicators to jobRunDetails by **Temp** ([d28cb5d](https://github.com/neverinfamous/postgres-mcp/commit/d28cb5d696072c1debe4eec838c9ac01cf0ea630))
+- optimize payload sizes for spatial query tools by **Temp** ([5a0b8d2](https://github.com/neverinfamous/postgres-mcp/commit/5a0b8d2baddb755a6538b9daeab2bf5f276ac482))
+- add embedding summarization to pg_vector_embed to reduce LLM context size by **Temp** ([5598b5a](https://github.com/neverinfamous/postgres-mcp/commit/5598b5aa7a5c1a21bb644b03cb0f87ba0c8159de))
+- optimize pg_stats_sampling for LLM context usage by **Temp** ([d8852d6](https://github.com/neverinfamous/postgres-mcp/commit/d8852d6024c07b8924767cd3e3ac8b3fe50fc041))
+- reduce pg_list_views truncateDefinition default from 1000 to 500 chars by **Temp** ([2aedbce](https://github.com/neverinfamous/postgres-mcp/commit/2aedbce2bb46acda1808e20b993ec78b63923114))
+- add limit parameter to pg_list_views (default 50) by **Temp** ([c566230](https://github.com/neverinfamous/postgres-mcp/commit/c566230fa601fee88c9f7a89acb57c3ee3230578))
+- add default limits and truncation indicators to tableSizes and showSettings by **Temp** ([655bce1](https://github.com/neverinfamous/postgres-mcp/commit/655bce11d830c7f00535b69c16d771588e039946))
+- reduce response payload sizes, add now() auto-conversion by **Temp** ([c18c5ba](https://github.com/neverinfamous/postgres-mcp/commit/c18c5babd454ae149103b7a08557454cbcbc4069))
+- add default limit of 100 to pg_list_tables and pg_list_objects by **Temp** ([77be4b8](https://github.com/neverinfamous/postgres-mcp/commit/77be4b80c0a35f7f744171d59b41288a75cba812))
 
-### Changed
+### Reverts
 
-- **Payload Optimization Defaults**: Implemented strict default payload limits (typically 20-50 rows) with standard truncation metadata (`truncated: true` and `totalCount`) across all tool groups.
-- **Documentation Standardization**: Synchronized `ServerInstructions.ts` to fully document aliases, edge case behaviors, and correct response structures across all tool groups.
-- **Code Mode Transaction Cleanup**: Implemented automatic rollback and cleanup logic for orphaned transactions during failed or timed-out Code Mode executions.
-- **JSONB Alias Resolution**: Standardized `tableName`, `col`, and `filter` aliases across JSONB tools using the Split Schema pattern.
+- remove unnecessary CodeQL suppression comments by **Temp** ([0d51d6d](https://github.com/neverinfamous/postgres-mcp/commit/0d51d6d897f5b75b8204fd9489955bb8c5fd9eb6))
 
-### Fixed
+### Implemented
 
-- **Direct MCP Aliasing (Split Schema)**: Remediated an issue where tool parameter aliases (e.g., `tableName` for `table`) were invisible or triggered validation errors during Direct Tool Calls by universally adopting the Split Schema pattern.
-- **Kcache Race Conditions**: Added guard logic (`Math.max(totalCount, rowCount)`) to prevent result inflation between COUNT and main queries.
-- **Vector Payload Exhaustion**: Addressed JSON-RPC size limitations for large embeddings by returning compact summaries by default in `pg_vector_embed`, `pg_vector_cluster`, and `pg_vector_aggregate` tools.
-- **Partitioning Error Handling**: Upgraded partitioning tools to output structured `{success: false, error}` blocks instead of crashing when parents or children do not exist.
-- **Object Extraction Edge Cases**: Corrected `schema.table` name parsing, negative index formatting, and strict type handling across the schema, text, partman, and cron tool subsets.
+- Implemented: by **Temp** ([91cc9fe](https://github.com/neverinfamous/postgres-mcp/commit/91cc9fe9e7928e68da3345be994077baa3e7dada))
 
-## [1.2.0] - 2026-02-05
+### Kcache
 
-### Added
+- Add minCalls to resourceAnalysis and consistent truncated/totalCount fields by **Temp** ([e4771bf](https://github.com/neverinfamous/postgres-mcp/commit/e4771bf65c02444af6df7bf80eacd53af8906904))
 
-- **Vector Tool Filters**: Integrated `pg_vector_batch_insert` directly into the MCP tool list.
-- **Dependency Updates**: Bumped `@modelcontextprotocol/sdk` to v1.26.0, `commander` to v14.0.3, `globals` to v17.3.0, `pg` to v8.18.0, and `typescript-eslint` to v8.55.0.
-
-### Changed
-
-- **Code Hygiene**: Systematically eliminated ~43 unnecessary `eslint-disable` lines to improve static analysis fidelity.
-
-### Fixed
-
-- **Object Existence Verification (P154)**: Hardened vector tools to independently verify table and column existence before mutating or analyzing data.
-- **Default Parameter Masking**: Fixed MCP conversion of the `.default({})` schema on `pg_pgcrypto_gen_random_uuid`, restoring visibility of the `count` parameter.
-- **Kcache Truncation Safety**: Ensured correct truncation calculations and reduced default limits across all kcache query modules.
-- **PostGIS SRID Auto-Detection**: Repaired `fromSrid` auto-detection logic within `pg_geo_transform`.
-
-## [1.1.0] - 2026-01-29
-
-### Added
-
-- **Progress Infrastructure**: Implemented MCP 2025-11-25 compliant progress notifications (`sendProgress`) for long-running administrative and backup operations like `pg_vacuum`, `pg_analyze`, and `pg_copy_export`.
-- **Output Schema Compliance**: Annotated all 200+ tools with structured `outputSchema` definitions to comply with modern MCP capabilities.
-- **Parameterized WHERE Clauses**: Added `params` array support to all stats tools for dynamic filtering.
-
-### Changed
-
-- **Tool Registration Mechanism**: Migrated from deprecated `server.tool()` to `server.registerTool()` per MCP 2025-11-25 standards.
-- **Dependency Updates**: Bumped `@modelcontextprotocol/sdk`, `@types/node`, `globals`, `hono`, and `typescript-eslint`.
-- **Method Aliasing Enhancements**: Mapped `soundex` and `metaphone` code mode functions appropriately and expanded parameter tracking.
-
-### Fixed
-
-- **Zod Output Validation Errors**: Addressed restrictive schema validation errors crashing valid payloads on tool invocation across jsonb, vector, cron, and performance modules.
-- **DDL Validation**: Remedied DDL response errors correctly assigning `0` when `rowsAffected` was `undefined`.
-- **Alias Handling**: Added proper extension map normalization for aliases, including `pgvector` → `vector` and `partman` → `pg_partman`.
-
-### Security
-
-- **SQL Injection Prevention**: Hardened text and vector tools with blocklists against dangerous SQL patterns (`UNION SELECT`, `--`, `pg_sleep`).
-- **Log Sanitization**: Upgraded logger class with `sanitizeStack()` and taint-breaking techniques to mask sensitive OAuth fields and limit control character insertion.
-- **Vulnerability Remediation**: Patched Docker image build dependencies and resolved CodeQL static analysis findings.
-
-## [1.0.0] - 2026-01-24
-
-### Added
-
-- **First Stable Release**: Completed rewrite from Python to a robust Node.js 24 LTS and TypeScript baseline, encapsulating 194 specialized PostgreSQL tools.
-- **Dual Transport Protocol**: Delivered stable implementations of the standard stdio and streamable HTTP/SSE transport modes with comprehensive OAuth 2.1 authentication and RFC 9728 support.
-- **Advanced Ecosystem Extensions**: Standardized first-class support for `pg_cron`, `pg_partman`, `pg_stat_kcache`, `citext`, `ltree`, and `pgcrypto` tools.
-- **Structural Resilience**: Introduced built-in connection pooling, health probes, and query timeout handling.
-- **Developer Experience**: Migrated code to highly modular sub-directories. Packaged system for distribution across Docker Hub (multi-platform) and NPM.
-
-### Changed
-
-- **Tool Level Classifications**: Embedded semantic, behavior-driven MCP Annotations, including destructiveness indicators and role-based prioritization.
-- **Payload Safety Guardrails**: Hardened limits and pagination defaults on high-cardinality operations resulting in an 85% reduction in context window footprint.
-
-### Fixed
-
-- **Cross-Platform Compatibility**: Eliminated Windows/Linux path resolution faults and environment loading constraints.
-- **Result Summarization**: Refactored buffer and extraction payloads to leverage simplified geometries.
-
-### Security
-
-- **Advanced Environment Hardening**: Introduced 100 requests/minute rate-limiting, size guardrails, and Strict-Transport-Security settings to HTTP transport.
-- **Static Analysis Compliance**: Repaired clear-text logging issues and removed unreferenced payloads resolving CodeQL findings.
-
-## [0.2.0] - 2025-12-14
-
-### Added
-
-- **Expanded Capabilities**: Stabilized 146 tools across 11 groups including performance, text, JSONB, and administrative functions.
-
-### Changed
-
-- **Status Upgrade**: Graduated from Development Preview to Initial Implementation Complete.
-
-## [0.1.0] - 2025-12-13
-
-### Added
-
-- **Initial Setup**: Established repository foundation, GitHub automation, and 106 base tools with connection pool scaffolding.
+_104 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._

@@ -12,9 +12,23 @@ import {
   ValidationError,
 } from "../../../../types/index.js";
 
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { adminIdempotent, readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  asNullableString,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import {
   LtreeCreateExtensionSchemaBase,
   LtreeCreateExtensionSchema,
@@ -26,7 +40,6 @@ import {
   LtreeLcaSchema,
   LtreeListColumnsSchemaBase,
   LtreeListColumnsSchema,
-  // Output schemas
   LtreeCreateExtensionOutputSchema,
   LtreeQueryOutputSchema,
   LtreeSubpathOutputSchema,
@@ -54,12 +67,14 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
     group: "ltree",
     inputSchema: LtreeCreateExtensionSchemaBase,
     outputSchema: LtreeCreateExtensionOutputSchema,
-    annotations: write("Create Ltree Extension"),
-    icons: getToolIcons("ltree", write("Create Ltree Extension")),
+    annotations: adminIdempotent("Create Ltree Extension"),
+    icons: getToolIcons("ltree", adminIdempotent("Create Ltree Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = LtreeCreateExtensionSchema.parse(params);
-        const schemaName = schema ?? "public";
+        const schemaName =
+          schema !== undefined && schema.trim() !== "" ? schema : "public";
+        const quotedSchema = sanitizeIdentifier(schemaName);
 
         const schemaCheck = await adapter.executeQuery(
           `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
@@ -72,7 +87,7 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         await adapter.executeQuery(
-          `CREATE EXTENSION IF NOT EXISTS ltree SCHEMA "${schemaName}"`,
+          `CREATE EXTENSION IF NOT EXISTS ltree SCHEMA ${quotedSchema}`,
         );
         return {
           success: true,
@@ -87,136 +102,131 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+function getLtreeOperator(queryMode: string): string {
+  switch (queryMode) {
+    case "ancestors":
+      return "@>";
+    case "exact":
+      return "=";
+    case "descendants":
+    default:
+      return "<@";
+  }
+}
+
+async function assertLtreeColumn(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  column: string,
+  qualifiedTable: string,
+): Promise<void> {
+  const colCheck = await adapter.executeQuery(
+    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+    [schemaName, table, column],
+  );
+  if (!colCheck.rows || colCheck.rows.length === 0) {
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    );
+    if (!tableCheck.rows || tableCheck.rows.length === 0) {
+      throw new ValidationError(`Table ${qualifiedTable} does not exist.`, {
+        table: qualifiedTable,
+      });
+    }
+    throw new ValidationError(
+      `Column "${column}" not found in table ${qualifiedTable}.`,
+      { column, table: qualifiedTable },
+    );
+  }
+  const udtName = asString(colCheck.rows[0]?.["udt_name"]);
+  if (udtName !== "ltree") {
+    throw new ValidationError(
+      `Column "${column}" is not an ltree type (found: ${udtName}). Use an ltree column or convert with pg_ltree_convert_column.`,
+      { foundType: udtName, column },
+    );
+  }
+}
+
+async function handleLtreeQuery(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const { table, column, path, mode, schema, limit } =
+    LtreeQuerySchema.parse(params);
+
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new ValidationError(
+      `Limit must be at least 1, received: ${String(limit)}`,
+      { limit },
+    );
+  }
+
+  if (path === "") {
+    throw new ValidationError(
+      `Empty path "" is not allowed as it acts as an unconstrained match-all query. Please provide a specific path.`,
+      { path },
+    );
+  }
+
+  const schemaName = schema !== undefined && schema.trim() !== "" ? schema.trim() : "public";
+  const queryMode = mode ?? "descendants";
+  const qualifiedTable = sanitizeTableName(table, schemaName);
+  const quotedCol = sanitizeIdentifier(column);
+  const effectiveLimit = limit;
+  if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 1 || effectiveLimit > 10_000) {
+    throw new ValidationError("limit must be an integer between 1 and 10000", { limit });
+  }
+  const limitClause = `LIMIT ${String(effectiveLimit)}`;
+
+  await assertLtreeColumn(adapter, schemaName, table, column, qualifiedTable);
+
+  const isLqueryPattern = /[*?{!@|]/.test(path);
+  const operator = isLqueryPattern ? "~" : getLtreeOperator(queryMode);
+  const castType = isLqueryPattern ? "lquery" : "ltree";
+
+  const countSelect = ", COUNT(*) OVER () as _total_count";
+  const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
+  const result = await adapter.executeQuery(sql, [path]);
+  const rawRows = result.rows ?? [];
+  const totalCount =
+    rawRows.length > 0
+      ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
+      : 0;
+  const rows = rawRows.map(({ _total_count, ...rest }) => rest);
+  const resultCount = rows.length;
+  const response: Record<string, unknown> = {
+    success: true,
+    path,
+    mode: isLqueryPattern ? "pattern" : queryMode,
+    isPattern: isLqueryPattern,
+    count: resultCount,
+  };
+
+  if (resultCount > 0) {
+    response["rows"] = rows;
+  }
+
+  response["truncated"] = resultCount < totalCount;
+  response["totalCount"] = totalCount;
+
+  return response;
+}
+
 function createLtreeQueryTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_ltree_query",
     description:
       "Query hierarchical relationships in ltree columns. Supports exact paths (descendants/ancestors) and lquery patterns with wildcards.",
     group: "ltree",
-    inputSchema: LtreeQuerySchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeQuerySchemaBase,
     outputSchema: LtreeQueryOutputSchema,
     annotations: readOnly("Query Ltree"),
     icons: getToolIcons("ltree", readOnly("Query Ltree")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, column, path, mode, schema, limit } =
-          LtreeQuerySchema.parse(params);
-
-        if (limit !== undefined && limit < 1) {
-          throw new ValidationError(
-            `Limit must be at least 1, received: ${String(limit)}`,
-            { limit },
-          );
-        }
-
-        if (path === "") {
-          throw new ValidationError(
-            `Empty path "" is not allowed as it acts as an unconstrained match-all query. Please provide a specific path.`,
-            { path },
-          );
-        }
-
-        const schemaName = schema ?? "public";
-        const queryMode = mode ?? "descendants";
-        const qualifiedTable = `"${schemaName}"."${table}"`;
-        const limitClause = limit !== undefined ? `LIMIT ${String(limit)}` : "";
-
-        // Validate column is ltree type
-        const colCheck = await adapter.executeQuery(
-          `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-          [schemaName, table, column],
-        );
-        if (!colCheck.rows || colCheck.rows.length === 0) {
-          // Distinguish table-not-found from column-not-found
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [schemaName, table],
-          );
-          if (!tableCheck.rows || tableCheck.rows.length === 0) {
-            throw new ValidationError(
-              `Table ${qualifiedTable} does not exist.`,
-              { table: qualifiedTable },
-            );
-          }
-          throw new ValidationError(
-            `Column "${column}" not found in table ${qualifiedTable}.`,
-            { column, table: qualifiedTable },
-          );
-        }
-        const udtName = colCheck.rows[0]?.["udt_name"] as string;
-        if (udtName !== "ltree") {
-          throw new ValidationError(
-            `Column "${column}" is not an ltree type (found: ${udtName}). Use an ltree column or convert with pg_ltree_convert_column.`,
-            { foundType: udtName, column },
-          );
-        }
-
-        // Detect if path contains lquery pattern characters
-        const isLqueryPattern = /[*?{!@|]/.test(path);
-
-        // Get total count when limit is applied for truncation indicators
-        let totalCount: number | undefined;
-        if (limit !== undefined) {
-          let countSql: string;
-          if (isLqueryPattern) {
-            countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery`;
-          } else {
-            let operator: string;
-            switch (queryMode) {
-              case "ancestors":
-                operator = "@>";
-                break;
-              case "exact":
-                operator = "=";
-                break;
-              default:
-                operator = "<@";
-            }
-            countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE "${column}" ${operator} $1::ltree`;
-          }
-          const countResult = await adapter.executeQuery(countSql, [path]);
-          totalCount = countResult.rows?.[0]?.["total"] as number;
-        }
-
-        let sql: string;
-        if (isLqueryPattern) {
-          sql = `SELECT *, nlevel("${column}") as depth FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery ORDER BY "${column}" ${limitClause}`;
-        } else {
-          let operator: string;
-          switch (queryMode) {
-            case "ancestors":
-              operator = "@>";
-              break;
-            case "exact":
-              operator = "=";
-              break;
-            default:
-              operator = "<@";
-          }
-          sql = `SELECT *, nlevel("${column}") as depth FROM ${qualifiedTable} WHERE "${column}" ${operator} $1::ltree ORDER BY "${column}" ${limitClause}`;
-        }
-
-        const result = await adapter.executeQuery(sql, [path]);
-        const resultCount = result.rows?.length ?? 0;
-        const response: Record<string, unknown> = {
-          success: true,
-          path,
-          mode: isLqueryPattern ? "pattern" : queryMode,
-          isPattern: isLqueryPattern,
-          count: resultCount,
-        };
-
-        if (resultCount > 0) {
-          response["rows"] = result.rows;
-        }
-
-        // Add truncation indicators when limit is applied
-        if (limit !== undefined && totalCount !== undefined) {
-          response["truncated"] = resultCount < totalCount;
-          response["totalCount"] = totalCount;
-        }
-
-        return response;
+        return await handleLtreeQuery(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_ltree_query",
@@ -231,7 +241,7 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_ltree_subpath",
     description: "Extract a portion of an ltree path.",
     group: "ltree",
-    inputSchema: LtreeSubpathSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeSubpathSchemaBase,
     outputSchema: LtreeSubpathOutputSchema,
     annotations: readOnly("Ltree Subpath"),
     icons: getToolIcons("ltree", readOnly("Ltree Subpath")),
@@ -239,12 +249,11 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { path, offset, length } = LtreeSubpathSchema.parse(params);
 
-        // First get the path depth for validation
         const depthResult = await adapter.executeQuery(
           `SELECT nlevel($1::ltree) as depth`,
           [path],
         );
-        const pathDepth = depthResult.rows?.[0]?.["depth"] as number;
+        const pathDepth = asNumber(depthResult.rows?.[0]?.["depth"]);
 
         if (length !== undefined && length < 0) {
           throw new ValidationError(
@@ -253,7 +262,6 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        // Validate offset is within bounds
         const effectiveOffset = offset < 0 ? pathDepth + offset : offset;
         if (effectiveOffset < 0 || effectiveOffset >= pathDepth) {
           throw new ValidationError(
@@ -275,8 +283,8 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
           originalPath: path,
           offset,
           length: length ?? "to end",
-          subpath: row?.["subpath"] as string,
-          originalDepth: row?.["original_depth"] as number,
+          subpath: asString(row?.["subpath"]),
+          originalDepth: asNumber(row?.["original_depth"]),
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
@@ -292,7 +300,7 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_ltree_lca",
     description: "Find the longest common ancestor of multiple ltree paths.",
     group: "ltree",
-    inputSchema: LtreeLcaSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeLcaSchemaBase,
     outputSchema: LtreeLcaOutputSchema,
     annotations: readOnly("Ltree LCA"),
     icons: getToolIcons("ltree", readOnly("Ltree LCA")),
@@ -306,11 +314,9 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        // If all paths are identical, the LCA is the path itself
-        // (Postgres lca() natively returns the parent if given identical paths)
+        // [INVARIANT]: If all paths are identical, return the path itself (Postgres lca() returns the parent for identical paths).
         const allIdentical = paths.every((p) => p === paths[0]);
         if (allIdentical) {
-          // Validate syntax by casting to ltree
           await adapter.executeQuery(`SELECT $1::ltree`, [paths[0]]);
 
           return {
@@ -321,12 +327,9 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        const arrayLiteral = paths
-          .map((p) => `'${p.replace(/'/g, "''")}'::ltree`)
-          .join(", ");
-        const sql = `SELECT lca(ARRAY[${arrayLiteral}]) as lca`;
-        const result = await adapter.executeQuery(sql);
-        const lca = result.rows?.[0]?.["lca"] as string | null;
+        const sql = `SELECT lca($1::ltree[]) as lca`;
+        const result = await adapter.executeQuery(sql, [paths]);
+        const lca = asNullableString(result.rows?.[0]?.["lca"]);
         return {
           success: true,
           paths,
@@ -353,7 +356,7 @@ function createLtreeListColumnsTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("ltree", readOnly("List Ltree Columns")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { schema } = LtreeListColumnsSchema.parse(params);
+        const { schema, limit } = LtreeListColumnsSchema.parse(params);
 
         if (schema !== undefined) {
           const schemaCheck = await adapter.executeQuery(
@@ -376,17 +379,39 @@ function createLtreeListColumnsTool(adapter: PostgresAdapter): ToolDefinition {
           conditions.push(`table_schema = $1`);
           queryParams.push(schema);
         }
-        const sql = `SELECT table_schema, table_name, column_name, is_nullable, column_default FROM information_schema.columns WHERE ${conditions.join(" AND ")} ORDER BY table_schema, table_name, ordinal_position`;
+        const sql = `SELECT table_schema, table_name, column_name, is_nullable, column_default, COUNT(*) OVER () AS _total_count FROM information_schema.columns WHERE ${conditions.join(" AND ")} ORDER BY table_schema, table_name, ordinal_position LIMIT ${String(limit)}`;
         const result = await adapter.executeQuery(sql, queryParams);
-        const count = result.rows?.length ?? 0;
-        const response: Record<string, unknown> = { success: true, count };
-        if (count > 0 && result.rows) {
-          response["columns"] = result.rows.map((row) => ({
-            schema: row["table_schema"],
-            table: row["table_name"],
-            column: row["column_name"],
+        const rows = result.rows ?? [];
+        const count = rows.length;
+        const totalCount =
+          count > 0 ? Number(rows[0]?.["_total_count"] ?? count) : 0;
+        const nonce = createResponseFenceNonce();
+        const response: Record<string, unknown> = {
+          success: true,
+          count,
+          totalCount,
+          truncated: count < totalCount,
+          limit,
+        };
+        if (count > 0) {
+          response["columns"] = rows.map((row) => ({
+            schema:
+              typeof row["table_schema"] === "string"
+                ? fenceMetadataIdentifier(row["table_schema"], nonce)
+                : row["table_schema"],
+            table:
+              typeof row["table_name"] === "string"
+                ? fenceMetadataIdentifier(row["table_name"], nonce)
+                : row["table_name"],
+            column:
+              typeof row["column_name"] === "string"
+                ? fenceMetadataIdentifier(row["column_name"], nonce)
+                : row["column_name"],
             isNullable: row["is_nullable"],
-            columnDefault: row["column_default"],
+            columnDefault:
+              typeof row["column_default"] === "string"
+                ? fenceMetadataSqlExpr(row["column_default"], nonce)
+                : row["column_default"],
           }));
         }
         return response;

@@ -1,11 +1,13 @@
 /**
  * postgres-mcp - HTTP Transport Server
  *
- * Dual-protocol HTTP transport with backward compatibility:
+ * Streamable HTTP transport:
  * - `/mcp` — Streamable HTTP transport (MCP protocol 2025-11-25)
- * - `/sse` + `/messages` — Legacy SSE transport (MCP protocol 2024-11-05)
+ * - `/metrics` — Prometheus v0.0.4 metrics exposition (when enabled)
  *
- * Transport-specific handlers are in ./streamable.ts, ./stateless.ts, and ./legacy-sse.ts.
+ * Transport-specific handlers are in ./streamable.ts and ./stateless.ts.
+ * Request guards, metrics, sessions, and bind helpers are in ./request-guards.ts,
+ * ./metrics-endpoint.ts, ./session-manager.ts, and ./body-and-bind.ts.
  * Security utilities and endpoint handlers are in ./security.ts and ./handlers.ts.
  * Config types and constants are in ./types.ts.
  */
@@ -15,17 +17,12 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-// Legacy SSE transport — intentionally used for MCP 2024-11-05 backward compatibility
-import type { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import {
-  validateAuth,
-  formatOAuthError,
-  type AuthenticatedContext,
-} from "../../auth/middleware.js";
+import { context, propagation, type Context } from "@opentelemetry/api";
+import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import type { Transport } from "@modelcontextprotocol/server";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { HttpTransportConfig } from "./types.js";
 import {
   HTTP_REQUEST_TIMEOUT_MS,
@@ -35,11 +32,19 @@ import {
 import {
   type RateLimitEntry,
   DEFAULTS,
-  checkRateLimit,
+  isPublicPath as matchPublicPath,
+  parseStrictPositiveInt,
   setSecurityHeaders,
   setCorsHeaders,
   validateHostHeader,
 } from "./security.js";
+import {
+  checkBearerAuth,
+  checkRequestLimits,
+  resolveOAuthContext,
+  shouldEnforceRequestLimits,
+  startRateLimitCleanup,
+} from "./request-guards.js";
 import {
   handleProtectedResourceMetadata,
   handleHealthCheck,
@@ -47,34 +52,33 @@ import {
 } from "./handlers.js";
 import { handleStreamableRequest } from "./streamable.js";
 import { handleStatelessRequest } from "./stateless.js";
+import { StreamableSessionManager } from "./session-manager.js";
 import {
-  handleLegacySSERequest,
-  handleLegacyMessageRequest,
-} from "./legacy-sse.js";
+  assertHttpBindIsSafe,
+  parseRequestUrl,
+  parseTransportEnvBoolean,
+} from "./body-and-bind.js";
+import {
+  attachHttpMetricsListener,
+  handleAuthenticatedMetricsRequest,
+} from "./metrics-endpoint.js";
 
-// Re-export for consumers and tests
 export type { HttpTransportConfig } from "./types.js";
 
 /**
  * HTTP Transport for MCP
  *
- * Supports two transport protocols simultaneously:
- * 1. Streamable HTTP (2025-11-25) via `/mcp` — preferred for modern clients
- * 2. Legacy SSE (2024-11-05) via `/sse` + `/messages` — backward compatibility
+ * Supports Streamable HTTP (2025-11-25) via `/mcp`.
  */
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   readonly config: HttpTransportConfig;
   private readonly onConnect?: (transport: Transport) => void | Promise<void>;
 
-  /** Active transports by session ID (supports both transport types) */
-  private readonly transports = new Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  >();
+  /** Active transports by session ID */
+  private readonly transports = new Map<string, NodeStreamableHTTPServerTransport>();
+  private readonly sessionManager: StreamableSessionManager;
 
-  // Rate limiting state
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
 
@@ -82,33 +86,45 @@ export class HttpTransport {
     config: HttpTransportConfig,
     onConnect?: (transport: Transport) => void | Promise<void>,
   ) {
+    this.sessionManager = new StreamableSessionManager(this.transports);
     this.config = {
       ...config,
       host: config.host ?? "127.0.0.1",
-      publicPaths: config.publicPaths ?? ["/health", "/.well-known/*"],
+      publicPaths: config.publicPaths ?? ["/", "/health", "/.well-known/*"],
       enableRateLimit: config.enableRateLimit ?? true,
       rateLimitWindowMs:
         config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS,
       rateLimitMaxRequests:
         config.rateLimitMaxRequests ??
-        (process.env["MCP_RATE_LIMIT_MAX"]
-          ? parseInt(process.env["MCP_RATE_LIMIT_MAX"], 10)
-          : DEFAULTS.RATE_LIMIT_MAX_REQUESTS),
+        parseStrictPositiveInt(
+          process.env["MCP_RATE_LIMIT_MAX"],
+          DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+        ),
       maxBodySize: config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE,
       enableHSTS:
-        config.enableHSTS ?? process.env["MCP_ENABLE_HSTS"] === "true",
+        config.enableHSTS ??
+        parseTransportEnvBoolean(
+          process.env["MCP_ENABLE_HSTS"],
+          "MCP_ENABLE_HSTS",
+        ),
       hstsMaxAge: config.hstsMaxAge ?? DEFAULTS.HSTS_MAX_AGE,
       trustProxy: config.trustProxy ?? false,
       stateless: config.stateless ?? false,
       headersTimeoutMs:
         config.headersTimeoutMs ??
         (process.env["MCP_HEADERS_TIMEOUT"]
-          ? parseInt(process.env["MCP_HEADERS_TIMEOUT"], 10)
+          ? parseStrictPositiveInt(
+              process.env["MCP_HEADERS_TIMEOUT"],
+              HTTP_HEADERS_TIMEOUT_MS,
+            )
           : undefined),
       requestTimeoutMs:
         config.requestTimeoutMs ??
         (process.env["MCP_REQUEST_TIMEOUT"]
-          ? parseInt(process.env["MCP_REQUEST_TIMEOUT"], 10)
+          ? parseStrictPositiveInt(
+              process.env["MCP_REQUEST_TIMEOUT"],
+              HTTP_REQUEST_TIMEOUT_MS,
+            )
           : undefined),
     };
     if (onConnect) {
@@ -116,17 +132,23 @@ export class HttpTransport {
     }
   }
 
-  /**
-   * Start the HTTP server
-   */
   async start(): Promise<void> {
+    assertHttpBindIsSafe(this.config);
     return new Promise((resolve, reject) => {
       this.server = createServer((req, res) => {
         this.handleRequest(req, res).catch((error: unknown) => {
-          logger.error("HTTP request handler error", { error: String(error) });
+          logger.error("HTTP request handler error", {
+            error: sanitizeLogText(String(error)),
+          });
           if (!res.headersSent) {
-            res.writeHead(500);
+            res.writeHead(500, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: "Internal server error" }));
+          } else if (!res.writableEnded && !res.destroyed) {
+            try {
+              res.end();
+            } catch {
+              if (!res.destroyed) res.destroy();
+            }
           }
         });
       });
@@ -139,23 +161,31 @@ export class HttpTransport {
       this.server.headersTimeout =
         this.config.headersTimeoutMs ?? HTTP_HEADERS_TIMEOUT_MS;
 
-      // Start deterministic rate limit cleanup (every 60s)
-      if (this.config.enableRateLimit) {
-        this.rateLimitCleanupInterval = setInterval(() => {
-          const now = Date.now();
-          for (const [ip, entry] of this.rateLimitMap) {
-            if (now > entry.resetTime) {
-              this.rateLimitMap.delete(ip);
-            }
-          }
-        }, 60_000);
-        // Don't block process exit
-        this.rateLimitCleanupInterval.unref();
-      }
-
-      this.server.on("error", reject);
+      const onStartupError = (err: Error): void => {
+        this.server = null;
+        reject(err);
+      };
+      this.server.once("error", onStartupError);
 
       this.server.listen(this.config.port, this.config.host, () => {
+        this.server?.off("error", onStartupError);
+        this.server?.on("error", (err: Error) => {
+          logger.error(`HTTP transport error: ${sanitizeLogText(err.message)}`, {
+            module: "TRANSPORT" as const,
+            code: "HTTP_SERVER_ERROR",
+          });
+        });
+        // Start deterministic rate limit cleanup (every 60s)
+        if (this.config.enableRateLimit) {
+          this.rateLimitCleanupInterval = startRateLimitCleanup(
+            this.rateLimitMap,
+          );
+        }
+
+        if (!this.config.stateless) {
+          this.sessionManager.startSweep();
+        }
+
         logger.info(
           `HTTP transport listening on ${this.config.host ?? "127.0.0.1"}:${String(this.config.port)}`,
         );
@@ -164,243 +194,95 @@ export class HttpTransport {
     });
   }
 
-  /**
-   * Stop the HTTP server
-   */
   async stop(): Promise<void> {
     if (this.rateLimitCleanupInterval) {
       clearInterval(this.rateLimitCleanupInterval);
       this.rateLimitCleanupInterval = null;
     }
+    this.rateLimitMap.clear();
 
-    // Close all active transports
-    for (const [sessionId, transport] of this.transports) {
-      try {
-        await transport.close();
-      } catch {
-        logger.warn("Error closing transport during shutdown", { sessionId });
-      }
-    }
-    this.transports.clear();
+    // [INVARIANT]: Stop accepting new TCP connections BEFORE awaiting sessionManager.closeAll()
+    // so in-flight /mcp initialize requests cannot register sessions after closeAll() clears them.
+    const srv = this.server;
+    this.server = null;
+    const closePromise = srv
+      ? new Promise<void>((resolve) => {
+          srv.close(() => {
+            logger.info("HTTP transport stopped");
+            resolve();
+          });
+        })
+      : Promise.resolve();
 
-    return new Promise((resolve) => {
-      if (this.server) {
-        this.server.close(() => {
-          logger.info("HTTP transport stopped");
-          resolve();
-        });
-      } else {
-        resolve();
-      }
-    });
+    await this.sessionManager.closeAll();
+    srv?.closeIdleConnections?.();
+    await closePromise;
   }
 
-  /**
-   * Check if a path is public (bypasses authentication)
-   */
-  private isPublicPath(pathname: string): boolean {
-    const publicPaths = this.config.publicPaths ?? [];
-    for (const pattern of publicPaths) {
-      if (pattern.endsWith("/*")) {
-        // Wildcard pattern
-        const prefix = pattern.slice(0, -2);
-        if (pathname.startsWith(prefix)) {
-          return true;
-        }
-      } else if (pattern === pathname) {
-        return true;
-      }
+  private tryHandlePublicUtilityRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    isPublic: boolean,
+  ): boolean {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const isHead = req.method === "HEAD";
+    if (pathname === "/.well-known/oauth-protected-resource") {
+      handleProtectedResourceMetadata(res, this.config.resourceServer, isHead);
+      return true;
+    }
+    if (pathname === "/" && isPublic) {
+      handleRootInfo(res, this.config.enableMetrics === true, isHead);
+      return true;
     }
     return false;
   }
 
-  /**
-   * Handle incoming HTTP request
-   */
-  private async handleRequest(
+  private isPublicPath(pathname: string): boolean {
+    return matchPublicPath(pathname, this.config.publicPaths ?? []);
+  }
+
+  private async dispatchAuthenticatedRoute(
     req: IncomingMessage,
     res: ServerResponse,
+    pathname: string,
+    authCtx?: Parameters<typeof runWithAuthContext>[0],
   ): Promise<void> {
-    // Set security headers for all responses
-    setSecurityHeaders(res, this.config);
-
-    // Set CORS headers
-    setCorsHeaders(req, res, this.config);
-
-    // Handle preflight
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    // DNS rebinding protection — only for localhost-bound servers
-    const host = this.config.host ?? "127.0.0.1";
-    if (host === "127.0.0.1" || host === "::1" || host === "localhost") {
-      if (!validateHostHeader(req, res)) {
+    const dispatch = async (): Promise<void> => {
+      if (
+        pathname === "/" &&
+        (req.method === "GET" || req.method === "HEAD")
+      ) {
+        handleRootInfo(
+          res,
+          this.config.enableMetrics === true,
+          req.method === "HEAD",
+        );
         return;
       }
-    }
-
-    const url = new URL(
-      req.url ?? "/",
-      `http://${req.headers.host ?? "127.0.0.1"}`,
-    );
-
-    // Health check — bypass rate limiting (always available for monitoring)
-    if (url.pathname === "/health") {
-      handleHealthCheck(res, !!this.config.resourceServer);
-      return;
-    }
-
-    // Check rate limit (after health check bypass)
-    const rateLimitResult = checkRateLimit(req, this.config, this.rateLimitMap);
-    if (!rateLimitResult.allowed) {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (rateLimitResult.retryAfterSeconds !== undefined) {
-        headers["Retry-After"] = String(rateLimitResult.retryAfterSeconds);
-      }
-      res.writeHead(429, headers);
-      res.end(
-        JSON.stringify({
-          error: "rate_limit_exceeded",
-          error_description: "Too many requests. Please try again later.",
-        }),
-      );
-      return;
-    }
-
-    // Check body size — fast rejection via Content-Length header.
-    // Streaming byte tracking for spoofed/missing headers is handled inside readBody().
-    const maxBodySize = this.config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-    const contentLength = parseInt(req.headers["content-length"] ?? "0", 10);
-    if (contentLength > maxBodySize) {
-      res.writeHead(413, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          error: "payload_too_large",
-          error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-        }),
-      );
-      return;
-    }
-
-    // Handle well-known endpoints
-    if (url.pathname === "/.well-known/oauth-protected-resource") {
-      handleProtectedResourceMetadata(res, this.config.resourceServer);
-      return;
-    }
-
-    // Root info endpoint
-    if (url.pathname === "/" && req.method === "GET") {
-      handleRootInfo(res);
-      return;
-    }
-
-    // =========================================================================
-    // Authentication: Simple Bearer Token (lighter-weight alternative to OAuth)
-    // =========================================================================
-    if (this.config.authToken && !this.config.resourceServer) {
-      if (!this.isPublicPath(url.pathname)) {
-        const authHeader = req.headers.authorization;
-        if (!authHeader?.startsWith("Bearer ")) {
-          res.writeHead(401, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate": 'Bearer realm="postgres-mcp"',
-          });
-          res.end(
-            JSON.stringify({
-              error: "unauthorized",
-              error_description: "Bearer token required",
-            }),
-          );
-          return;
-        }
-        const token = authHeader.slice(7);
-        if (token !== this.config.authToken) {
-          res.writeHead(401, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate":
-              'Bearer realm="postgres-mcp", error="invalid_token"',
-          });
-          res.end(
-            JSON.stringify({
-              error: "unauthorized",
-              error_description: "Invalid bearer token",
-            }),
-          );
-          return;
-        }
-      }
-    }
-
-    // Authenticate if OAuth is configured and path is not public
-    let authCtx: AuthenticatedContext | undefined;
-    if (this.config.resourceServer && this.config.tokenValidator) {
-      if (!this.isPublicPath(url.pathname)) {
-        try {
-          authCtx = await validateAuth(req.headers.authorization, {
-            tokenValidator: this.config.tokenValidator,
-            required: true,
-          });
-        } catch (error: unknown) {
-          const { status, body } = formatOAuthError(error);
-          res.writeHead(status, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate": "Bearer",
-          });
-          res.end(JSON.stringify(body));
-          return;
-        }
-      }
-    }
-
-    // Dispatch MCP requests — wrap in auth context if OAuth is active
-    const dispatch = async (): Promise<void> => {
-      // =====================================================================
-      // Streamable HTTP Transport (Protocol 2025-11-25) — canonical endpoint
-      // =====================================================================
-      if (url.pathname === "/mcp") {
-        if (this.config.stateless) {
-          await handleStatelessRequest(req, res, this.config, this.onConnect);
-        } else {
-          await handleStreamableRequest(
+      if (this.config.enableMetrics === true && pathname === "/metrics") {
+        if (
+          handleAuthenticatedMetricsRequest(
             req,
             res,
-            this.config,
-            this.transports,
-            this.onConnect,
-          );
-        }
-        return;
-      }
-
-      // =====================================================================
-      // Legacy SSE Transport (Protocol 2024-11-05) — backward compatibility
-      // =====================================================================
-      if (url.pathname === "/sse") {
-        if (this.config.stateless) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Not found" }));
+            authCtx,
+            this.config.databaseName,
+          )
+        ) {
           return;
         }
-        await handleLegacySSERequest(req, res, this.transports, this.onConnect);
+        res.writeHead(405, {
+          "Content-Type": "application/json",
+          Allow: "GET, HEAD",
+        });
+        res.end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-
-      if (url.pathname === "/messages") {
-        if (this.config.stateless) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Not found" }));
-          return;
-        }
-        await handleLegacyMessageRequest(req, res, url, this.transports);
+      if (pathname === "/mcp") {
+        await this.dispatchMcpRequest(req, res);
         return;
       }
-
-      res.writeHead(404);
+      res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Not found" }));
     };
 
@@ -411,28 +293,127 @@ export class HttpTransport {
     }
   }
 
-  // ===========================================================================
-  // Accessors
-  // ===========================================================================
+  // [INVARIANT]: setCorsHeaders precedes validateHostHeader/OPTIONS; validateHostHeader precedes parseRequestUrl (which reads req.headers.host); tryHandlePublicUtilityRoute runs after checkRequestLimits and before auth.
+  private async handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    attachHttpMetricsListener(req, res);
 
-  /**
-   * Get all active transports (for testing/introspection)
-   */
-  getTransports(): Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  > {
+    setSecurityHeaders(res, this.config);
+    setCorsHeaders(req, res, this.config);
+
+    if (!validateHostHeader(req, res, this.config)) {
+      return;
+    }
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = parseRequestUrl(req, res);
+    if (url === null) return;
+    if (
+      url.pathname === "/health" &&
+      (req.method === "GET" || req.method === "HEAD")
+    ) {
+      handleHealthCheck(
+        res,
+        Boolean(this.config.resourceServer && this.config.tokenValidator),
+        req.method === "HEAD",
+      );
+      return;
+    }
+
+    const limitCheck = shouldEnforceRequestLimits(
+      req,
+      url.pathname,
+      this.config,
+    );
+    if (
+      limitCheck.enforce &&
+      checkRequestLimits(req, res, this.config, this.rateLimitMap)
+    ) {
+      return;
+    }
+    const isPublic = this.isPublicPath(url.pathname);
+    if (this.tryHandlePublicUtilityRoute(req, res, url.pathname, isPublic)) {
+      return;
+    }
+    if (
+      !limitCheck.staticBearerVerified &&
+      checkBearerAuth(req, res, url.pathname, this.config, isPublic)
+    ) {
+      return;
+    }
+
+    const authResult = await resolveOAuthContext(
+      req,
+      res,
+      url.pathname,
+      this.config,
+      isPublic,
+    );
+    if (authResult.rejected) return;
+    const extractedContext = extractTraceContext(req);
+    await context.with(extractedContext, () =>
+      this.dispatchAuthenticatedRoute(
+        req,
+        res,
+        url.pathname,
+        authResult.authCtx,
+      ),
+    );
+  }
+
+  private async dispatchMcpRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    if (this.config.stateless) {
+      await handleStatelessRequest(req, res, this.config, this.onConnect);
+      return;
+    }
+    await handleStreamableRequest(
+      req,
+      res,
+      this.config,
+      this.transports,
+      this.onConnect,
+      this.sessionManager,
+    );
+  }
+
+  getTransports(): Map<string, NodeStreamableHTTPServerTransport> {
     return this.transports;
   }
 }
 
-/**
- * Create an HTTP transport instance
- */
+function extractTraceContext(req: IncomingMessage): Context {
+  const traceparent = req.headers["traceparent"];
+  const tracestate = req.headers["tracestate"];
+  const hasTraceparent =
+    typeof traceparent === "string" && traceparent.length <= 256;
+  const hasTracestate =
+    typeof tracestate === "string" && tracestate.length <= 2048;
+  if (!hasTraceparent && !hasTracestate) {
+    return context.active();
+  }
+  const traceCarrier: Record<string, string> = {};
+  if (hasTraceparent) {
+    traceCarrier["traceparent"] = traceparent;
+  }
+  if (hasTracestate) {
+    traceCarrier["tracestate"] = tracestate;
+  }
+  return propagation.extract(context.active(), traceCarrier);
+}
+
 export function createHttpTransport(
   config: HttpTransportConfig,
-  onConnect?: (transport: Transport) => void,
+  onConnect?: (transport: Transport) => void | Promise<void>,
 ): HttpTransport {
   return new HttpTransport(config, onConnect);
 }

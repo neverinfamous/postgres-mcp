@@ -7,16 +7,12 @@
 
 import type { ToolIcon, ToolGroup, ToolAnnotations } from "../types/index.js";
 
-// =============================================================================
-// SVG Icon Generator
-// =============================================================================
 
 /**
  * Create a base64-encoded SVG data URI
  */
 function createSvgDataUri(pathContent: string, color: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${pathContent}</svg>`;
-  // Use Buffer for Node.js base64 encoding
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
@@ -142,6 +138,26 @@ const CATEGORY_ICONS: Record<ToolGroup, { path: string; color: string }> = {
     path: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10,9 9,9 8,9"/>',
     color: "#0D9488",
   },
+  // Replication: Synced database arrows
+  replication: {
+    path: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+    color: "#0284C7",
+  },
+  // PgBouncer: Connection pool network nodes
+  pgbouncer: {
+    path: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+    color: "#2563EB",
+  },
+  // Patroni: HA cluster heartbeat shield
+  patroni: {
+    path: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="7 12 10 12 11.5 9 13 15 14.5 12 17 12"/>',
+    color: "#16A34A",
+  },
+  // pgBackRest: Hardened archive vault
+  pgbackrest: {
+    path: '<rect x="2" y="4" width="20" height="5" rx="2"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>',
+    color: "#7E22CE",
+  },
   // Codemode: Terminal/code
   codemode: {
     path: '<polyline points="4,17 10,11 4,5"/><line x1="12" y1="19" x2="20" y2="19"/>',
@@ -149,9 +165,6 @@ const CATEGORY_ICONS: Record<ToolGroup, { path: string; color: string }> = {
   },
 };
 
-// =============================================================================
-// Special Behavior Icons
-// =============================================================================
 
 /** Warning icon for destructive operations (red triangle) */
 const WARNING_ICON_PATH =
@@ -163,9 +176,6 @@ const ADMIN_ICON_PATH =
   '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>';
 const ADMIN_COLOR = "#F59E0B";
 
-// =============================================================================
-// Icon Builders
-// =============================================================================
 
 /**
  * Create a ToolIcon array for standard category icons
@@ -207,38 +217,33 @@ function createAdminIcon(): ToolIcon[] {
   ];
 }
 
-// =============================================================================
-// Public API
-// =============================================================================
 
 /**
  * Get appropriate icons for a tool based on its group and annotations.
  *
  * Priority:
  * 1. Destructive tools → Warning icon
- * 2. Admin tools (VACUUM, ANALYZE, REINDEX) → Admin gear icon
+ * 2. Admin tools (`readOnlyHint !== true` with title containing vacuum/analyze/reindex) → Admin gear icon
  * 3. All other tools → Category-specific icon
  */
 export function getToolIcons(
   group: ToolGroup,
   annotations?: ToolAnnotations,
 ): ToolIcon[] {
-  // Destructive operations get warning icon
   if (annotations?.destructiveHint === true) {
     return createWarningIcon();
   }
 
-  // Admin/maintenance operations get gear icon
   const title = annotations?.title?.toLowerCase() ?? "";
   if (
-    title.includes("vacuum") ||
-    title.includes("analyze") ||
-    title.includes("reindex")
+    annotations?.readOnlyHint !== true &&
+    (title.includes("vacuum") ||
+      title.includes("analyze") ||
+      title.includes("reindex"))
   ) {
     return createAdminIcon();
   }
 
-  // Default to category icon
   return createCategoryIcon(group);
 }
 
@@ -253,9 +258,79 @@ export function getCategoryIcon(group: ToolGroup): ToolIcon[] {
  * Get all category icons for documentation/discovery
  */
 export function getAllCategoryIcons(): Record<ToolGroup, ToolIcon[]> {
-  const result = {} as Record<ToolGroup, ToolIcon[]>;
-  for (const group of Object.keys(CATEGORY_ICONS) as ToolGroup[]) {
-    result[group] = createCategoryIcon(group);
+  return {
+    core: createCategoryIcon("core"),
+    transactions: createCategoryIcon("transactions"),
+    jsonb: createCategoryIcon("jsonb"),
+    text: createCategoryIcon("text"),
+    performance: createCategoryIcon("performance"),
+    admin: createCategoryIcon("admin"),
+    monitoring: createCategoryIcon("monitoring"),
+    backup: createCategoryIcon("backup"),
+    schema: createCategoryIcon("schema"),
+    vector: createCategoryIcon("vector"),
+    postgis: createCategoryIcon("postgis"),
+    partitioning: createCategoryIcon("partitioning"),
+    stats: createCategoryIcon("stats"),
+    cron: createCategoryIcon("cron"),
+    partman: createCategoryIcon("partman"),
+    kcache: createCategoryIcon("kcache"),
+    citext: createCategoryIcon("citext"),
+    ltree: createCategoryIcon("ltree"),
+    pgcrypto: createCategoryIcon("pgcrypto"),
+    roles: createCategoryIcon("roles"),
+    security: createCategoryIcon("security"),
+    introspection: createCategoryIcon("introspection"),
+    migration: createCategoryIcon("migration"),
+    docstore: createCategoryIcon("docstore"),
+    replication: createCategoryIcon("replication"),
+    pgbouncer: createCategoryIcon("pgbouncer"),
+    patroni: createCategoryIcon("patroni"),
+    pgbackrest: createCategoryIcon("pgbackrest"),
+    codemode: createCategoryIcon("codemode"),
+  };
+}
+
+const RESOURCE_URI_GROUP_MAP: Readonly<Record<string, ToolGroup>> = {
+  "postgres://schema": "schema",
+  "postgres://tables": "schema",
+  "postgres://settings": "admin",
+  "postgres://stats": "stats",
+  "postgres://activity": "monitoring",
+  "postgres://pool": "monitoring",
+  "postgres://capabilities": "core",
+  "postgres://performance": "performance",
+  "postgres://health": "monitoring",
+  "postgres://extensions": "admin",
+  "postgres://indexes": "schema",
+  "postgres://replication": "replication",
+  "postgres://vacuum": "admin",
+  "postgres://locks": "monitoring",
+  "postgres://cron": "cron",
+  "postgres://partman": "partman",
+  "postgres://kcache": "kcache",
+  "postgres://vector": "vector",
+  "postgres://postgis": "postgis",
+  "postgres://crypto": "pgcrypto",
+  "postgres://insights": "core",
+  "postgres://docstore": "docstore",
+  "postgres://help": "core",
+  "postgres://audit": "security",
+  "postgres://metrics": "monitoring",
+};
+
+/**
+ * Get central SVG icon metadata for a static or templated `postgres://` resource URI.
+ */
+export function getResourceIcons(uri: string): ToolIcon[] {
+  if (uri.startsWith("postgres://table/")) {
+    return createCategoryIcon("schema");
   }
-  return result;
+  if (uri.startsWith("postgres://help/")) {
+    return createCategoryIcon("core");
+  }
+  const group = Object.hasOwn(RESOURCE_URI_GROUP_MAP, uri)
+    ? RESOURCE_URI_GROUP_MAP[uri]
+    : undefined;
+  return createCategoryIcon(group ?? "core");
 }

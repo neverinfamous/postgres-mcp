@@ -10,9 +10,11 @@ import type {
   ErrorResponse,
 } from "../../../types/index.js";
 import { ValidationError } from "../../../types/index.js";
-import { readOnly, write } from "../../../utils/annotations.js";
+import { adminIdempotent, readOnly } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
+import { sanitizeIdentifier } from "../../../utils/identifiers.js";
+import { asString } from "../../../utils/type-guards.js";
 import {
   PgcryptoCreateExtensionSchemaBase,
   PgcryptoCreateExtensionSchema,
@@ -32,7 +34,7 @@ import {
   PgcryptoGenSaltSchemaBase,
   PgcryptoCryptSchemaBase,
   PgcryptoCryptSchema,
-  // Output schemas
+  assertBoundedCryptSaltCost,
   PgcryptoCreateExtensionOutputSchema,
   PgcryptoHashOutputSchema,
   PgcryptoHmacOutputSchema,
@@ -65,12 +67,13 @@ function createPgcryptoExtensionTool(adapter: PostgresAdapter): ToolDefinition {
     group: "pgcrypto",
     inputSchema: PgcryptoCreateExtensionSchemaBase,
     outputSchema: PgcryptoCreateExtensionOutputSchema,
-    annotations: write("Create Pgcrypto Extension"),
-    icons: getToolIcons("pgcrypto", write("Create Pgcrypto Extension")),
+    annotations: adminIdempotent("Create Pgcrypto Extension"),
+    icons: getToolIcons("pgcrypto", adminIdempotent("Create Pgcrypto Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = PgcryptoCreateExtensionSchema.parse(params);
         if (schema) {
+          const quotedSchema = sanitizeIdentifier(schema);
           const checkResult = await adapter.executeQuery(
             `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
             [schema],
@@ -78,11 +81,14 @@ function createPgcryptoExtensionTool(adapter: PostgresAdapter): ToolDefinition {
           if (checkResult.rows?.length === 0) {
             throw new ValidationError(`Schema "${schema}" does not exist`);
           }
+          await adapter.executeQuery(
+            `CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA ${quotedSchema}`,
+          );
+        } else {
+          await adapter.executeQuery(
+            `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
+          );
         }
-        const schemaClause = schema ? ` SCHEMA ${schema}` : "";
-        await adapter.executeQuery(
-          `CREATE EXTENSION IF NOT EXISTS pgcrypto${schemaClause}`,
-        );
         return { success: true, message: "pgcrypto extension enabled" };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_create_extension");
@@ -117,7 +123,7 @@ function createPgcryptoHashTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           algorithm,
           encoding: enc,
-          hash: result.rows?.[0]?.["hash"] as string,
+          hash: asString(result.rows?.[0]?.["hash"]),
           inputLength: data.length,
         };
       } catch (error: unknown) {
@@ -153,7 +159,7 @@ function createPgcryptoHmacTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           algorithm,
           encoding: enc,
-          hmac: result.rows?.[0]?.["hmac"] as string,
+          hmac: asString(result.rows?.[0]?.["hmac"]),
         };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_hmac");
@@ -173,7 +179,6 @@ function createPgcryptoEncryptTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("pgcrypto", readOnly("Encrypt Data")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { data, password, options } = PgcryptoEncryptSchema.parse(params);
         const sql =
           options !== undefined
@@ -184,11 +189,17 @@ function createPgcryptoEncryptTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(sql, queryParams);
         return {
           success: true,
-          encryptedData: result.rows?.[0]?.["encrypted"] as string,
+          encryptedData: asString(result.rows?.[0]?.["encrypted"]),
           encoding: "base64",
         };
       } catch (error: unknown) {
-        return handlePgcryptoError(error, "pg_pgcrypto_encrypt");
+        return handlePgcryptoError(error, "pg_pgcrypto_encrypt", {
+          hasOptions:
+            params !== null &&
+            typeof params === "object" &&
+            "options" in params &&
+            params.options !== undefined,
+        });
       }
     },
   };
@@ -205,7 +216,6 @@ function createPgcryptoDecryptTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("pgcrypto", readOnly("Decrypt Data")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { data, password } = PgcryptoDecryptSchema.parse(params);
         const result = await adapter.executeQuery(
           `SELECT pgp_sym_decrypt(decode($1, 'base64'), $2) as decrypted`,
@@ -221,7 +231,7 @@ function createPgcryptoDecryptTool(adapter: PostgresAdapter): ToolDefinition {
 
         return {
           success: true,
-          decrypted: decrypted as string,
+          decrypted: asString(decrypted),
           verified: true,
         };
       } catch (error: unknown) {
@@ -244,15 +254,13 @@ function createPgcryptoGenRandomUuidTool(
     icons: getToolIcons("pgcrypto", readOnly("Generate UUID")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse via Zod to enforce count validation (max 100)
         const parsed = PgcryptoGenRandomUuidSchema.parse(params);
         const generateCount = parsed.count ?? 1;
         const result = await adapter.executeQuery(
           `SELECT gen_random_uuid()::text as uuid FROM generate_series(1, $1)`,
           [generateCount],
         );
-        const uuids = (result.rows ?? []).map((r) => r["uuid"] as string);
-        // Add convenience 'uuid' property for single UUID requests
+        const uuids = (result.rows ?? []).map((r) => asString(r["uuid"]));
         const response: Record<string, unknown> = {
           success: true,
           uuids,
@@ -294,7 +302,7 @@ function createPgcryptoGenRandomBytesTool(
 
         return {
           success: true,
-          randomBytes: result.rows?.[0]?.["random_bytes"] as string,
+          randomBytes: asString(result.rows?.[0]?.["random_bytes"]),
           length,
           encoding: enc,
         };
@@ -326,7 +334,7 @@ function createPgcryptoGenSaltTool(adapter: PostgresAdapter): ToolDefinition {
             : await adapter.executeQuery(`SELECT gen_salt($1) as salt`, [type]);
         return {
           success: true,
-          salt: result.rows?.[0]?.["salt"] as string,
+          salt: asString(result.rows?.[0]?.["salt"]),
           type,
         };
       } catch (error: unknown) {
@@ -351,20 +359,34 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
         if (typeof salt !== "string") {
           throw new ValidationError("Salt is required");
         }
+        // [BOUNDARY]: Enforce CPU work-factor caps on bcrypt/xdes/SHA salts before calling PostgreSQL crypt().
+        const costError = assertBoundedCryptSaltCost(salt);
+        if (costError !== null) {
+          throw new ValidationError(costError);
+        }
 
         const result = await adapter.executeQuery(
           `SELECT crypt($1, $2) as hash`,
           [password, salt],
         );
-        const hash = result.rows?.[0]?.["hash"] as string;
+        const hash = asString(result.rows?.[0]?.["hash"]);
         const algorithm =
-          salt.startsWith("$2a$") || salt.startsWith("$2b$")
+          salt.startsWith("$2a$") ||
+          salt.startsWith("$2b$") ||
+          salt.startsWith("$2x$") ||
+          salt.startsWith("$2y$")
             ? "bcrypt"
-            : salt.startsWith("$1$")
-              ? "md5"
-              : salt.startsWith("_")
-                ? "xdes"
-                : "des";
+            : salt.startsWith("$5$")
+              ? "sha256"
+              : salt.startsWith("$6$")
+                ? "sha512"
+                : salt.startsWith("$1$")
+                  ? "md5"
+                  : salt.startsWith("_")
+                    ? "xdes"
+                    : salt.length === 2 || /^[./0-9A-Za-z]{2}/.test(salt)
+                      ? "des"
+                      : "unknown";
         return { success: true, hash, algorithm };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_crypt");
@@ -373,8 +395,11 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// Helper to convert internal Postgres pgcrypto panics into typed errors
-function handlePgcryptoError(error: unknown, toolName: string): ErrorResponse {
+function handlePgcryptoError(
+  error: unknown,
+  toolName: string,
+  context?: { hasOptions?: boolean },
+): ErrorResponse {
   if (error !== null && typeof error === "object" && "message" in error) {
     const msg = String(error.message);
     if (
@@ -417,10 +442,12 @@ function handlePgcryptoError(error: unknown, toolName: string): ErrorResponse {
       msg.includes("Illegal argument to function") &&
       toolName.includes("encrypt")
     ) {
-      return formatHandlerErrorResponse(
-        new ValidationError("Encryption failed: Password must not be empty"),
-        { tool: toolName },
-      );
+      const detail = context?.hasOptions
+        ? "Encryption failed: Invalid encryption argument or option"
+        : "Encryption failed: Password must not be empty";
+      return formatHandlerErrorResponse(new ValidationError(detail), {
+        tool: toolName,
+      });
     }
     if (msg.includes("Wrong key or corrupt data")) {
       return formatHandlerErrorResponse(

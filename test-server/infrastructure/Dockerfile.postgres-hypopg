@@ -1,0 +1,94 @@
+# syntax=docker/dockerfile:1
+# PostgreSQL 18.7 with extensions for postgres-mcp
+FROM postgres:18.7
+
+# Install build dependencies and extensions
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        build-essential \
+        git \
+        postgresql-server-dev-${PG_MAJOR} \
+        # For PostGIS (prebuilt package pulls runtime libs)
+        postgresql-${PG_MAJOR}-postgis-3 \
+        # For pgvector
+        postgresql-${PG_MAJOR}-pgvector \
+        # For pg_cron (job scheduling)
+        postgresql-${PG_MAJOR}-cron \
+        # For pg_partman (partition management)
+        postgresql-${PG_MAJOR}-partman \
+        # For pgBackRest backup & WAL archiving
+        pgbackrest \
+    # Build hypopg from source (not in apt for PG18; pinned SHA for reproducibility)
+    && mkdir -p /tmp/hypopg \
+    && cd /tmp/hypopg \
+    && git init -q \
+    && git fetch --depth 1 https://github.com/HypoPG/hypopg.git b11f08b8556d551115c9fd65cf304c290fdc9e64 \
+    && git checkout -q FETCH_HEAD \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /tmp/hypopg \
+    && cd / \
+    # Build pg_stat_kcache from source (not in apt for PG18; pinned SHA for reproducibility)
+    && mkdir -p /tmp/pg_stat_kcache \
+    && cd /tmp/pg_stat_kcache \
+    && git init -q \
+    && git fetch --depth 1 https://github.com/powa-team/pg_stat_kcache.git 1e39814453ab747a3817cfdf4f6f6bd5c0fb9507 \
+    && git checkout -q FETCH_HEAD \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /tmp/pg_stat_kcache \
+    && cd / \
+    # Cleanup build deps but keep runtime deps
+    && apt-get remove -y build-essential git postgresql-server-dev-${PG_MAJOR} \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest \
+    && chown -R postgres:postgres /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest \
+    && chmod 0750 /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest
+
+# Configure shared_preload_libraries for pg_cron, pg_stat_statements, and pg_stat_kcache
+RUN echo "shared_preload_libraries = 'pg_cron,pg_stat_statements,pg_stat_kcache'" >> /usr/share/postgresql/postgresql.conf.sample \
+    && echo "cron.database_name = 'postgres'" >> /usr/share/postgresql/postgresql.conf.sample
+
+# Create initialization script to enable extensions
+# Note: pg_trgm, fuzzystrmatch, citext, ltree, pgcrypto are contrib modules (included in base PostgreSQL)
+RUN echo "-- Enable core extensions" > /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_stat_kcache;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS hypopg;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_trgm;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable text/tree/crypto contrib extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS citext;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS ltree;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pgcrypto;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable vector extension (pgvector)" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS vector;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable PostGIS extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS postgis;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS postgis_topology;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable scheduling/partition extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_cron;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_partman;" >> /docker-entrypoint-initdb.d/01-extensions.sql
+
+# Create least-privilege Datadog monitoring role (pg_monitor + extension stats read access).
+# Password is intentionally unset here; run scripts/ensure-datadog-role.mjs with DD_PG_PASSWORD.
+RUN cat <<'EOF' > /docker-entrypoint-initdb.d/02-datadog.sql
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'datadog') THEN
+    CREATE ROLE datadog WITH LOGIN;
+  END IF;
+END
+$$;
+GRANT pg_monitor TO datadog;
+GRANT USAGE ON SCHEMA public TO datadog;
+GRANT USAGE ON SCHEMA cron TO datadog;
+GRANT SELECT ON ALL TABLES IN SCHEMA cron TO datadog;
+EOF

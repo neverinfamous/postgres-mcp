@@ -9,12 +9,28 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
+  ErrorResponse,
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { assertSchemaExists, resolveCatalogLimit } from "./catalog-helpers.js";
+import {
+  appendViewExcludeConditions,
+  buildViewCheckOptionClause,
+  normalizeOptionalSchema,
+  resolveViewScanCap,
+  stripTrailingViewSemicolons,
+  truncateViewDefinitions,
+} from "./views-helpers.js";
 import {
   CreateViewSchemaBase,
   CreateViewSchema,
@@ -22,15 +38,75 @@ import {
   DropViewSchema,
   ListViewsSchemaBase,
   ListViewsSchema,
-  // Output schemas
   ListViewsOutputSchema,
   CreateViewOutputSchema,
   DropViewOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_list_views
-// =============================================================================
+async function handleListViews(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = ListViewsSchema.parse(params ?? {});
+    const normalizedSchema = normalizeOptionalSchema(parsed.schema);
+    const queryParams: unknown[] = [];
+
+    const conditions: string[] = [
+      `c.relkind ${parsed.includeMaterialized !== false ? "IN ('v', 'm')" : "= 'v'"}`,
+      "n.nspname NOT IN ('pg_catalog', 'information_schema')",
+    ];
+    if (normalizedSchema !== undefined) {
+      queryParams.push(normalizedSchema);
+      conditions.push(`n.nspname = $${String(queryParams.length)}`);
+    }
+    if (Array.isArray(parsed.exclude) && parsed.exclude.length > 0) {
+      appendViewExcludeConditions(parsed.exclude, queryParams, conditions);
+    }
+    const truncateLimit = parsed.truncateDefinition ?? 100;
+    const limitVal = resolveCatalogLimit(parsed.limit);
+    const { scanCap } = resolveViewScanCap(truncateLimit);
+    const limitClause = `LIMIT ${String(limitVal + 1)}`;
+    const sql = `WITH page AS (
+      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count, BOOL_OR(c.relkind = 'm') OVER() as has_mat_views
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE ${conditions.join(" AND ")} ORDER BY n.nspname, c.relname ${limitClause}
+    )
+    SELECT schema, name,
+      CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
+      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition, total_count, has_mat_views
+      FROM page ORDER BY schema, name`;
+    const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
+    const rawViews = result.rows ?? [];
+    if (rawViews.length === 0 && normalizedSchema !== undefined) {
+      await assertSchemaExists(adapter, normalizedSchema);
+    }
+    const rawTotal = rawViews[0]?.["total_count"];
+    const rawHasMatViews = rawViews[0]?.["has_mat_views"];
+    const hasMore = limitVal > 0 && rawViews.length > limitVal;
+    const truncated = truncateViewDefinitions(hasMore ? rawViews.slice(0, limitVal) : rawViews, truncateLimit);
+    const views = truncated.views;
+    const response: Record<string, unknown> = {
+      views,
+      count: views.length,
+      hasMatViews:
+        typeof rawHasMatViews === "boolean"
+          ? rawHasMatViews
+          : views.some((v) => v["type"] === "materialized_view"),
+      truncated: hasMore,
+      ...(truncated.truncatedCount > 0 && { truncatedDefinitions: truncated.truncatedCount }),
+      ...(hasMore && {
+        totalCount: typeof rawTotal === "number" ? rawTotal : Number(rawTotal ?? views.length),
+        note: limitVal < 10_000
+          ? `Results limited to ${String(limitVal)}. Increase 'limit' (max 10000) for more.`
+          : `Results capped at maximum limit of 10000 views.`,
+      }),
+    };
+    return response;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_list_views" });
+  }
+}
 
 export function createListViewsTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -41,154 +117,136 @@ export function createListViewsTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: ListViewsOutputSchema,
     annotations: readOnly("List Views"),
     icons: getToolIcons("schema", readOnly("List Views")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = ListViewsSchema.parse(params ?? {}) as {
-          schema?: string;
-          exclude?: string[];
-          includeMaterialized?: boolean;
-          truncateDefinition?: number;
-          limit?: number;
-        };
-        const queryParams: unknown[] = [];
-
-        // Validate schema existence when filtering by schema
-        if (parsed.schema) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-            [parsed.schema],
-          );
-          if ((schemaCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-            );
-          }
-        }
-
-        const conditions: string[] = [
-          `c.relkind ${parsed.includeMaterialized !== false ? "IN ('v', 'm')" : "= 'v'"}`,
-          "n.nspname NOT IN ('pg_catalog', 'information_schema')",
-        ];
-
-        if (parsed.schema) {
-          queryParams.push(parsed.schema);
-          conditions.push(`n.nspname = $${String(queryParams.length)}`);
-        }
-
-        if (Array.isArray(parsed.exclude) && parsed.exclude.length > 0) {
-          const EXTENSION_ALIASES: Record<string, string> = {
-            pgvector: "vector",
-            vector: "vector",
-            partman: "pg_partman",
-            fuzzymatch: "fuzzystrmatch",
-            fuzzy: "fuzzystrmatch",
-          };
-          const normalizedExclude = parsed.exclude.flatMap((s: unknown) => {
-            const str = String(s);
-            const alias = EXTENSION_ALIASES[str];
-            return alias ? [str, alias] : [str];
-          });
-          const excludePlaceholders = normalizedExclude.map((s: string) => {
-            queryParams.push(s);
-            return `$${String(queryParams.length)}`;
-          });
-          const excludeList = excludePlaceholders.join(", ");
-          conditions.push(`n.nspname NOT IN (${excludeList})`);
-          conditions.push(`NOT EXISTS (
-                      SELECT 1 FROM pg_depend d
-                      JOIN pg_extension e ON d.refobjid = e.oid
-                      WHERE d.objid = c.oid
-                      AND d.deptype = 'e'
-                      AND e.extname IN (${excludeList})
-                  )`);
-        }
-
-        // Default truncation: 100 chars, 0 = no truncation (safe coercion)
-        const rawTruncate = Number(parsed.truncateDefinition);
-        const truncateLimit = Number.isFinite(rawTruncate) ? rawTruncate : 100;
-
-        // Default limit: 50, 0 = no limit (safe coercion)
-        const rawLimit = Number(parsed.limit);
-        const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-        const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
-
-        const sql = `SELECT n.nspname as schema, c.relname as name,
-                          CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
-                          TRIM(pg_get_viewdef(c.oid, true)) as definition
-                          FROM pg_class c
-                          JOIN pg_namespace n ON n.oid = c.relnamespace
-                          WHERE ${conditions.join(" AND ")}
-                          ORDER BY n.nspname, c.relname
-                          ${limitClause}`;
-
-        const result =
-          queryParams.length > 0
-            ? await adapter.executeQuery(sql, queryParams)
-            : await adapter.executeQuery(sql);
-        let views = result.rows ?? [];
-
-        // Check if there are more results than the limit
-        const hasMore = limitVal > 0 && views.length > limitVal;
-        if (hasMore) {
-          views = views.slice(0, limitVal);
-        }
-
-        // Truncate definitions if limit is set
-        let truncatedCount = 0;
-        if (truncateLimit > 0) {
-          views = views.map((v: Record<string, unknown>) => {
-            const def = v["definition"];
-            if (typeof def === "string" && def.length > truncateLimit) {
-              truncatedCount++;
-              return {
-                ...v,
-                definition: def.slice(0, truncateLimit) + "...",
-                definitionTruncated: true,
-              };
-            }
-            return v;
-          });
-        }
-
-        const hasMatViews = views.some(
-          (v: Record<string, unknown>) => v["type"] === "materialized_view",
-        );
-
-        const response: Record<string, unknown> = {
-          views,
-          count: views.length,
-          hasMatViews,
-        };
-        if (truncatedCount > 0) {
-          response["truncatedDefinitions"] = truncatedCount;
-        }
-        // Always include truncated field for consistent response structure
-        response["truncated"] = hasMore;
-        if (hasMore) {
-          // Get total count
-          const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
-                            JOIN pg_namespace n ON n.oid = c.relnamespace
-                            WHERE ${conditions.join(" AND ")}`;
-          const countResult =
-            queryParams.length > 0
-              ? await adapter.executeQuery(countSql, queryParams)
-              : await adapter.executeQuery(countSql);
-          response["totalCount"] =
-            countResult.rows?.[0]?.["total"] ?? views.length;
-          response["note"] =
-            `Results limited to ${String(limitVal)}. Use 'limit: 0' for all views.`;
-        }
-        return response;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_list_views" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListViews(adapter, params),
   };
 }
 
-// =============================================================================
-// pg_create_view
-// =============================================================================
+// [INVARIANT]: Fail closed when adapter lacks transaction methods; non-atomic DROP+CREATE risks permanent view loss on CREATE failure.
+async function recreateViewAtomically(
+  adapter: PostgresAdapter,
+  schemaPrefix: string,
+  viewName: string,
+  cleanedQuery: string,
+  checkClause: string,
+): Promise<void> {
+  const dropSql = `DROP VIEW IF EXISTS ${schemaPrefix}${viewName}`;
+  const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
+  if (
+    typeof adapter.beginTransaction !== "function" ||
+    typeof adapter.getTransactionConnection !== "function" ||
+    typeof adapter.executeOnConnection !== "function" ||
+    typeof adapter.commitTransaction !== "function" ||
+    typeof adapter.rollbackTransaction !== "function"
+  ) {
+    throw new ValidationError(
+      "Cannot replace view atomically because transaction methods are unavailable on the database adapter.",
+    );
+  }
+  const txId = await adapter.beginTransaction();
+  let commitAttempted = false;
+  try {
+    const client = adapter.getTransactionConnection(txId);
+    if (!client) {
+      throw new Error(`Failed to acquire transaction connection for ${txId}`);
+    }
+    await adapter.executeOnConnection(client, dropSql);
+    await adapter.executeOnConnection(client, retrySql);
+    commitAttempted = true;
+    await adapter.commitTransaction(txId);
+  } catch (txErr: unknown) {
+    if (!commitAttempted) {
+      await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
+        const msg =
+          rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+        logger.warning(
+          `Failed to roll back view replacement transaction ${sanitizeLogText(txId)}: ${sanitizeLogText(msg)}`,
+        );
+      });
+    }
+    throw txErr;
+  }
+}
+
+async function handleCreateView(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const { name, schema, query, materialized, orReplace, checkOption } =
+      CreateViewSchema.parse(params);
+
+    const normalizedSchema = normalizeOptionalSchema(schema);
+    const schemaName = normalizedSchema ?? "public";
+
+    if (orReplace === true && materialized === true) {
+      throw new ValidationError(
+        "orReplace is not supported for materialized views in PostgreSQL. Drop and recreate it with pg_drop_view and pg_create_view, or run REFRESH MATERIALIZED VIEW via pg_write_query.",
+      );
+    }
+
+    const schemaPrefix = `${sanitizeIdentifier(schemaName)}.`;
+    const replaceClause = orReplace && !materialized ? "OR REPLACE " : "";
+    const matClause = materialized ? "MATERIALIZED " : "";
+    const viewName = sanitizeIdentifier(name);
+
+    // [BOUNDARY]: Enforce read-only SQL before interpolating user query into CREATE VIEW DDL.
+    classifySqlForRead(query);
+    const cleanedQuery = stripTrailingViewSemicolons(query);
+    const checkClause = buildViewCheckOptionClause(checkOption, materialized);
+
+    let alreadyExists: boolean | undefined;
+    if (orReplace === true) {
+      const existsResult = await adapter.executeQuery(
+        `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
+        ["v", schemaName, name],
+      );
+      alreadyExists = (existsResult.rows?.length ?? 0) > 0;
+    }
+
+    const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
+    try {
+      await adapter.executeQuery(sql);
+    } catch (error: unknown) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      if (
+        orReplace &&
+        !materialized &&
+        (errMsg.includes("cannot drop columns from view") ||
+          errMsg.includes("cannot change data type of view column") ||
+          getPgSqlState(error) === "42P16")
+      ) {
+        try {
+          await recreateViewAtomically(adapter, schemaPrefix, viewName, cleanedQuery, checkClause);
+        } catch (retryError: unknown) {
+          return formatHandlerErrorResponse(retryError, {
+            tool: "pg_create_view",
+            ...(getPgSqlState(retryError) !== "42P01" && { objectType: "view" }),
+            ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
+          });
+        }
+      } else {
+        return formatHandlerErrorResponse(error, {
+          tool: "pg_create_view",
+          ...(getPgSqlState(error) !== "42P01" && { objectType: "view" }),
+          ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
+        });
+      }
+    }
+
+    const result: Record<string, unknown> = {
+      success: true,
+      view: `${schemaName}.${name}`,
+      materialized: Boolean(materialized),
+    };
+    if (alreadyExists !== undefined) {
+      result["alreadyExists"] = alreadyExists;
+    }
+    return result;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_create_view" });
+  }
+}
 
 export function createCreateViewTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -199,97 +257,10 @@ export function createCreateViewTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: CreateViewOutputSchema,
     annotations: write("Create View"),
     icons: getToolIcons("schema", write("Create View")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { name, schema, query, materialized, orReplace, checkOption } =
-          CreateViewSchema.parse(params);
-
-        const schemaName = schema ?? "public";
-
-        // Check if view already exists when orReplace is true (for informational response)
-        let alreadyExists: boolean | undefined;
-        if (orReplace === true) {
-          const relkind = materialized === true ? "m" : "v";
-          const existsResult = await adapter.executeQuery(
-            `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
-            [relkind, schemaName, name],
-          );
-          alreadyExists = (existsResult.rows?.length ?? 0) > 0;
-        }
-
-        const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";
-        const replaceClause = orReplace && !materialized ? "OR REPLACE " : "";
-        const matClause = materialized ? "MATERIALIZED " : "";
-        const viewName = sanitizeIdentifier(name);
-
-        // WITH CHECK OPTION clause (not available for materialized views)
-        let checkClause = "";
-        if (checkOption && checkOption !== "none" && !materialized) {
-          checkClause = ` WITH ${checkOption.toUpperCase()} CHECK OPTION`;
-        }
-
-        const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${query}${checkClause}`;
-        try {
-          await adapter.executeQuery(sql);
-        } catch (error: unknown) {
-          // If orReplace is true and the error is "cannot drop columns from view" (42P16),
-          // we must drop the view first and then recreate it.
-          const errMsg = error instanceof Error ? error.message : String(error);
-          if (
-            orReplace &&
-            !materialized &&
-            (errMsg.includes("cannot drop columns from view") ||
-              errMsg.includes("cannot change data type of view column") ||
-              (typeof error === "object" &&
-                error !== null &&
-                "code" in error &&
-                (error as Record<string, unknown>)["code"] === "42P16"))
-          ) {
-            try {
-              // Execute a clean drop
-              await adapter.executeQuery(
-                `DROP VIEW IF EXISTS ${schemaPrefix}${viewName}`,
-              );
-              // Retry the create (without OR REPLACE since we just dropped it)
-              const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${query}${checkClause}`;
-              await adapter.executeQuery(retrySql);
-            } catch (retryError: unknown) {
-              return formatHandlerErrorResponse(retryError, {
-                tool: "pg_create_view",
-                objectType: "view",
-                ...(schema !== undefined && { schema }),
-              });
-            }
-          } else {
-            return formatHandlerErrorResponse(error, {
-              tool: "pg_create_view",
-              objectType: "view",
-              ...(schema !== undefined && { schema }),
-            });
-          }
-        }
-
-        const result: Record<string, unknown> = {
-          success: true,
-          view: `${schemaName}.${name}`,
-          materialized: !!materialized,
-        };
-        if (alreadyExists !== undefined) {
-          result["alreadyExists"] = alreadyExists;
-        }
-        return result;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_create_view" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleCreateView(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_drop_view
-// =============================================================================
-
-// DropViewSchema is now imported from schemas/schema-mgmt.js
 
 export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -312,9 +283,10 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         } = DropViewSchema.parse(params);
         const name = rawName ?? "";
 
-        const schemaName = schema ?? "public";
+        const normalizedSchema = normalizeOptionalSchema(schema);
+        const schemaName = normalizedSchema ?? "public";
+        const qualifiedView = sanitizeTableName(name, schemaName);
 
-        // Check if view exists before dropping (for accurate response)
         const relkind = materialized === true ? "m" : "v";
         const existsResult = await adapter.executeQuery(
           `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
@@ -326,14 +298,14 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
 
-        const sql = `DROP ${matClause}VIEW ${ifExistsClause}"${schemaName}"."${name}"${cascadeClause}`;
+        const sql = `DROP ${matClause}VIEW ${ifExistsClause}${qualifiedView}${cascadeClause}`;
         try {
           await adapter.executeQuery(sql);
         } catch (error: unknown) {
           return formatHandlerErrorResponse(error, {
             tool: "pg_drop_view",
             objectType: "view",
-            ...(schema !== undefined && { schema }),
+            ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
           });
         }
         return {

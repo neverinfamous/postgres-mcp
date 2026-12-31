@@ -79,16 +79,16 @@ export interface PoolConfig {
   /** Minimum number of connections in pool (default: 0) */
   min?: number;
 
-  /** Connection acquire timeout in ms (default: 10000) */
+  /** Connection acquire timeout in ms (not currently wired into `pg.PoolConfig`) */
   acquireTimeoutMillis?: number;
 
   /** Idle timeout before closing connection in ms (default: 10000) */
   idleTimeoutMillis?: number;
 
-  /** Maximum connection lifetime in ms (default: unlimited) */
+  /** Maximum connection lifetime in ms (not currently wired into `pg.PoolConfig`) */
   maxLifetimeMillis?: number;
 
-  /** Connection timeout in ms (default: 0 = unlimited) */
+  /** Connection timeout in ms (default: 10000) */
   connectionTimeoutMillis?: number;
 
   /** Allow exit on idle (default: true) */
@@ -113,6 +113,9 @@ export interface PoolStats {
 
   /** Total queries executed */
   totalQueries: number;
+
+  /** Cumulative connection/pool errors */
+  connectionErrors?: number;
 }
 
 /**
@@ -252,4 +255,71 @@ export interface TableInfo {
         onDelete: string;
       }[]
     | undefined;
+}
+
+/**
+ * Target relation identified from a table-scoped DDL statement
+ */
+export interface DdlTableTarget {
+  readonly schema: string;
+  readonly table: string;
+}
+
+/**
+ * Event emitted after a committed DDL mutation
+ */
+export interface SchemaChangeEvent {
+  readonly targets: readonly DdlTableTarget[] | "all";
+}
+
+/**
+ * Opt-in PgBouncer admin console connection configuration
+ */
+export interface PgBouncerConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly user: string;
+  readonly password?: string;
+  readonly database: string;
+  readonly ssl?: boolean;
+  readonly timeoutMs: number;
+}
+
+/**
+ * Opt-in Patroni HA REST API configuration
+ */
+export interface PatroniConfig {
+  readonly urls: readonly string[];
+  readonly authToken?: string;
+  readonly username?: string;
+  readonly password?: string;
+  readonly tlsCa?: string;
+  readonly tlsCert?: string;
+  readonly tlsKey?: string;
+  readonly allowHttp: boolean;
+  readonly allowPrivateIps: boolean;
+  readonly timeoutMs: number;
+}
+
+/**
+ * Opt-in pgBackRest CLI configuration
+ */
+export interface PgBackRestConfig {
+  readonly binPath: string;
+  readonly configPath?: string;
+  readonly stanza?: string;
+  readonly repoPath?: string;
+  readonly dockerContainer?: string;
+  readonly dockerUser?: string;
+  readonly timeoutMs: number;
+  readonly allowRestore: boolean;
+}
+
+/**
+ * Combined opt-in PostgreSQL ecosystem integration configuration
+ */
+export interface EcosystemConfig {
+  readonly pgbouncer?: PgBouncerConfig;
+  readonly patroni?: PatroniConfig;
+  readonly pgbackrest?: PgBackRestConfig;
 }

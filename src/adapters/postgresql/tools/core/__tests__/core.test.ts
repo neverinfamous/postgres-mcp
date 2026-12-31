@@ -13,7 +13,13 @@ import {
   createMockQueryResult,
   createMockRequestContext,
 } from "../../../../../__tests__/mocks/index.js";
-import { parsePostgresError, formatPostgresError } from "../error-helpers.js";
+import {
+  parsePostgresError,
+  formatPostgresError,
+  formatHandlerErrorResponse,
+} from "../error-helpers.js";
+import { PostgresMcpError } from "../../../../../types/errors.js";
+import { ErrorCategory } from "../../../../../types/error-types.js";
 
 describe("getCoreTools", () => {
   let adapter: PostgresAdapter;
@@ -25,8 +31,8 @@ describe("getCoreTools", () => {
     tools = getCoreTools(adapter);
   });
 
-  it("should return 20 core tools", () => {
-    expect(tools).toHaveLength(20);
+  it("should return 24 core tools", () => {
+    expect(tools).toHaveLength(24);
   });
 
   it("should have all expected tool names", () => {
@@ -445,6 +451,24 @@ describe("Handler Execution", () => {
 
       expect(result.count).toBe(1);
       expect(result.tables[0]?.name).toBe("users");
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+    });
+
+    it("should check pg_namespace only when schema filter matches zero tables", async () => {
+      mockAdapter.listTables.mockResolvedValue([
+        { name: "users", schema: "public" },
+      ]);
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler(
+        { schema: "missing_schema" },
+        mockContext,
+      )) as { success: boolean; error: string };
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Schema 'missing_schema' does not exist");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should not filter when exclude is empty array", async () => {
@@ -460,6 +484,37 @@ describe("Handler Execution", () => {
       };
 
       expect(result.count).toBe(2);
+    });
+
+    it("should cap limit: 0 at 10,000 tables", async () => {
+      const manyTables = Array.from({ length: 10_005 }, (_, i) => ({
+        name: `table_${String(i)}`,
+        schema: "public",
+      }));
+      mockAdapter.listTables.mockResolvedValue(manyTables);
+
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler({ limit: 0 }, mockContext)) as {
+        tables: unknown[];
+        count: number;
+        totalCount: number;
+        truncated?: boolean;
+      };
+
+      expect(result.count).toBe(10_000);
+      expect(result.totalCount).toBe(10_005);
+      expect(result.truncated).toBe(true);
+    });
+
+    it("should reject exclude arrays exceeding 100 entries", async () => {
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler(
+        { exclude: Array.from({ length: 101 }, (_, i) => `schema_${String(i)}`) },
+        mockContext,
+      )) as { success: boolean; code: string };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
     });
   });
 
@@ -640,7 +695,7 @@ describe("Handler Execution", () => {
 
       expect(mockAdapter.getTableIndexes).toHaveBeenCalledWith(
         "users",
-        undefined,
+        "public",
       );
     });
   });
@@ -1589,6 +1644,26 @@ describe("Object Tools", () => {
       // Should have schema filter in query
       expect(mockAdapter.executeQuery).toHaveBeenCalled();
     });
+
+    it("should wrap SELECT DISTINCT trigger query before COUNT(*) OVER()", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            type: "trigger",
+            schema: "public",
+            name: "set_updated_at",
+            owner: "postgres",
+            total_count: 1,
+          },
+        ],
+      });
+
+      const tool = tools.find((t) => t.name === "pg_list_objects")!;
+      await tool.handler({ types: ["trigger"] }, mockContext);
+
+      const sql = String(mockAdapter.executeQuery.mock.calls[0]?.[0] ?? "");
+      expect(sql).toMatch(/COUNT\(\*\)\s+OVER\(\)[\s\S]*FROM\s*\(\s*SELECT\s+DISTINCT/i);
+    });
   });
 
   describe("pg_object_details", () => {
@@ -1722,7 +1797,7 @@ describe("Object Tools", () => {
           {
             start_value: 1,
             min_value: 1,
-            max_value: 9223372036854775807,
+            max_value: 9223372036854775807n,
             increment: 1,
             cycle: false,
             cache: 1,
@@ -2107,8 +2182,8 @@ describe("pg_exists optional WHERE clause", () => {
     expect(result.hint).toContain("any rows");
     expect(result.hint).toContain("where/condition/filter");
 
-    // Verify SQL doesn't have WHERE clause (calls[2] = main query, calls[0] = schema check, calls[1] = table check)
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    // Verify SQL doesn't have WHERE clause (calls[1] = main query, calls[0] = combined schema+table check)
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).not.toContain("WHERE");
   });
 
@@ -2130,7 +2205,7 @@ describe("pg_exists optional WHERE clause", () => {
     expect(result.hint).toBeUndefined();
 
     // Verify SQL has WHERE clause (calls[2] = main query, calls[0] = schema check, calls[1] = table check)
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("WHERE");
   });
 
@@ -2151,7 +2226,7 @@ describe("pg_exists optional WHERE clause", () => {
     expect(result.exists).toBe(true);
     expect(result.hint).toBeUndefined();
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("WHERE");
     expect(sql).toContain("pending");
   });
@@ -2173,7 +2248,7 @@ describe("pg_exists optional WHERE clause", () => {
     expect(result.exists).toBe(true);
     expect(result.hint).toBeUndefined();
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("WHERE");
     expect(sql).toContain("stock");
   });
@@ -2208,7 +2283,7 @@ describe("pg_exists optional WHERE clause", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"archive"."events"');
   });
 });
@@ -2249,7 +2324,7 @@ describe("pg_upsert", () => {
     expect(result.operation).toBe("insert");
     expect(result.rowsAffected).toBe(1);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("INSERT INTO");
     expect(sql).toContain("ON CONFLICT");
     expect(sql).toContain("DO UPDATE SET");
@@ -2291,7 +2366,7 @@ describe("pg_upsert", () => {
     )) as { success: boolean };
 
     expect(result.success).toBe(true);
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("order_id");
   });
 
@@ -2311,7 +2386,7 @@ describe("pg_upsert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"products"');
   });
 
@@ -2331,7 +2406,7 @@ describe("pg_upsert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("DO NOTHING");
   });
 
@@ -2352,7 +2427,7 @@ describe("pg_upsert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('DO UPDATE SET "name"');
     expect(sql).not.toContain('"email" = EXCLUDED');
     expect(sql).not.toContain('"active" = EXCLUDED');
@@ -2395,15 +2470,14 @@ describe("pg_upsert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"archive"."events"');
   });
 
   it("should return structured error for missing unique constraint", async () => {
     // Schema check passes, table check passes, then the actual upsert throws
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockRejectedValueOnce(
         new Error("there is no unique or exclusion constraint"),
       );
@@ -2458,8 +2532,7 @@ describe("pg_batch_insert", () => {
 
   it("should insert multiple rows in single statement", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [], rowsAffected: 3 }); // INSERT
 
     const tool = tools.find((t) => t.name === "pg_batch_insert")!;
@@ -2478,7 +2551,7 @@ describe("pg_batch_insert", () => {
     expect(result.success).toBe(true);
     expect(result.insertedCount).toBe(3);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("INSERT INTO");
     expect(sql).toContain("VALUES");
     // Should have 3 value groups
@@ -2487,8 +2560,7 @@ describe("pg_batch_insert", () => {
 
   it("should handle rows with different columns", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [], rowsAffected: 2 }); // INSERT
 
     const tool = tools.find((t) => t.name === "pg_batch_insert")!;
@@ -2503,15 +2575,14 @@ describe("pg_batch_insert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"name"');
     expect(sql).toContain('"email"');
   });
 
   it("should serialize objects to JSON for JSONB columns", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [], rowsAffected: 1 }); // INSERT
 
     const tool = tools.find((t) => t.name === "pg_batch_insert")!;
@@ -2523,7 +2594,7 @@ describe("pg_batch_insert", () => {
       mockContext,
     );
 
-    const params = mockAdapter.executeQuery.mock.calls[2]?.[1] as unknown[];
+    const params = mockAdapter.executeQuery.mock.calls[1]?.[1] as unknown[];
     expect(params).toContainEqual('{"tags":["a","b"]}');
   });
 
@@ -2545,14 +2616,13 @@ describe("pg_batch_insert", () => {
 
     expect(result.rows).toHaveLength(2);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('RETURNING "id"');
   });
 
   it("should handle SERIAL-only tables with empty objects", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ id: 1 }], rowsAffected: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 2 }], rowsAffected: 1 });
 
@@ -2588,8 +2658,7 @@ describe("pg_batch_insert", () => {
 
   it("should accept tableName as alias for table", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [], rowsAffected: 1 }); // INSERT
 
     const tool = tools.find((t) => t.name === "pg_batch_insert")!;
@@ -2601,14 +2670,13 @@ describe("pg_batch_insert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"products"');
   });
 
   it("should parse schema.table format", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [], rowsAffected: 1 }); // INSERT
 
     const tool = tools.find((t) => t.name === "pg_batch_insert")!;
@@ -2620,7 +2688,7 @@ describe("pg_batch_insert", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"sales"."orders"');
   });
 });
@@ -2653,7 +2721,7 @@ describe("pg_count", () => {
 
     expect(result.count).toBe(42);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("COUNT(*)");
     expect(sql).not.toContain("WHERE");
   });
@@ -2674,7 +2742,7 @@ describe("pg_count", () => {
 
     expect(result.count).toBe(10);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain("WHERE active = true");
   });
 
@@ -2693,7 +2761,7 @@ describe("pg_count", () => {
       mockContext,
     );
 
-    const params = mockAdapter.executeQuery.mock.calls[2]?.[1] as unknown[];
+    const params = mockAdapter.executeQuery.mock.calls[1]?.[1] as unknown[];
     expect(params).toEqual(["pending"]);
   });
 
@@ -2711,7 +2779,7 @@ describe("pg_count", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('COUNT("email")');
   });
 
@@ -2729,7 +2797,7 @@ describe("pg_count", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).not.toContain("WHERE");
   });
 
@@ -2754,7 +2822,7 @@ describe("pg_count", () => {
     const tool = tools.find((t) => t.name === "pg_count")!;
     await tool.handler({ tableName: "products" }, mockContext);
 
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(sql).toContain('"products"');
   });
 });
@@ -2777,8 +2845,7 @@ describe("pg_truncate", () => {
 
   it("should execute basic TRUNCATE", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
@@ -2791,7 +2858,7 @@ describe("pg_truncate", () => {
     expect(result.success).toBe(true);
     expect(result.table).toBe("public.logs");
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain("TRUNCATE TABLE");
     expect(sql).not.toContain("CASCADE");
     expect(sql).not.toContain("RESTART IDENTITY");
@@ -2799,8 +2866,7 @@ describe("pg_truncate", () => {
 
   it("should support CASCADE option", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
@@ -2815,14 +2881,13 @@ describe("pg_truncate", () => {
 
     expect(result.cascade).toBe(true);
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain("CASCADE");
   });
 
   it("should support RESTART IDENTITY option", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
@@ -2837,14 +2902,13 @@ describe("pg_truncate", () => {
 
     expect(result.restartIdentity).toBe(true);
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain("RESTART IDENTITY");
   });
 
   it("should combine CASCADE and RESTART IDENTITY", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
@@ -2858,29 +2922,27 @@ describe("pg_truncate", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain("RESTART IDENTITY");
     expect(sql).toContain("CASCADE");
   });
 
   it("should accept tableName as alias for table", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
     const tool = tools.find((t) => t.name === "pg_truncate")!;
     await tool.handler({ tableName: "sessions" }, mockContext);
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain('"sessions"');
   });
 
   it("should parse schema.table format", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // schema check
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table check
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] }) // combined schema+table check
       .mockResolvedValueOnce({ rows: [{ c: 0 }] }) // COUNT check
       .mockResolvedValueOnce({ rows: [] }); // TRUNCATE
 
@@ -2892,7 +2954,7 @@ describe("pg_truncate", () => {
       mockContext,
     );
 
-    const sql = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
+    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(sql).toContain('"archive"."old_events"');
   });
 });
@@ -3169,8 +3231,10 @@ describe("pg_get_indexes - P154 existence checks", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([]);
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: false, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_get_indexes")!;
     const result = (await tool.handler(
@@ -3180,13 +3244,14 @@ describe("pg_get_indexes - P154 existence checks", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Schema 'nonexistent' does not exist");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
 
   it("should return structured error for nonexistent table", async () => {
-    // Schema check returns a row, table check returns empty
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [] });
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([]);
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_get_indexes")!;
     const result = (await tool.handler(
@@ -3196,6 +3261,28 @@ describe("pg_get_indexes - P154 existence checks", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Table 'public.nonexistent' not found");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("should skip existence check when table has indexes", async () => {
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([
+      {
+        name: "users_pkey",
+        tableName: "users",
+        columns: ["id"],
+        unique: true,
+        type: "btree",
+      },
+    ]);
+
+    const tool = tools.find((t) => t.name === "pg_get_indexes")!;
+    const result = (await tool.handler(
+      { table: "users" },
+      mockContext,
+    )) as { count: number };
+
+    expect(result.count).toBe(1);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 
   it("should not check existence when no table specified", async () => {
@@ -3398,7 +3485,7 @@ describe("pg_analyze_query_indexes - structured error handling", () => {
   });
 
   it("should return structured error for syntax errors (42601)", async () => {
-    const pgError = new Error('syntax error at or near "SELEC"') as Error & {
+    const pgError = new Error('syntax error at or near "FORM"') as Error & {
       code: string;
     };
     pgError.code = "42601";
@@ -3408,7 +3495,7 @@ describe("pg_analyze_query_indexes - structured error handling", () => {
 
     const tool = tools.find((t) => t.name === "pg_analyze_query_indexes")!;
     const result = (await tool.handler(
-      { sql: "SELEC * FROM users" },
+      { sql: "SELECT * FORM users" },
       mockContext,
     )) as { success: boolean; error: string };
 
@@ -3713,6 +3800,50 @@ describe("pg_create_table", () => {
     // unique column that is not primaryKey should get UNIQUE
     expect(result.sql).toContain("UNIQUE");
   });
+
+  it("should reject CHECK constraint without expression and UNIQUE without columns or expression", async () => {
+    const tool = tools.find((t) => t.name === "pg_create_table")!;
+    const missingCheck = (await tool.handler(
+      {
+        table: "bad_check",
+        columns: [{ name: "id", type: "int" }],
+        constraints: [{ name: "chk_empty", type: "check" }],
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(missingCheck.success).toBe(false);
+    expect(missingCheck.error).toContain("expression");
+
+    const missingUnique = (await tool.handler(
+      {
+        table: "bad_unique",
+        columns: [{ name: "id", type: "int" }],
+        constraints: [{ name: "uq_empty", type: "unique", columns: [] }],
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(missingUnique.success).toBe(false);
+    expect(missingUnique.error).toContain("columns");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
+
+  it("should honor UNIQUE constraint expression fallback", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const tool = tools.find((t) => t.name === "pg_create_table")!;
+    const result = (await tool.handler(
+      {
+        table: "users_uq",
+        columns: [
+          { name: "id", type: "int" },
+          { name: "email", type: "text" },
+        ],
+        constraints: [{ name: "uq_email", type: "unique", expression: "email" }],
+      },
+      mockContext,
+    )) as { success: boolean; sql: string };
+    expect(result.success).toBe(true);
+    expect(result.sql).toContain('CONSTRAINT "uq_email" UNIQUE ("email")');
+  });
 });
 
 // =============================================================================
@@ -3786,7 +3917,9 @@ describe("pg_object_details", () => {
     )) as { type: string; definition: string; hasDefinition: boolean };
 
     expect(result.type).toBe("view");
-    expect(result.definition).toBe("SELECT id FROM users WHERE active");
+    expect(result.definition).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT id FROM users WHERE active\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.hasDefinition).toBe(true);
   });
 
@@ -3870,5 +4003,24 @@ describe("pg_object_details", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("permission denied");
+  });
+
+  it("preserves Date instances in error details as ISO strings or null when invalid", () => {
+    const err = new PostgresMcpError(
+      "Date detail test",
+      "TEST_ERROR",
+      ErrorCategory.INTERNAL,
+      {
+        details: {
+          validAt: new Date("2026-01-02T03:04:05.000Z"),
+          invalidAt: new Date(Number.NaN),
+        },
+      },
+    );
+    const res = formatHandlerErrorResponse(err, { tool: "test_tool" });
+    expect(res.details).toEqual({
+      validAt: "2026-01-02T03:04:05.000Z",
+      invalidAt: null,
+    });
   });
 });

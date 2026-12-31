@@ -10,30 +10,37 @@ on:
     paths:
       - "Dockerfile"
       - "package.json"
-      - "package-lock.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  security-events: write
-  issues: write
+  contents: read
 
+concurrency:
+  group: security-update-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   security-scan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build image for scanning
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile
@@ -44,7 +51,7 @@ jobs:
 
       # Run SARIF scan first (non-blocking) to always generate the file
       - name: Run Trivy scanner for SARIF output
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: security-test:latest
           format: "sarif"
@@ -56,14 +63,14 @@ jobs:
           skip-dirs: "/usr/local/lib/node_modules/npm"
 
       - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@b1bff81932f5cdfc8695c7752dcee935dcd061c8 # v4.34.1
+        uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
         if: always() && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: "trivy-results.sarif"
 
       # Run table scan (blocking) after SARIF is uploaded
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: security-test:latest
           format: "table"
@@ -73,9 +80,20 @@ jobs:
           trivyignores: ".trivyignore"
           skip-dirs: "/usr/local/lib/node_modules/npm"
 
+  create-security-issue:
+    needs: [security-scan]
+    if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Create security issue if vulnerabilities found
-        if: failure()
-        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_DATE: ${{ github.event.schedule || 'Manual trigger' }}
         with:
           script: |
             const title = '🚨 Security vulnerabilities detected in Docker images'
@@ -93,7 +111,7 @@ jobs:
               return
             }
 
-            github.rest.issues.create({
+            await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
               title,
@@ -109,9 +127,9 @@ jobs:
               4. Deploy updated images
 
               **Scan Details:**
-              - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              - Workflow run: ${process.env.RUN_URL}
               - Triggered by: Weekly security scan
-              - Scan Date: ${{ github.event.schedule || 'Manual trigger' }}
+              - Scan Date: ${process.env.SCAN_DATE}
 
               **Next Steps:**
               - [ ] Review vulnerability details

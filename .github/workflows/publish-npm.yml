@@ -17,30 +17,42 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     environment:
       name: npm
       url: https://www.npmjs.com/package/@neverinfamous/postgres-mcp
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
-          cache: "npm"
+          cache: "pnpm"
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Read version
         id: version
@@ -49,10 +61,22 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Detected version: $VERSION"
 
+      - name: Validate requested version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PKG_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Requested version '$INPUT_VERSION' does not match package.json version '$PKG_VERSION'"
+            exit 1
+          fi
+
       - name: Check if version already published
         id: check
+        env:
+          PKG_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          PKG_VERSION="${{ steps.version.outputs.version }}"
           PUBLISHED=$(npm view @neverinfamous/postgres-mcp version 2>/dev/null || echo "none")
           echo "published=$PUBLISHED" >> $GITHUB_OUTPUT
           if [ "$PUBLISHED" = "$PKG_VERSION" ]; then
@@ -65,20 +89,21 @@ jobs:
 
       - name: Build package
         if: steps.check.outputs.skip != 'true'
-        run: npm run build
+        run: pnpm run build
 
       - name: Publish to NPM
         if: steps.check.outputs.skip != 'true'
-        run: npm publish --access public --provenance
+        run: pnpm publish --access public --provenance --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Verify publication
         if: steps.check.outputs.skip != 'true'
+        env:
+          EXPECTED: ${{ steps.version.outputs.version }}
         run: |
           sleep 10
           PUBLISHED=$(npm view @neverinfamous/postgres-mcp version)
-          EXPECTED="${{ steps.version.outputs.version }}"
           echo "Published: $PUBLISHED | Expected: $EXPECTED"
           if [ "$PUBLISHED" != "$EXPECTED" ]; then
             echo "::warning::Version mismatch after publish"

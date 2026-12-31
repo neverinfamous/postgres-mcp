@@ -9,7 +9,6 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from submodules
 import {
   createRoleListTool,
   createRoleCreateTool,
@@ -51,7 +50,6 @@ export function getRoleTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createRoleListTool,
   createRoleCreateTool,

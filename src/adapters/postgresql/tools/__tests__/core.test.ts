@@ -180,6 +180,19 @@ describe("parsePostgresError", () => {
   });
 
   // ── 42P07 with objectType context ───────────────────────────────────
+  it("should throw table not found for pg_create_sequence 42P01 ownedBy relation errors", () => {
+    const err = makePgError('relation "missing_tbl" does not exist', "42P01");
+    expect(() =>
+      parsePostgresError(err, {
+        tool: "pg_create_sequence",
+        objectType: "sequence",
+        schema: "public",
+      }),
+    ).toThrow(
+      'Table "missing_tbl" does not exist in schema "public". Use pg_list_tables to see available tables.',
+    );
+  });
+
   it("should throw sequence already exists for pg_create_sequence with objectType", () => {
     const err = makePgError('relation "test_seq" already exists', "42P07");
     expect(() =>
@@ -313,14 +326,13 @@ describe("ObjectDetailsSchema — preprocess branches", () => {
     expect(parsed.schema).toBe("myschema");
   });
 
-  it("should NOT parse schema.table if schema is explicitly provided", () => {
-    const parsed = ObjectDetailsSchema.parse({
-      name: "myschema.users",
-      schema: "custom",
-    });
-    // schema is already set, so name stays intact
-    expect(parsed.name).toBe("myschema.users");
-    expect(parsed.schema).toBe("custom");
+  it("should reject conflicting schema.table when schema is explicitly provided", () => {
+    expect(() =>
+      ObjectDetailsSchema.parse({
+        name: "myschema.users",
+        schema: "custom",
+      }),
+    ).toThrow(/conflicting or multi-part schema/i);
   });
 
   it("should normalize type to lowercase", () => {
@@ -413,10 +425,10 @@ describe("core/convenience.ts — uncovered branches", () => {
   const findTool = (name: string) => tools.find((t) => t.name === name);
 
   it("pg_count should resolve 'name' alias for table", async () => {
-    // Schema exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    // Table exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    // Combined schema+table exists
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     // COUNT result
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ count: 42 }],
@@ -431,8 +443,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_count should resolve 'condition' alias for where", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ count: 10 }],
     });
@@ -447,8 +460,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_count should resolve 'filter' alias for where", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ count: 5 }],
     });
@@ -463,8 +477,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_count should parse schema.table format", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ count: 100 }],
     });
@@ -479,8 +494,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_exists should resolve 'condition' alias for where", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ exists: true }],
     });
@@ -496,10 +512,10 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_upsert should use DO NOTHING when all data columns are conflict columns", async () => {
-    // Schema exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    // Table exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    // Combined schema+table exists
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     // Upsert returns with xmax=0 (insert)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ _xmax: "0" }],
@@ -518,13 +534,14 @@ describe("core/convenience.ts — uncovered branches", () => {
 
     expect(result.success).toBe(true);
     // The upsert SQL should contain DO NOTHING since name is both data and conflict
-    const sql = mockAdapter.executeQuery.mock.calls[2]?.[0];
+    const sql = mockAdapter.executeQuery.mock.calls[1]?.[0];
     expect(sql).toContain("DO NOTHING");
   });
 
   it("pg_upsert should detect update operation via xmax", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     // xmax > 0 means UPDATE
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ _xmax: "42", id: 1 }],
@@ -549,8 +566,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_upsert should return constraint error for missing unique constraint", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("no unique or exclusion constraint matching the ON CONFLICT"),
     );
@@ -570,8 +588,9 @@ describe("core/convenience.ts — uncovered branches", () => {
   });
 
   it("pg_truncate should resolve 'tableName' alias for table", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 0 });
 
     const tool = findTool("pg_truncate")!;

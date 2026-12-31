@@ -7,6 +7,12 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { parseArgs, printHelp } from "../args.js";
+import {
+  INT_ACC_FLAGS,
+  INT_RESULT_FLAGS,
+  STRING_ACC_FLAGS,
+  STRING_RESULT_FLAGS,
+} from "../args-tables.js";
 
 describe("parseArgs", () => {
   const originalEnv = process.env;
@@ -26,6 +32,7 @@ describe("parseArgs", () => {
     delete process.env["POSTGRES_PASSWORD"];
     delete process.env["PGDATABASE"];
     delete process.env["POSTGRES_DATABASE"];
+    delete process.env["POSTGRES_URL"];
     delete process.env["POSTGRES_TOOL_FILTER"];
     delete process.env["MCP_TOOL_FILTER"];
     delete process.env["LOG_LEVEL"];
@@ -34,9 +41,11 @@ describe("parseArgs", () => {
     delete process.env["OAUTH_AUDIENCE"];
     delete process.env["OAUTH_JWKS_URI"];
     delete process.env["OAUTH_CLOCK_TOLERANCE"];
+    delete process.env["MCP_OPENTELEMETRY"];
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.env = originalEnv;
   });
 
@@ -121,8 +130,12 @@ describe("parseArgs", () => {
     });
 
     it("should parse -t short flag", () => {
-      const result = parseArgs(["-t", "sse"]);
-      expect(result.transport).toBe("sse");
+      const result = parseArgs(["-t", "http"]);
+      expect(result.transport).toBe("http");
+    });
+
+    it("should fail closed on retired sse transport value", () => {
+      expect(() => parseArgs(["-t", "sse"])).toThrow(/Invalid --transport/);
     });
 
     it("should parse --port flag", () => {
@@ -235,9 +248,10 @@ describe("parseArgs", () => {
       expect(result.database?.pool?.max).toBe(20);
     });
 
-    it("should not set pool when pool-max is 0", () => {
-      const result = parseArgs(["--host", "localhost", "--pool-max", "0"]);
-      expect(result.database?.pool).toBeUndefined();
+    it("should reject --pool-max 0 fail-closed", () => {
+      expect(() =>
+        parseArgs(["--host", "localhost", "--pool-max", "0"]),
+      ).toThrow(/Invalid --pool-max: '0' \(expected positive integer\)/);
     });
 
     it("should combine multiple individual params into a complete config", () => {
@@ -286,6 +300,45 @@ describe("parseArgs", () => {
       expect(result.database?.host).toBe("docker-host.example.com");
     });
 
+    it("should use POSTGRES_URL when no connection flag is set", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:6543/urldb";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("url-host");
+      expect(result.database?.port).toBe(6543);
+      expect(result.database?.username).toBe("app");
+      expect(result.database?.database).toBe("urldb");
+    });
+
+    it("should prefer POSTGRES_URL over PGHOST / POSTGRES_USER", () => {
+      process.env["PGHOST"] = "ignored-host";
+      process.env["POSTGRES_USER"] = "ignored-user";
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("url-host");
+      expect(result.database?.username).toBe("app");
+    });
+
+    it("should let --postgres beat POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs(["--postgres", "postgres://cli:pw@cli-host:5432/clidb"]);
+      expect(result.database?.host).toBe("cli-host");
+      expect(result.database?.database).toBe("clidb");
+    });
+
+    it("should let an explicit --host beat POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs(["--host", "flag-host"]);
+      expect(result.database?.host).toBe("flag-host");
+      expect(result.database?.username).toBe("postgres");
+    });
+
+    it("should ignore a blank POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "   ";
+      process.env["POSTGRES_HOST"] = "fallback-host";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("fallback-host");
+    });
+
     it("should fall back to PGUSER", () => {
       process.env["PGHOST"] = "localhost";
       process.env["PGUSER"] = "pg_admin";
@@ -312,6 +365,17 @@ describe("parseArgs", () => {
       process.env["POSTGRES_PASSWORD"] = "docker-password";
       const result = parseArgs([]);
       expect(result.database?.password).toBe("docker-password");
+    });
+
+    it("should construct database config when only PGPORT or PGPASSWORD is set", () => {
+      process.env["PGPORT"] = "5433";
+      const portOnly = parseArgs([]);
+      expect(portOnly.database?.port).toBe(5433);
+      delete process.env["PGPORT"];
+
+      process.env["PGPASSWORD"] = "only-pw";
+      const pwOnly = parseArgs([]);
+      expect(pwOnly.database?.password).toBe("only-pw");
     });
 
     it("should fall back to PGDATABASE", () => {
@@ -346,6 +410,46 @@ describe("parseArgs", () => {
       const result = parseArgs([]);
       expect(result.database).toBeUndefined();
     });
+
+    it("should preserve standalone --pool-max in database config (L1)", () => {
+      const result = parseArgs(["--pool-max", "20"]);
+      expect(result.database?.pool?.max).toBe(20);
+    });
+
+    it("should reject combining --postgres with individual connection flags (M3)", () => {
+      expect(() =>
+        parseArgs([
+          "--postgres",
+          "postgres://u:p@host1:5432/db1",
+          "--host",
+          "host2",
+        ]),
+      ).toThrow(/Cannot combine --postgres/);
+    });
+
+    it("should accept empty string passwords and leading-dash passwords", () => {
+      const dbResult = parseArgs(["--host", "localhost", "--password", ""]);
+      expect(dbResult.database?.password).toBe("");
+      const urlEmptyPwResult = parseArgs([
+        "--postgres",
+        "postgres://user:@localhost:5432/db",
+      ]);
+      expect(urlEmptyPwResult.database?.password).toBe("");
+      const dashResult = parseArgs(["--host", "localhost", "--password", "-secret"]);
+      expect(dashResult.database?.password).toBe("-secret");
+      const ecoResult = parseArgs([
+        "--pgbouncer-host",
+        "localhost",
+        "--pgbouncer-password",
+        "",
+        "--patroni-url",
+        "https://patroni.example.com",
+        "--patroni-password",
+        "",
+      ]);
+      expect(ecoResult.ecosystem?.pgbouncer?.password).toBeUndefined();
+      expect(ecoResult.ecosystem?.patroni?.password).toBeUndefined();
+    });
   });
 
   // ===========================================================================
@@ -358,14 +462,9 @@ describe("parseArgs", () => {
       expect(result.toolFilter).toBe("core,jsonb");
     });
 
-    it("should parse -f short flag", () => {
-      const result = parseArgs(["-f", "core"]);
-      expect(result.toolFilter).toBe("core");
-    });
-
     it("should handle tool filter values that start with dash", () => {
       // Tool filter values can start with '-' (e.g., "-base,-extensions,+starter")
-      const result = parseArgs(["-f", "-base,-extensions,+starter"]);
+      const result = parseArgs(["--tool-filter", "-base,-extensions,+starter"]);
       expect(result.toolFilter).toBe("-base,-extensions,+starter");
     });
 
@@ -383,8 +482,12 @@ describe("parseArgs", () => {
 
     it("should prioritize CLI flag over env var", () => {
       process.env["POSTGRES_TOOL_FILTER"] = "env-filter";
-      const result = parseArgs(["-f", "cli-filter"]);
+      const result = parseArgs(["--tool-filter", "cli-filter"]);
       expect(result.toolFilter).toBe("cli-filter");
+    });
+
+    it("should reject blank --tool-filter values (M2)", () => {
+      expect(() => parseArgs(["--tool-filter", "   "])).toThrow(/--tool-filter/);
     });
   });
 
@@ -543,36 +646,38 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("--help and --version", () => {
-    it("should set shouldExit for --version", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should set shouldExit for --version and write to stdout", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--version"]);
       expect(result.shouldExit).toBe(true);
+      expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
 
-    it("should set shouldExit for -v", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const result = parseArgs(["-v"]);
+    it("should set shouldExit for -V", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const result = parseArgs(["-V"]);
       expect(result.shouldExit).toBe(true);
       spy.mockRestore();
     });
 
-    it("should set shouldExit for --help", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should set shouldExit for --help and write to stdout", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--help"]);
       expect(result.shouldExit).toBe(true);
+      expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
 
     it("should set shouldExit for -h", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["-h"]);
       expect(result.shouldExit).toBe(true);
       spy.mockRestore();
     });
 
     it("--version should return early without processing other flags", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--version", "--port", "9999"]);
       expect(result.shouldExit).toBe(true);
       // Port should not be set since --version causes early return
@@ -586,10 +691,13 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("unknown options", () => {
-    it("should exit on unknown options starting with dash", () => {
+    it("should exit on unknown options starting with dash and print help to stderr", () => {
       const consoleSpy = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
       const exitSpy = vi
         .spyOn(process, "exit")
         .mockImplementation(() => undefined as never);
@@ -597,8 +705,46 @@ describe("parseArgs", () => {
       parseArgs(["--unknown-flag"]);
 
       expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(stderrSpy).toHaveBeenCalled();
       consoleSpy.mockRestore();
+      stderrSpy.mockRestore();
       exitSpy.mockRestore();
+    });
+  });
+
+  describe("--opentelemetry and MCP_OPENTELEMETRY", () => {
+    it("should enable openTelemetry via --opentelemetry flag", () => {
+      const result = parseArgs(["--opentelemetry"]);
+      expect(result.openTelemetry).toBe(true);
+    });
+
+    it("should parse MCP_OPENTELEMETRY=true and MCP_OPENTELEMETRY=false", () => {
+      process.env["MCP_OPENTELEMETRY"] = "true";
+      expect(parseArgs([]).openTelemetry).toBe(true);
+      process.env["MCP_OPENTELEMETRY"] = "false";
+      expect(parseArgs([]).openTelemetry).toBe(false);
+    });
+
+    it("should fail closed on invalid MCP_OPENTELEMETRY value", () => {
+      process.env["MCP_OPENTELEMETRY"] = "yes-please";
+      expect(() => parseArgs([])).toThrow(/MCP_OPENTELEMETRY/);
+    });
+  });
+
+  describe("--metrics-export last-flag-wins", () => {
+    it("should clear metricsExport when --metrics-export false follows --metrics-export", () => {
+      const result = parseArgs(["--metrics-export", "--metrics-export", "false"]);
+      expect(result.metricsExport).toBeUndefined();
+    });
+
+    it("should clear metricsExport when --metrics-export false follows --metrics-export prometheus", () => {
+      const result = parseArgs([
+        "--metrics-export",
+        "prometheus",
+        "--metrics-export",
+        "false",
+      ]);
+      expect(result.metricsExport).toBeUndefined();
     });
   });
 
@@ -607,8 +753,8 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("printHelp", () => {
-    it("should output help text to stderr", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should output help text to stdout by default", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       printHelp();
       expect(spy).toHaveBeenCalled();
       const output = spy.mock.calls[0]?.[0] as string;
@@ -617,6 +763,27 @@ describe("parseArgs", () => {
       expect(output).toContain("--postgres");
       expect(output).toContain("--oauth-enabled");
       spy.mockRestore();
+    });
+
+    it("should document every mapped flag and ecosystem boolean flag", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      printHelp();
+      const output = spy.mock.calls[0]?.[0] as string;
+      spy.mockRestore();
+
+      const allFlags = [
+        ...STRING_RESULT_FLAGS.keys(),
+        ...INT_RESULT_FLAGS.keys(),
+        ...STRING_ACC_FLAGS.keys(),
+        ...INT_ACC_FLAGS.keys(),
+        "--pgbouncer-ssl",
+        "--patroni-allow-http",
+        "--patroni-allow-private-ips",
+        "--allow-pgbackrest-restore",
+      ];
+      for (const flag of allFlags) {
+        expect(output, `printHelp() missing flag ${flag}`).toContain(flag);
+      }
     });
   });
 });

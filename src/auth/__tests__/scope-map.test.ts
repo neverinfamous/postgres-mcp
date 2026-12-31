@@ -3,7 +3,11 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { getRequiredScope, getToolScopeMap } from "../../auth/scope-map.js";
+import {
+  getRequiredScope,
+  getToolScopeMap,
+  registerToolScopeMetadata,
+} from "../../auth/scope-map.js";
 import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
 import { TOOL_GROUP_SCOPES, TOOL_SCOPE_OVERRIDES } from "../../auth/scopes.js";
 import type { ToolGroup } from "../../types/index.js";
@@ -92,7 +96,15 @@ describe("Tool Scope Map", () => {
     }
   });
 
-  it("should default to read for unknown tools", () => {
-    expect(getRequiredScope("pg_nonexistent_tool")).toBe("read");
+  it("should fail closed to admin for unknown tools", () => {
+    expect(getRequiredScope("pg_nonexistent_tool")).toBe("admin");
+  });
+
+  it("should preserve admin floor for unmapped readOnlyHint tools in registerToolScopeMetadata", () => {
+    const toolName = "pg_unmapped_test_tool_xyz";
+    registerToolScopeMetadata([
+      { name: toolName, annotations: { readOnlyHint: true } },
+    ]);
+    expect(getRequiredScope(toolName)).toBe("admin");
   });
 });

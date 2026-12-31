@@ -1,6 +1,33 @@
 import { test as baseTest, expect } from "@playwright/test";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { startServer, stopServer } from "./helpers.js";
+
+function runDocker(args: string[]): void {
+  if (process.platform === "win32") {
+    execFileSync("wsl", ["--exec", "docker", ...args], { stdio: "ignore" });
+    return;
+  }
+  execFileSync("docker", args, { stdio: "ignore" });
+}
+
+function runPsql(
+  password: string,
+  database: string,
+  psqlArgs: string[],
+): void {
+  runDocker([
+    "exec",
+    "-e",
+    `PGPASSWORD=${password}`,
+    "postgres-server",
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    database,
+    ...psqlArgs,
+  ]);
+}
 
 type WorkerFixtures = {
   workerServer: { port: number; dbName: string };
@@ -11,56 +38,42 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
     async ({}, use, workerInfo) => {
       const workerIndex = workerInfo.workerIndex;
       const dbName = `postgres_mcp_test_w${workerIndex}`;
-      const port = 3000 + workerIndex;
+      const port = 3200 + workerIndex;
 
-      // Sanitize the password before interpolating into shell commands.
-      // Only allow safe characters to prevent shell injection via env variable.
+      // Validate password characters before embedding in pgUrl and docker exec args.
       const rawPassword = process.env["POSTGRES_PASSWORD"] ?? "postgres";
       if (!/^[\w.-]+$/.test(rawPassword)) {
         throw new Error(
-          "POSTGRES_PASSWORD contains unsafe characters for shell interpolation",
+          "POSTGRES_PASSWORD contains unsafe characters for URL embedding",
         );
       }
       const password = rawPassword;
 
-      // 1. Provision the database (via template clone)
+      // 1. Provision and seed a fresh per-worker database
       try {
         console.log(
           `[Worker ${workerIndex}] Provisioning database ${dbName}...`,
         );
 
-        // Terminate active connections to allow drop
-        try {
-          execSync(
-            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
-            { stdio: "ignore" },
-          );
-        } catch {}
+        runPsql(password, "postgres", [
+          "-c",
+          `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE);`,
+          "-c",
+          `CREATE DATABASE ${dbName};`,
+        ]);
 
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
-          { stdio: "ignore" },
-        );
-
-        // Create fresh clone template from postgres database
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "CREATE DATABASE ${dbName};"`,
-          { stdio: "ignore" },
-        );
-
-        // Seed it from the container's /tmp/ artifacts
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d ${dbName} -f /tmp/test-database.sql`,
-          { stdio: "ignore" },
-        );
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d ${dbName} -f /tmp/test-resources.sql`,
-          { stdio: "ignore" },
-        );
-      } catch (err: any) {
+        // [INVARIANT]: Requires /tmp/test-database.sql and /tmp/test-resources.sql copied by global-setup.ts (warns instead of throwing on failure).
+        runPsql(password, dbName, [
+          "-f",
+          "/tmp/test-database.sql",
+          "-f",
+          "/tmp/test-resources.sql",
+        ]);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
         console.error(
           `[Worker ${workerIndex}] Failed to provision database ${dbName}:`,
-          err.message,
+          message,
         );
         throw err;
       }
@@ -75,33 +88,30 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       process.env.MCP_TEST_DB = pgUrl;
       process.env.MCP_TEST_PORT = String(port);
 
-      // Tell Playwright wait for server
-      await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
-
-      // Yield the server configuration
-      await use({ port, dbName });
-
-      // 3. Teardown
-      console.log(
-        `[Worker ${workerIndex}] Tearing down MCP server on port ${port}...`,
-      );
-      stopServer(port);
-
       try {
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
-          { stdio: "ignore" },
+        await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
+
+        await use({ port, dbName });
+      } finally {
+        // 3. Teardown
+        console.log(
+          `[Worker ${workerIndex}] Tearing down MCP server on port ${port}...`,
         );
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
-          { stdio: "ignore" },
-        );
-      } catch {}
+        stopServer(port);
+
+        try {
+          runPsql(password, "postgres", [
+            "-c",
+            `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE);`,
+          ]);
+        } catch {
+          // Container may already be shutting down
+        }
+      }
     },
-    { scope: "worker", auto: true }, // Auto true ensures it starts eagerly when worker spawns
+    { scope: "worker", auto: true, timeout: 120_000 },
   ],
   baseURL: async ({ workerServer }, use) => {
-    // Magically override Playwright's base URL for tests so it connects to the isolated server
     await use(`http://127.0.0.1:${workerServer.port}`);
   },
 });

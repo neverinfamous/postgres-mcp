@@ -8,7 +8,6 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from sub-modules
 import {
   createVectorExtensionTool,
   createVectorAddColumnTool,
@@ -31,25 +30,19 @@ import {
   createVectorValidateTool,
 } from "./aggregate.js";
 
-// Cluster analysis
 import { createVectorClusterTool } from "./cluster.js";
 
-// Search & analysis operations
 import {
   createHybridSearchTool,
   createVectorPerformanceTool,
 } from "./search-advanced.js";
 
-// Index & utility management
 import {
   createVectorIndexOptimizeTool,
   createVectorDimensionReduceTool,
   createVectorEmbedTool,
 } from "./management.js";
 
-/**
- * Get all pgvector tools
- */
 export function getVectorTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createVectorExtensionTool(adapter),

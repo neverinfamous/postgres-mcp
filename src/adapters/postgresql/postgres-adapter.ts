@@ -12,13 +12,20 @@ import { DatabaseAdapter } from "../database-adapter.js";
 import {
   DEFAULT_CACHE_TTL_MS,
   type MetadataCache,
+  describeCacheKey,
   getCached,
+  getInvalidationEpoch,
   setCache,
   invalidateTableCache,
   invalidateSchemaCache,
-  invalidateCacheForDdl,
 } from "./adapter-cache.js";
 import { ConnectionPool } from "../../pool/connection-pool.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
+import {
+  executeOnTransactionConnection,
+  executePoolQuery,
+  executeReadOnlyPoolQuery as execReadOnlyPoolQuery,
+} from "./query-operations.js";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -31,18 +38,15 @@ import type {
   ResourceDefinition,
   PromptDefinition,
   ToolGroup,
+  EcosystemConfig,
 } from "../../types/index.js";
-import { ConnectionError, QueryError } from "../../types/index.js";
+import { ConnectionError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
+import { assertWriteAllowedInContext } from "../../codemode/readonly-context.js";
 import {
-  getSchemaInfo,
-  queryAllIndexes,
-  queryListTables,
-  queryDescribeTable,
-  queryListSchemas,
-  queryTableIndexes,
-  queryIsExtensionAvailable,
+  getSchemaInfo, queryAllIndexes, queryIndexesPage, queryListTables,
+  queryDescribeTable, queryListSchemas, queryTableIndexes, queryIsExtensionAvailable,
 } from "./schema-operations/index.js";
 import type { CacheHelpers } from "./schema-operations/index.js";
 import {
@@ -53,14 +57,20 @@ import {
   releaseSavepoint as txReleaseSavepoint,
   rollbackToSavepoint as txRollbackToSavepoint,
   cleanupTransaction as txCleanup,
+  getAuthorizedTransactionRecord,
+  reapExpiredTransactions,
+  rollbackAllTransactions,
+  DEFAULT_TX_IDLE_TIMEOUT_MS,
+  type TransactionRecord,
 } from "./transaction-operations.js";
-
 import {
   getSupportedPostgresToolGroups,
   buildPostgresToolDefinitions,
   buildPostgresResourceDefinitions,
   buildPostgresPromptDefinitions,
 } from "./tool-registry.js";
+import { closePgBouncerPool } from "./tools/pgbouncer/index.js";
+import { closePatroniTlsAgents } from "./tools/patroni/pinned-http.js";
 import type { BackupManager } from "../../audit/backup-manager.js";
 
 export class PostgresAdapter extends DatabaseAdapter {
@@ -69,43 +79,28 @@ export class PostgresAdapter extends DatabaseAdapter {
   readonly version = VERSION;
 
   private pool: ConnectionPool | null = null;
-  private activeTransactions = new Map<string, PoolClient>();
+  private activeTransactions = new Map<string, TransactionRecord>();
+  private txReaperTimer: NodeJS.Timeout | null = null;
   private backupManager: BackupManager | null = null;
-
-  // Performance optimization: cache tool definitions (immutable after creation)
+  private ecosystemConfig: EcosystemConfig | undefined;
+  private connectedDatabaseName = "postgres";
   private cachedToolDefinitions: ToolDefinition[] | null = null;
-
-  // Performance optimization: cache metadata with TTL
   private metadataCache: MetadataCache = new Map();
   private cacheTtlMs = DEFAULT_CACHE_TTL_MS;
 
-  /**
-   * Invalidate cached metadata for a specific table.
-   * Called after DDL operations that change table structure.
-   */
   invalidateTableCache(tableName: string, schemaName = "public"): void {
     invalidateTableCache(this.metadataCache, tableName, schemaName);
   }
 
-  /**
-   * Invalidate all schema-related metadata caches.
-   * Used when the specific affected table cannot be determined.
-   */
   invalidateSchemaCache(): void {
     invalidateSchemaCache(this.metadataCache);
   }
-
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
 
   async connect(config: DatabaseConfig): Promise<void> {
     if (this.connected) {
       logger.warn("Already connected");
       return;
     }
-
-    // Build pool configuration
     const poolConfig = {
       host: config.host ?? "localhost",
       port: config.port ?? 5432,
@@ -113,11 +108,11 @@ export class PostgresAdapter extends DatabaseAdapter {
       password: config.password ?? "",
       database: config.database ?? "postgres",
       pool: config.pool,
-      ssl: config.options?.ssl as boolean | undefined,
+      ssl: config.options?.ssl,
       statementTimeout: config.options?.statementTimeout,
       applicationName: config.options?.applicationName ?? "postgres-mcp",
     };
-
+    this.connectedDatabaseName = poolConfig.database;
     this.pool = new ConnectionPool(poolConfig);
 
     try {
@@ -130,27 +125,43 @@ export class PostgresAdapter extends DatabaseAdapter {
       });
     } catch (error: unknown) {
       this.pool = null;
-      throw new ConnectionError(`Failed to connect: ${String(error)}`);
+      throw new ConnectionError(`Failed to connect: ${sanitizeLogText(String(error))}`);
+    }
+  }
+
+  override getConnectedDatabaseName(): string {
+    return this.pool?.getDatabaseName() ?? this.connectedDatabaseName;
+  }
+
+  private syncTxReaperTimer(): void {
+    if (this.activeTransactions.size === 0) {
+      if (this.txReaperTimer !== null) {
+        clearInterval(this.txReaperTimer);
+        this.txReaperTimer = null;
+      }
+      return;
+    }
+    if (this.txReaperTimer === null) {
+      this.txReaperTimer = setInterval(() => {
+        void reapExpiredTransactions(this.activeTransactions).finally(() => {
+          this.syncTxReaperTimer();
+        });
+      }, Math.min(60_000, DEFAULT_TX_IDLE_TIMEOUT_MS));
+      this.txReaperTimer.unref();
     }
   }
 
   async disconnect(): Promise<void> {
+    if (this.txReaperTimer !== null) {
+      clearInterval(this.txReaperTimer);
+      this.txReaperTimer = null;
+    }
+    await closePgBouncerPool(this);
+    closePatroniTlsAgents();
     if (!this.connected || !this.pool) {
       return;
     }
-
-    // Close any active transactions
-    for (const [id, client] of this.activeTransactions) {
-      try {
-        await client.query("ROLLBACK");
-        client.release();
-        logger.warn(`Rolled back orphaned transaction: ${id}`);
-      } catch {
-        // Ignore errors during cleanup
-      }
-    }
-    this.activeTransactions.clear();
-
+    await rollbackAllTransactions(this.activeTransactions);
     await this.pool.shutdown();
     this.pool = null;
     this.connected = false;
@@ -159,73 +170,39 @@ export class PostgresAdapter extends DatabaseAdapter {
 
   async getHealth(): Promise<HealthStatus> {
     if (!this.pool) {
-      return {
-        connected: false,
-        error: "Not connected",
-      };
+      return { connected: false, error: "Not connected" };
     }
-
     return this.pool.checkHealth();
   }
 
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
+  async executeReadQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
+    this.validateQuery(sql, true);
+    return this.executeReadOnlyPoolQuery(sql, params);
+  }
 
-  async executeReadQuery(
+  async executeReadOnlyPoolQuery(
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
-    this.validateQuery(sql, true);
+    return execReadOnlyPoolQuery(this.pool, sql, params);
+  }
+
+  async executeWriteQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
+    assertWriteAllowedInContext("write query");
+    this.validateQuery(sql, false);
     return this.executeQuery(sql, params);
   }
 
-  async executeWriteQuery(
-    sql: string,
-    params?: unknown[],
-  ): Promise<QueryResult> {
-    this.validateQuery(sql, false);
-    const result = await this.executeQuery(sql, params);
-    // Invalidate metadata cache for DDL statements so subsequent
-    // describeTable / listTables calls return fresh results
-    invalidateCacheForDdl(this.metadataCache, sql);
-    return result;
-  }
-
   async executeQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
-    if (!this.pool) {
-      throw new ConnectionError("Not connected to database");
-    }
-
-    const startTime = Date.now();
-
-    try {
-      const result = await this.pool.query(sql, params);
-      const executionTimeMs = Date.now() - startTime;
-
-      return {
-        rows: result.rows,
-        rowsAffected: result.rowCount ?? undefined,
-        command: result.command,
-        executionTimeMs,
-        fields: result.fields?.map((f) => ({
-          name: f.name,
-          tableID: f.tableID,
-          columnID: f.columnID,
-          dataTypeID: f.dataTypeID,
-          dataTypeSize: f.dataTypeSize,
-          dataTypeModifier: f.dataTypeModifier,
-          format: f.format,
-        })),
-      };
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new QueryError(
-        `Query failed: ${message}`,
-        { sql },
-        error instanceof Error ? { cause: error } : undefined,
-      );
-    }
+    return executePoolQuery(
+      this.pool,
+      this.metadataCache,
+      (event) => {
+        this.notifySchemaChanged(event);
+      },
+      sql,
+      params,
+    );
   }
 
   /**
@@ -236,201 +213,143 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
-    const startTime = Date.now();
-
-    try {
-      const result = await client.query(sql, params);
-      const executionTimeMs = Date.now() - startTime;
-
-      return {
-        rows: result.rows as Record<string, unknown>[],
-        rowsAffected: result.rowCount ?? undefined,
-        command: result.command,
-        executionTimeMs,
-      };
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new QueryError(
-        `Query failed: ${message}`,
-        { sql },
-        error instanceof Error ? { cause: error } : undefined,
-      );
-    }
+    return executeOnTransactionConnection(
+      this.activeTransactions,
+      client,
+      sql,
+      params,
+    );
   }
 
-  // =========================================================================
-  // Transaction Support (delegated to transaction-operations.ts)
-  // =========================================================================
 
   async beginTransaction(
     isolationLevel?: string,
     readOnly?: boolean,
   ): Promise<string> {
-    return txBegin(
+    if (readOnly !== true) assertWriteAllowedInContext("beginTransaction");
+    const txId = await txBegin(
       this.pool,
       this.activeTransactions,
       isolationLevel,
       readOnly,
     );
+    this.syncTxReaperTimer();
+    return txId;
   }
 
+  // [INVARIANT]: Snapshot hadDdl/ddlTargets before txCommit removes the transaction record; notify only after commit succeeds.
   async commitTransaction(transactionId: string): Promise<void> {
-    return txCommit(this.activeTransactions, transactionId);
+    const rec = this.getTransactionRecord(transactionId);
+    const hadDdl = rec?.hasDdl === true;
+    const ddlTargets = rec?.ddlTargets ?? null;
+    if (rec?.readOnly !== true) {
+      assertWriteAllowedInContext("commitTransaction");
+    }
+    try {
+      await txCommit(this.activeTransactions, transactionId, this.metadataCache);
+      if (hadDdl) {
+        this.notifySchemaChanged({
+          targets:
+            ddlTargets === "all" || ddlTargets === null
+              ? "all"
+              : Array.from(ddlTargets.values()),
+        });
+      }
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
   async rollbackTransaction(transactionId: string): Promise<void> {
-    return txRollback(this.activeTransactions, transactionId);
+    try {
+      await txRollback(this.activeTransactions, transactionId);
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
-  async createSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
-    return txCreateSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+  async createSavepoint(transactionId: string, savepointName: string): Promise<void> {
+    return txCreateSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  async releaseSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
-    return txReleaseSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+  async releaseSavepoint(transactionId: string, savepointName: string): Promise<void> {
+    return txReleaseSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  async rollbackToSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
-    return txRollbackToSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+  async rollbackToSavepoint(transactionId: string, savepointName: string): Promise<void> {
+    return txRollbackToSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  /**
-   * Get connection for a transaction
-   */
+  getTransactionRecord(transactionId: string): TransactionRecord | undefined {
+    return getAuthorizedTransactionRecord(this.activeTransactions, transactionId);
+  }
+
   getTransactionConnection(transactionId: string): PoolClient | undefined {
-    return this.activeTransactions.get(transactionId);
+    return this.getTransactionRecord(transactionId)?.client;
   }
 
-  /**
-   * Get all active transaction IDs
-   * Used by code mode to track transactions started during execution
-   */
   getActiveTransactionIds(): string[] {
     return Array.from(this.activeTransactions.keys());
   }
 
-  /**
-   * Rollback and cleanup a specific transaction by ID
-   * Used for cleaning up orphaned transactions after code mode errors
-   */
   async cleanupTransaction(transactionId: string): Promise<boolean> {
-    return txCleanup(this.activeTransactions, transactionId);
+    try {
+      return await txCleanup(this.activeTransactions, transactionId);
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
-  // =========================================================================
-  // Schema Operations (delegated to schema-operations.ts)
-  // =========================================================================
+  private readonly cachedHelpers: CacheHelpers = {
+    getCached: (key: string) => getCached(this.metadataCache, key, this.cacheTtlMs),
+    setCache: (key: string, data: unknown) => {
+      setCache(this.metadataCache, key, data);
+    },
+    getInvalidationEpoch: () => getInvalidationEpoch(this.metadataCache),
+  };
 
-  /**
-   * Cache helpers object for schema operation functions
-   */
-  private get cacheHelpers(): CacheHelpers {
-    return {
-      getCached: (key: string) =>
-        getCached(this.metadataCache, key, this.cacheTtlMs),
-      setCache: (key: string, data: unknown) => {
-        setCache(this.metadataCache, key, data);
-      },
-    };
+  isTableCached(tableName: string, schemaName = "public"): boolean {
+    const entry = this.metadataCache.get(describeCacheKey(schemaName, tableName));
+    return entry !== undefined && Date.now() - entry.timestamp <= this.cacheTtlMs;
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    return getSchemaInfo(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+    return getSchemaInfo((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers);
   }
 
-  /**
-   * Get all indexes across all user tables in a single query
-   * Performance optimization: eliminates N+1 query pattern
-   * Public so it can be used by pg_get_indexes when no table is specified
-   */
-  async getAllIndexes(): Promise<IndexInfo[]> {
-    return queryAllIndexes(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+  async getAllIndexes(schema?: string): Promise<IndexInfo[]> {
+    return queryAllIndexes((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, schema);
+  }
+  async getIndexesPage(schema: string | undefined, limit: number): Promise<{ indexes: IndexInfo[]; totalCount: number }> {
+    return queryIndexesPage((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, schema, limit);
   }
 
   async listTables(): Promise<TableInfo[]> {
-    return queryListTables(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+    return queryListTables((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers);
   }
 
-  async describeTable(
-    tableName: string,
-    schemaName = "public",
-  ): Promise<TableInfo> {
-    return queryDescribeTable(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-      tableName,
-      schemaName,
-    );
+  async describeTable(tableName: string, schemaName = "public"): Promise<TableInfo> {
+    return queryDescribeTable((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, tableName, schemaName);
   }
 
   async listSchemas(): Promise<string[]> {
-    return queryListSchemas((sql, params) => this.executeQuery(sql, params));
+    return queryListSchemas((sql, params) => this.executeReadOnlyPoolQuery(sql, params));
   }
 
-  /**
-   * Get indexes for a table
-   */
-  async getTableIndexes(
-    tableName: string,
-    schemaName = "public",
-  ): Promise<IndexInfo[]> {
-    return queryTableIndexes(
-      (sql, params) => this.executeQuery(sql, params),
-      tableName,
-      schemaName,
-    );
+  async getTableIndexes(tableName: string, schemaName = "public"): Promise<IndexInfo[]> {
+    return queryTableIndexes((sql, params) => this.executeReadOnlyPoolQuery(sql, params), tableName, schemaName);
   }
 
-  /**
-   * Check if an extension is available
-   */
   async isExtensionAvailable(extensionName: string): Promise<boolean> {
-    return queryIsExtensionAvailable(
-      (sql, params) => this.executeQuery(sql, params),
-      extensionName,
-    );
+    return queryIsExtensionAvailable((sql, params) => this.executeReadOnlyPoolQuery(sql, params), extensionName);
   }
-
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
 
   getCapabilities(): AdapterCapabilities {
     return {
       json: true,
       fullTextSearch: true,
-      vector: true, // With pgvector extension
-      geospatial: true, // With PostGIS extension
+      vector: true,
+      geospatial: true,
       transactions: true,
       preparedStatements: true,
       connectionPooling: true,
@@ -445,50 +364,48 @@ export class PostgresAdapter extends DatabaseAdapter {
     return getSupportedPostgresToolGroups();
   }
 
-  // =========================================================================
-  // Tool/Resource/Prompt Registration
-  // =========================================================================
-
   getToolDefinitions(): ToolDefinition[] {
-    // Performance optimization: cache tool definitions (immutable after creation)
-    if (this.cachedToolDefinitions) {
-      return this.cachedToolDefinitions;
-    }
-
-    this.cachedToolDefinitions = buildPostgresToolDefinitions(
-      this,
-      this.backupManager,
-    );
-
+    this.cachedToolDefinitions ??= buildPostgresToolDefinitions(this, this.backupManager);
     return this.cachedToolDefinitions;
   }
 
+  private cachedResourceDefinitions: ResourceDefinition[] | null = null;
+  private cachedPromptDefinitions: PromptDefinition[] | null = null;
+
   getResourceDefinitions(): ResourceDefinition[] {
-    return buildPostgresResourceDefinitions(this);
+    this.cachedResourceDefinitions ??= buildPostgresResourceDefinitions(this);
+    return this.cachedResourceDefinitions;
   }
 
   getPromptDefinitions(): PromptDefinition[] {
-    return buildPostgresPromptDefinitions(this);
+    this.cachedPromptDefinitions ??= buildPostgresPromptDefinitions(this);
+    return this.cachedPromptDefinitions;
   }
 
-  // =========================================================================
-  // Helpers
-  // =========================================================================
-
-  /**
-   * Get the connection pool (for monitoring tools)
-   */
   getPool(): ConnectionPool | null {
     return this.pool;
   }
 
-  /**
-   * Set the backup manager reference for audit backup tools.
-   * Called by PostgresMcpServer after creating the BackupManager.
-   */
-  setBackupManager(manager: BackupManager): void {
+  setBackupManager(manager: BackupManager | null): void {
     this.backupManager = manager;
-    // Invalidate cached tool definitions so new tools are included
     this.cachedToolDefinitions = null;
+    this.cachedPromptDefinitions = null;
+  }
+
+  // [INVARIANT]: Invalidate cachedPromptDefinitions because pg_tool_index snapshots filtered tool definitions.
+  override setToolFilterPolicy(
+    enabledTools: ReadonlySet<string>,
+    forceReadonly = false,
+  ): void {
+    super.setToolFilterPolicy(enabledTools, forceReadonly);
+    this.cachedPromptDefinitions = null;
+  }
+
+  setEcosystemConfig(config: EcosystemConfig | undefined): void {
+    this.ecosystemConfig = config;
+  }
+
+  getEcosystemConfig(): EcosystemConfig | undefined {
+    return this.ecosystemConfig;
   }
 }

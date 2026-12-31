@@ -5,7 +5,7 @@
  */
 
 import { test, expect } from "./fixtures.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { createClient, callToolAndParse, expectSuccess } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
@@ -114,7 +114,7 @@ test.describe("Payload Contracts: Stats + Partitioning", () => {
     const response = JSON.parse((first as any).text);
     if (response.success === false) {
       expect(response.code).toBe("VALIDATION_ERROR");
-      expect(response.error).toContain("cannot exceed 100");
+      expect(response.error).toMatch(/cannot exceed 100|<=\s*100/i);
     } else {
       expect(response.success).toBe(true);
       expect(response.rows.length).toBeLessThanOrEqual(100);

@@ -1,0 +1,244 @@
+{
+  "title": "Postgres-MCP AI Token & Cost Efficiency",
+  "description": "Token consumption analytics (`gen_ai_usage_*`), resource payload throughput, weighted tokens per call, and frontier model live cost estimators for postgres-mcp.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "notify_list": [],
+  "template_variables": [
+    {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    },
+    {
+      "name": "tool",
+      "prefix": "tool",
+      "default": "*",
+      "available_values": []
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## Frontier Model Estimated Token Spend (Window USD)",
+        "background_color": "vivid_purple",
+        "font_size": "18",
+        "text_align": "left",
+        "vertical_align": "center",
+        "has_padding": true
+      },
+      "layout": { "x": 0, "y": 0, "width": 12, "height": 1 }
+    },
+    {
+      "definition": {
+        "title": "Claude Sonnet 5.5 ($3 / $15 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 3 + out * 15) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Claude Opus 5.5 ($15 / $75 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 15 + out * 75) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 2, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Claude Fable 5.2 ($0.80 / $4 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 0.8 + out * 4) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 4, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Gemini 4 Neon ($1.25 / $10 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 1.25 + out * 10) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Gemini 4 Carbon ($0.30 / $2.50 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 0.3 + out * 2.5) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 8, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "GPT-6.2 Astra ($2.50 / $10 per 1M)",
+        "type": "query_value",
+        "autoscale": false,
+        "precision": 4,
+        "custom_unit": "$",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp * 2.5 + out * 10) / 1000000)" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 10, "y": 1, "width": 2, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Weighted Avg Tokens / Call (Non-Diluted)",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "default_zero((inp + out) / (calls + 0.0000001))" }],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "calls", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 3, "width": 4, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Top Tools by Total Token Spend",
+        "type": "query_table",
+        "has_search_bar": "never",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "cell_display_mode": "bar", "formula": "top(toks, 15, 'sum', 'desc')" }],
+            "queries": [
+              { "data_source": "metrics", "name": "toks", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_tokens.count{$scope,$tool} by {tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 4, "y": 3, "width": 8, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Prompt vs Completion Token Throughput",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "Prompt Tokens", "formula": "inp" },
+              { "alias": "Completion Tokens", "formula": "out" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "inp", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 6, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "MCP Resource Reads & UTF-8 Byte Volume",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "Bytes Served", "formula": "bytes" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "bytes", "query": "sum:postgres_mcp.postgres_mcp_resource_read_bytes.count{$scope} by {resource}.as_count()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
+              { "alias": "Reads", "formula": "reads" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "reads", "query": "sum:postgres_mcp.postgres_mcp_resource_reads.count{$scope} by {resource}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 6, "width": 6, "height": 3 }
+    }
+  ]
+}

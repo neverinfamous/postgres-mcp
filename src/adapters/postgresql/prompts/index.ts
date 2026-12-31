@@ -1,8 +1,8 @@
 /**
  * PostgreSQL MCP Prompts
  *
- * AI-powered prompts for query building, schema design, and optimization.
- * 21 prompts total.
+ * AI-powered prompts for query building, schema design, optimization, and HA/ecosystem setup.
+ * 25 prompts total.
  */
 
 import type { PostgresAdapter } from "../postgres-adapter.js";
@@ -11,8 +11,11 @@ import type {
   RequestContext,
   ToolDefinition,
 } from "../../../types/index.js";
-
-// Import modular prompts
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  stripUnsafeControlChars,
+} from "../../../utils/log-sanitizer.js";
 import { createDatabaseHealthCheckPrompt } from "./health.js";
 import { createBackupStrategyPrompt } from "./backup.js";
 import { createIndexTuningPrompt } from "./index-tuning.js";
@@ -27,14 +30,45 @@ import { createSetupLtreePrompt } from "./ltree.js";
 import { createSetupPgcryptoPrompt } from "./pgcrypto.js";
 import { createSafeRestoreWorkflowPrompt } from "./safe-restore.js";
 import { createSetupDocstorePrompt } from "./docstore.js";
+import { createSetupReplicationPrompt } from "./setup-replication.js";
+import { createSetupPgBouncerPrompt } from "./setup-pgbouncer.js";
+import { createSetupPatroniPrompt } from "./setup-patroni.js";
+import { createSetupPgBackRestPrompt } from "./setup-pgbackrest.js";
 
-/**
- * Get all PostgreSQL prompts
- */
+const ALLOWED_QUERY_OPERATIONS = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "JOIN",
+  "CTE",
+]);
+
+// [BOUNDARY]: Strip and nonce-fence untrusted prompt args per request; empty returns "" to omit optional sections.
+function fencePromptArg(
+  raw: string,
+  nonce: string,
+  preserveWhitespace = false,
+  maxChars = 4096,
+): string {
+  if (raw.trim() === "") return "";
+  return fenceUntrustedContent(
+    stripUnsafeControlChars(raw, preserveWhitespace),
+    maxChars,
+    nonce,
+  );
+}
+
 export function getPostgresPrompts(
   adapter: PostgresAdapter,
 ): PromptDefinition[] {
-  const allToolDefinitions = adapter.getToolDefinitions();
+  const enabled =
+    typeof adapter.getEnabledToolNames === "function"
+      ? adapter.getEnabledToolNames()
+      : null;
+  const rawTools = adapter.getToolDefinitions();
+  const allToolDefinitions =
+    enabled !== null ? rawTools.filter((t) => enabled.has(t.name)) : rawTools;
   return [
     // Original prompts
     createQueryBuilderPrompt(),
@@ -44,14 +78,13 @@ export function getPostgresPrompts(
     createToolIndexPrompt(allToolDefinitions),
     createQuickQueryPrompt(),
     createQuickSchemaPrompt(),
-    // DBA and extension prompts
+    // DBA and extension setup prompts
     createDatabaseHealthCheckPrompt(),
     createBackupStrategyPrompt(),
     createIndexTuningPrompt(),
     createExtensionSetupPrompt(),
     createSetupPgvectorPrompt(),
     createSetupPostgisPrompt(),
-    // Extension setup prompts
     createSetupPgcronPrompt(),
     createSetupPartmanPrompt(),
     createSetupKcachePrompt(),
@@ -62,6 +95,11 @@ export function getPostgresPrompts(
     createSafeRestoreWorkflowPrompt(),
     // Document Store
     createSetupDocstorePrompt(),
+    // Replication & Ecosystem
+    createSetupReplicationPrompt(),
+    createSetupPgBouncerPrompt(),
+    createSetupPatroniPrompt(),
+    createSetupPgBackRestPrompt(),
   ];
 }
 
@@ -87,8 +125,13 @@ function createQueryBuilderPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const tables = args["tables"] ?? "";
-      const operation = args["operation"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const tables = fencePromptArg(args["tables"] ?? "", nonce);
+      const rawOperation = args["operation"] ?? "";
+      const opUpper = rawOperation.trim().toUpperCase();
+      const operation = ALLOWED_QUERY_OPERATIONS.has(opUpper)
+        ? opUpper
+        : fencePromptArg(rawOperation, nonce);
       return Promise.resolve(`Please construct a PostgreSQL query for the following requirements:
 
 **Tables:** ${tables}
@@ -100,7 +143,7 @@ Consider these PostgreSQL best practices:
 3. Use RETURNING clause for INSERT/UPDATE/DELETE when appropriate
 4. Consider using CTEs (WITH queries) for complex logic
 5. Add LIMIT for SELECT queries when full results aren't needed
-6. Use proper index hints if performance is critical
+6. Design supporting indexes and verify plans with \`EXPLAIN ANALYZE\` if performance is critical (PostgreSQL has no native SQL index hints without the \`pg_hint_plan\` extension)
 
 Please provide the SQL query with explanations for each part.`);
     },
@@ -127,8 +170,9 @@ function createSchemaDesignPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "";
-      const requirements = args["requirements"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const useCase = fencePromptArg(args["useCase"] ?? "", nonce);
+      const requirements = fencePromptArg(args["requirements"] ?? "", nonce);
       return Promise.resolve(`Please design a PostgreSQL database schema for the following use case:
 
 **Use Case:** ${useCase}
@@ -172,13 +216,12 @@ function createPerformanceAnalysisPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const query = args["query"] ?? "";
-      const context = args["context"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const query = fencePromptArg(args["query"] ?? "", nonce, true);
+      const context = fencePromptArg(args["context"] ?? "", nonce);
       return Promise.resolve(`Please analyze this PostgreSQL query for performance issues:
 
-\`\`\`sql
 ${query}
-\`\`\`
 ${context ? `\n**Context:** ${context}` : ""}
 
 Use these PostgreSQL tools to investigate:
@@ -213,8 +256,9 @@ function createMigrationPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const change = args["change"] ?? "";
-      const table = args["table"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const change = fencePromptArg(args["change"] ?? "", nonce);
+      const table = fencePromptArg(args["table"] ?? "", nonce);
       return Promise.resolve(`Please create a PostgreSQL migration plan for:
 
 **Change:** ${change}
@@ -239,6 +283,7 @@ Use PostgreSQL-specific features like:
 }
 
 function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
+  let cachedIndex: string | undefined;
   return {
     name: "pg_tool_index",
     description:
@@ -248,13 +293,16 @@ function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
       _args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      if (cachedIndex !== undefined) {
+        return Promise.resolve(cachedIndex);
+      }
       const grouped = new Map<string, { name: string; desc: string }[]>();
 
       for (const tool of tools) {
         const group = tool.group;
         const groupTools = grouped.get(group) ?? [];
         const firstSentence =
-          tool.description.split(".")[0] ?? tool.description;
+          tool.description.split(/\.\s+/)[0] ?? tool.description;
         groupTools.push({
           name: tool.name,
           desc: firstSentence,
@@ -277,7 +325,8 @@ function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
         lines.push("");
       }
 
-      return Promise.resolve(lines.join("\n"));
+      cachedIndex = lines.join("\n");
+      return Promise.resolve(cachedIndex);
     },
   };
 }
@@ -297,8 +346,9 @@ function createQuickQueryPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const action = args["action"] ?? "";
-      return Promise.resolve(`To "${action}" in PostgreSQL, use:
+      const nonce = createResponseFenceNonce();
+      const action = fencePromptArg(args["action"] ?? "", nonce);
+      return Promise.resolve(`To ${action} in PostgreSQL, use:
 
 **Tool:** \`pg_read_query\` for SELECT, \`pg_write_query\` for INSERT/UPDATE/DELETE
 

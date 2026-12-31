@@ -5,36 +5,34 @@
  * Compatible with db-mcp filtering syntax.
  *
  * Syntax:
- *   -group    → Disable all tools in a group
- *   +group    → Enable all tools in a group
+ *   -group    → Disable all tools in a group, meta-group, or preset (`readonly`, `all`)
+ *   +group    → Enable all tools in a group, meta-group, or preset (`readonly`, `all`)
  *   -tool     → Disable a specific tool
  *   +tool     → Enable a specific tool (after group disable)
  */
 
 import type {
   ToolGroup,
+  MetaGroup,
   ToolFilterConfig,
   ToolDefinition,
 } from "../types/index.js";
+import { ValidationError } from "../types/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  SCOPES,
+  TOOL_GROUP_SCOPES,
+  TOOL_SCOPE_OVERRIDES,
+} from "../auth/scopes.js";
 
-/**
- * Cached list of all tool names
- * Lazy-initialized since TOOL_GROUPS is immutable
- */
 let cachedAllToolNames: string[] | null = null;
-
-/**
- * Reverse lookup map: tool name -> group
- * Lazy-initialized for O(1) tool group lookups
- */
 let toolToGroupMap: Map<string, ToolGroup> | null = null;
 
 /**
- * Default tool groups and their member tools.
- * This serves as the canonical mapping of tools to groups.
+ * Canonical tool groups (`TOOL_GROUPS`) and meta-groups (`META_GROUPS`) re-exported from `tool-constants.ts`.
  */
-export { TOOL_GROUPS } from "./tool-constants.js";
-import { TOOL_GROUPS } from "./tool-constants.js";
+export { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
+import { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
 
 /**
  * Get all tool names from all groups (cached)
@@ -43,8 +41,7 @@ export function getAllToolNames(): string[] {
   if (cachedAllToolNames) {
     return cachedAllToolNames;
   }
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
-  cachedAllToolNames = groups.flatMap((group) => TOOL_GROUPS[group]);
+  cachedAllToolNames = Object.values(TOOL_GROUPS).flat();
   return cachedAllToolNames;
 }
 
@@ -57,9 +54,9 @@ function getToolToGroupMap(): Map<string, ToolGroup> {
   }
 
   toolToGroupMap = new Map<string, ToolGroup>();
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
-  for (const group of groups) {
-    for (const tool of TOOL_GROUPS[group]) {
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (!isToolGroup(group)) continue;
+    for (const tool of tools) {
       toolToGroupMap.set(tool, group);
     }
   }
@@ -79,11 +76,8 @@ export function getToolGroup(toolName: string): ToolGroup | undefined {
  */
 export function getEnabledGroups(enabledTools: Set<string>): Set<ToolGroup> {
   const groups = new Set<ToolGroup>();
-  for (const [group, tools] of Object.entries(TOOL_GROUPS) as [
-    ToolGroup,
-    string[],
-  ][]) {
-    if (tools.some((tool) => enabledTools.has(tool))) {
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (isToolGroup(group) && tools.some((tool) => enabledTools.has(tool))) {
       groups.add(group);
     }
   }
@@ -94,27 +88,147 @@ export function getEnabledGroups(enabledTools: Set<string>): Set<ToolGroup> {
  * Check if a name is a valid tool group
  */
 export function isToolGroup(name: string): name is ToolGroup {
-  return name in TOOL_GROUPS;
+  return Object.hasOwn(TOOL_GROUPS, name);
 }
 
 /**
- * Parse a tool filter string into structured rules
+ * Check if a name is a valid workload meta-group
+ */
+export function isMetaGroup(name: string): name is MetaGroup {
+  return Object.hasOwn(META_GROUPS, name);
+}
+
+let cachedReadonlyPresetTools: readonly string[] | null = null;
+let cachedAllToolSet: ReadonlySet<string> | null = null;
+
+function getReadonlyPresetTools(): readonly string[] {
+  if (cachedReadonlyPresetTools !== null) {
+    return cachedReadonlyPresetTools;
+  }
+  // [INVARIANT]: Static preset runs before runtime tool registration (and avoids
+  // a circular import with `auth/scope-map.ts`); runtime OAuth enforcement always
+  // applies the monotonic annotation floor via `scope-map.ts`.
+  const readonlyTools: string[] = [];
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (!isToolGroup(group)) continue;
+    const groupScope = TOOL_GROUP_SCOPES[group];
+    for (const toolName of tools) {
+      const effectiveScope = Object.hasOwn(TOOL_SCOPE_OVERRIDES, toolName)
+        ? TOOL_SCOPE_OVERRIDES[toolName]
+        : groupScope;
+      if (effectiveScope === SCOPES.READ) {
+        readonlyTools.push(toolName);
+      }
+    }
+  }
+  cachedReadonlyPresetTools = readonlyTools;
+  return readonlyTools;
+}
+
+function resolveFilterTargets(
+  target: string,
+  allToolSet: ReadonlySet<string>,
+): { targets: readonly string[]; isGroup: boolean; isReadonlyPreset: boolean } {
+  if (isMetaGroup(target)) {
+    const metaTools = META_GROUPS[target].flatMap((g) => TOOL_GROUPS[g]);
+    return { targets: metaTools, isGroup: true, isReadonlyPreset: false };
+  }
+  if (target === "readonly") {
+    return {
+      targets: getReadonlyPresetTools(),
+      isGroup: true,
+      isReadonlyPreset: true,
+    };
+  }
+  if (isToolGroup(target)) {
+    return {
+      targets: TOOL_GROUPS[target],
+      isGroup: true,
+      isReadonlyPreset: false,
+    };
+  }
+  if (allToolSet.has(target)) {
+    return { targets: [target], isGroup: false, isReadonlyPreset: false };
+  }
+  throw new ValidationError(
+    `Unknown tool, group, or preset in tool filter: '${sanitizeLogText(target)}'`,
+  );
+}
+
+/** Apply a single parsed filter token (+/-/unprefixed group, meta-group, tool, `readonly`, or `all`). */
+function applyFilterPart(
+  part: string,
+  allTools: readonly string[],
+  allToolSet: ReadonlySet<string>,
+  enabledTools: Set<string>,
+  rules: ToolFilterConfig["rules"],
+): boolean {
+  let isInclude = true;
+  let isExclude = false;
+  let target = part;
+
+  if (part.startsWith("+")) {
+    isInclude = true;
+    target = part.substring(1);
+  } else if (part.startsWith("-")) {
+    isInclude = false;
+    isExclude = true;
+    target = part.substring(1);
+  }
+
+  if (target === "all") {
+    rules.push({
+      type: isInclude ? "include" : "exclude",
+      target: "all",
+      isGroup: true,
+    });
+    if (isExclude) {
+      enabledTools.clear();
+    } else {
+      for (const tool of allTools) enabledTools.add(tool);
+    }
+    return false;
+  }
+
+  const resolved = resolveFilterTargets(target, allToolSet);
+  rules.push({
+    type: isInclude ? "include" : "exclude",
+    target,
+    isGroup: resolved.isGroup,
+  });
+
+  for (const tool of resolved.targets) {
+    if (isExclude) {
+      enabledTools.delete(tool);
+    } else {
+      enabledTools.add(tool);
+    }
+  }
+  return isInclude && resolved.isReadonlyPreset;
+}
+
+/**
+ * Parse a tool filter string into structured rules.
  *
- * @param filterString - The filter string (e.g., "starter" or "-vector,-postgis,+pg_vector_search")
- * @returns Parsed filter configuration
+ * Fail-closed guarantees:
+ * - Unknown tool, group, or preset names throw `ValidationError`.
+ * - Whitelist filters NEVER auto-inject `pg_execute_code` unless `codemode` or `+pg_execute_code` is explicitly requested.
+ * - `readonly` preset enables only read-only tools and sets `forceReadonlyCodeMode: true`.
  */
 export function parseToolFilter(
   filterString: string | undefined,
 ): ToolFilterConfig {
   const allTools = getAllToolNames();
-  const enabledTools = new Set<string>(allTools);
+  cachedAllToolSet ??= new Set<string>(allTools);
+  const allToolSet = cachedAllToolSet;
 
   if (!filterString || filterString.trim() === "") {
-    return {
-      raw: "",
-      rules: [],
-      enabledTools,
-    };
+    return { raw: "", rules: [], enabledTools: new Set<string>(allTools) };
+  }
+  if (filterString.length > 16_384) {
+    throw new ValidationError(
+      "Tool filter string exceeds maximum length (16384 characters)",
+    );
   }
 
   const rules: ToolFilterConfig["rules"] = [];
@@ -122,99 +236,36 @@ export function parseToolFilter(
     .split(",")
     .map((p) => p.trim())
     .filter((p) => p);
-
-  if (parts.length === 0) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
+  if (parts.length > 512) {
+    throw new ValidationError(
+      "Tool filter exceeds maximum rule count (512 rules)",
+    );
   }
 
-  // If first rule is exclusion (-), start with ALL tools
-  // If first rule is inclusion (+) or no prefix, start with NO tools (whitelist mode)
   const firstPart = parts[0];
   if (!firstPart) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
-  }
-  const startsWithExclude = firstPart.startsWith("-");
-
-  if (!startsWithExclude) {
-    enabledTools.clear();
-  }
-
-  for (const part of parts) {
-    if (!part) continue;
-
-    let isInclude = true; // Default to include
-    let isExclude = false;
-    let target = part;
-
-    if (part.startsWith("+")) {
-      isInclude = true;
-      target = part.substring(1);
-    } else if (part.startsWith("-")) {
-      isInclude = false;
-      isExclude = true;
-      target = part.substring(1);
-    }
-
-    // Special case: 'all'
-    if (target === "all") {
-      if (isExclude) {
-        enabledTools.clear();
-      } else {
-        for (const tool of allTools) {
-          enabledTools.add(tool);
-        }
-      }
-      continue;
-    }
-
-    const targetIsGroup = isToolGroup(target);
-
-    rules.push({
-      type: isInclude ? "include" : "exclude",
-      target,
-      isGroup: targetIsGroup,
-    });
-
-    if (targetIsGroup) {
-      const groupTools = TOOL_GROUPS[target as ToolGroup];
-      if (isExclude) {
-        for (const tool of groupTools) {
-          enabledTools.delete(tool);
-        }
-      } else {
-        for (const tool of groupTools) {
-          enabledTools.add(tool);
-        }
-      }
-    } else {
-      // Individual tool
-      if (isExclude) {
-        enabledTools.delete(target);
-      } else {
-        enabledTools.add(target);
-      }
-    }
-  }
-
-  // Auto-inject codemode tools (pg_execute_code) in whitelist mode only.
-  // In blacklist mode (starts with -), codemode is already in the initial set
-  // and user exclusions are respected. In whitelist mode, raw group filters
-  // (e.g., "core") would otherwise miss codemode — every meta-group includes it.
-  if (!startsWithExclude && enabledTools.size > 0) {
-    const codemodeExplicitlyExcluded = parts.some(
-      (p) => p === "-codemode" || p === "-pg_execute_code",
+    throw new ValidationError(
+      "Invalid tool filter: expected at least one non-empty rule",
     );
-    if (!codemodeExplicitlyExcluded) {
-      for (const tool of TOOL_GROUPS.codemode) {
-        enabledTools.add(tool);
+  }
+
+  const startsWithExclude = firstPart.startsWith("-");
+  const enabledTools = startsWithExclude
+    ? new Set<string>(allTools)
+    : new Set<string>();
+
+  let forceReadonlyCodeMode = false;
+  for (const part of parts) {
+    if (part) {
+      const enabledReadonly = applyFilterPart(
+        part,
+        allTools,
+        allToolSet,
+        enabledTools,
+        rules,
+      );
+      if (enabledReadonly) {
+        forceReadonlyCodeMode = true;
       }
     }
   }
@@ -223,6 +274,7 @@ export function parseToolFilter(
     raw: filterString,
     rules,
     enabledTools,
+    ...(forceReadonlyCodeMode ? { forceReadonlyCodeMode: true } : {}),
   };
 }
 
@@ -236,14 +288,17 @@ export function filterTools(
   return tools.filter((tool) => config.enabledTools.has(tool.name));
 }
 
+function nonEmptyEnv(name: string): string | undefined {
+  const value = process.env[name];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
 /**
- * Get the tool filter from environment variable
+ * Get the tool filter from env (`POSTGRES_TOOL_FILTER` > `MCP_TOOL_FILTER`).
  */
 export function getToolFilterFromEnv(): ToolFilterConfig {
   const filterString =
-    process.env["POSTGRES_TOOL_FILTER"] ??
-    process.env["MCP_TOOL_FILTER"] ??
-    process.env["TOOL_FILTER"];
+    nonEmptyEnv("POSTGRES_TOOL_FILTER") ?? nonEmptyEnv("MCP_TOOL_FILTER");
   return parseToolFilter(filterString);
 }
 
@@ -271,7 +326,6 @@ export function getFilterSummary(config: ToolFilterConfig): string {
     }
   }
 
-  // Show per-group breakdown
   lines.push(`  By group:`);
   for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
     const enabled = tools.filter((t) => config.enabledTools.has(t)).length;

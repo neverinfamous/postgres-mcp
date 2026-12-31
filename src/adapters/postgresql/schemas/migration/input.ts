@@ -5,11 +5,8 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-
-// =============================================================================
-// Migration Tracking Input Schemas
-// =============================================================================
 
 /**
  * pg_migration_init input
@@ -61,12 +58,20 @@ const MigrationRecordParseSchema = z.object({
   schema: z.string().optional(),
   version: z
     .string()
+    .refine((v) => v.trim().length > 0, {
+      error: "version must not be empty or whitespace-only",
+    })
     .describe("Version identifier (e.g., '1.0.0', '2024-01-15-add-users')"),
   description: z
     .string()
     .optional()
     .describe("Human-readable description of the migration"),
-  migrationSql: z.string().describe("The DDL/SQL statements applied"),
+  migrationSql: z
+    .string()
+    .refine((v) => v.trim().length > 0, {
+      error: "migrationSql must not be empty or whitespace-only",
+    })
+    .describe("The DDL/SQL statements applied"),
   rollbackSql: z.string().optional().describe("SQL to reverse this migration"),
   sourceSystem: z
     .string()
@@ -79,13 +84,11 @@ const MigrationRecordParseSchema = z.object({
 });
 
 export const MigrationRecordSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
-    if (obj["migrationSql"] === undefined) {
-      if (obj["sql"] !== undefined) return { ...obj, migrationSql: obj["sql"] };
-      if (obj["query"] !== undefined)
-        return { ...obj, migrationSql: obj["query"] };
-    }
+  if (isRecord(input) && input["migrationSql"] === undefined) {
+    if (input["sql"] !== undefined)
+      return { ...input, migrationSql: input["sql"] };
+    if (input["query"] !== undefined)
+      return { ...input, migrationSql: input["query"] };
   }
   return input;
 }, MigrationRecordParseSchema);
@@ -96,7 +99,6 @@ export const MigrationRecordSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationApplySchemaBase = MigrationRecordSchemaBase;
 
-// Internal parse schema — version and migrationSql are required
 export const MigrationApplySchema = MigrationRecordSchema;
 
 /**
@@ -125,7 +127,16 @@ export const MigrationRollbackSchemaBase = z.object({
 
 export const MigrationRollbackSchema = z.object({
   schema: z.string().optional(),
-  id: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+  id: z.preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int()
+      .min(1)
+      .max(2_147_483_647)
+      .refine(Number.isSafeInteger)
+      .optional(),
+  ),
   version: z.string().optional(),
   dryRun: z.boolean().optional(),
 });
@@ -150,14 +161,20 @@ export const MigrationHistorySchemaBase = z.object({
     .describe("Offset for pagination (default: 0)"),
 });
 
-// Internal parse schema — coerces limit/offset types to prevent Zod leaks
+// Handler parse schema — strictly coerces stringified limit/offset and restricts status enum (paired with MigrationHistorySchemaBase)
 export const MigrationHistorySchema = z
   .object({
     schema: z.string().optional(),
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
     sourceSystem: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
-    offset: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(10_000).optional(),
+    ),
+    offset: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(0).max(100_000).optional(),
+    ),
   })
   .default({});
 

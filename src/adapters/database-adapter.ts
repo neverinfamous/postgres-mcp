@@ -5,7 +5,7 @@
  * Provides a consistent interface for database operations.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   DatabaseType,
   DatabaseConfig,
@@ -19,13 +19,14 @@ import type {
   PromptDefinition,
   RequestContext,
   ToolGroup,
+  SchemaChangeEvent,
 } from "../types/index.js";
 import {
   registerAdapterTools,
   registerAdapterResources,
   registerAdapterPrompts,
 } from "./mcp-registry.js";
-import type { AuditInterceptor } from "../audit/index.js";
+import type { AuditInterceptor, AuditLogger } from "../audit/index.js";
 import { validateQuery as doValidateQuery } from "../utils/query-validation.js";
 
 /**
@@ -44,14 +45,45 @@ export abstract class DatabaseAdapter {
   /** Connection state */
   protected connected = false;
 
-  /** Optional audit interceptor for write/admin tools */
+  /** Optional audit interceptor for tool invocations (write/admin always; read with --audit-reads) */
   private auditInterceptor: AuditInterceptor | null = null;
 
+  /** Optional audit logger instance for admin audit search tool */
+  private auditLogger: AuditLogger | null = null;
+
+  /** Configured ALLOWED_IO_ROOTS sandbox boundaries for host file operations */
+  private allowedIoRoots: readonly string[] | undefined = undefined;
+
+  /** Active enabled tool names when registered under a tool filter */
+  private enabledToolNames: ReadonlySet<string> | null = null;
+
+  /** Whether active tool filter forces Code Mode to run strictly readonly */
+  private forceReadonlyCodeMode = false;
+
+  /** Optional listener invoked when DDL mutations modify database schema */
+  private schemaChangeListener: ((event: SchemaChangeEvent) => void) | null =
+    null;
+
   /**
-   * Set the audit interceptor for write/admin tool logging.
+   * Register a callback invoked after committed DDL mutations (for MCP `resources/subscribe`).
+   */
+  setSchemaChangeListener(
+    listener: ((event: SchemaChangeEvent) => void) | null,
+  ): void {
+    this.schemaChangeListener = listener;
+  }
+
+  protected notifySchemaChanged(
+    event: SchemaChangeEvent = { targets: "all" },
+  ): void {
+    this.schemaChangeListener?.(event);
+  }
+
+  /**
+   * Set the audit interceptor for tool invocation logging (write/admin always; read with --audit-reads).
    * Called by PostgresMcpServer when audit is enabled.
    */
-  setAuditInterceptor(interceptor: AuditInterceptor): void {
+  setAuditInterceptor(interceptor: AuditInterceptor | null): void {
     this.auditInterceptor = interceptor;
   }
 
@@ -63,9 +95,45 @@ export abstract class DatabaseAdapter {
     return this.auditInterceptor;
   }
 
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
+  setAuditLogger(auditLogger: AuditLogger | null): void {
+    this.auditLogger = auditLogger;
+  }
+
+  getAuditLogger(): AuditLogger | null {
+    return this.auditLogger;
+  }
+
+  setAllowedIoRoots(roots: readonly string[] | undefined): void {
+    this.allowedIoRoots = roots;
+  }
+
+  getAllowedIoRoots(): readonly string[] | undefined {
+    return this.allowedIoRoots;
+  }
+
+  /**
+   * Record active tool filter policy so Code Mode `PgApi` honors tool filters.
+   */
+  setToolFilterPolicy(
+    enabledTools: ReadonlySet<string>,
+    forceReadonly = false,
+  ): void {
+    this.enabledToolNames = enabledTools;
+    this.forceReadonlyCodeMode = forceReadonly;
+  }
+
+  getEnabledToolNames(): ReadonlySet<string> | null {
+    return this.enabledToolNames;
+  }
+
+  isCodeModeForcedReadonly(): boolean {
+    return this.forceReadonlyCodeMode;
+  }
+
+  getConnectedDatabaseName(): string | undefined {
+    return undefined;
+  }
+
 
   /**
    * Connect to the database
@@ -90,9 +158,6 @@ export abstract class DatabaseAdapter {
    */
   abstract getHealth(): Promise<HealthStatus>;
 
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
 
   /**
    * Execute a read-only query (SELECT)
@@ -121,9 +186,6 @@ export abstract class DatabaseAdapter {
    */
   abstract executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 
-  // =========================================================================
-  // Schema Operations
-  // =========================================================================
 
   /**
    * Get full database schema information
@@ -138,17 +200,18 @@ export abstract class DatabaseAdapter {
   /**
    * Describe a specific table's structure
    * @param tableName - Name of the table
+   * @param schemaName - Optional schema name
    */
-  abstract describeTable(tableName: string): Promise<TableInfo>;
+  abstract describeTable(
+    tableName: string,
+    schemaName?: string,
+  ): Promise<TableInfo>;
 
   /**
    * List available schemas/databases
    */
   abstract listSchemas(): Promise<string[]>;
 
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
 
   /**
    * Get adapter capabilities
@@ -160,9 +223,6 @@ export abstract class DatabaseAdapter {
    */
   abstract getSupportedToolGroups(): ToolGroup[];
 
-  // =========================================================================
-  // MCP Registration
-  // =========================================================================
 
   /**
    * Get all tool definitions for this adapter
@@ -185,6 +245,7 @@ export abstract class DatabaseAdapter {
    * @param enabledTools - Set of enabled tool names (from filtering)
    */
   registerTools(server: McpServer, enabledTools: Set<string>): void {
+    this.enabledToolNames ??= enabledTools;
     registerAdapterTools(this, server, enabledTools);
   }
 
@@ -203,10 +264,11 @@ export abstract class DatabaseAdapter {
   }
 
   /**
-   * Validate full query for safety (SQL statement injection prevention)
-   * Note: This intentionally uses a less restrictive blocklist than
-   * `where-clause.ts` because full queries legitimately contain constructs
-   * (like UNION, SELECT, file ops) that are dangerous in a WHERE fragment.
+   * Validate full query for safety (SQL statement injection prevention).
+   * Delegates to lexical `pg-sql-classifier` validation in `query-validation.ts`,
+   * permitting full-query constructs like `UNION` and `SELECT` disallowed in
+   * `where-clause.ts` while rejecting `COPY ... PROGRAM` (default-deny, opt-in via
+   * `ALLOW_COPY_PROGRAM=true`) and (in read-only mode) server-file/network/locking/DoS functions.
    * Parameterized queries provide the primary defense against data-level injection.
    *
    * @param sql - SQL query to validate

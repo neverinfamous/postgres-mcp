@@ -52,15 +52,11 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query for limit truncation
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 2 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.child1", depth: 2 },
-          { id: 2, path: "root.child1.grandchild", depth: 3 },
+          { id: 1, path: "root.child1", depth: 2, _total_count: 2 },
+          { id: 2, path: "root.child1.grandchild", depth: 3, _total_count: 2 },
         ],
       });
 
@@ -142,14 +138,11 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       // Mock COUNT query for truncation
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 15 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.a" },
-          { id: 2, path: "root.b" },
+          { id: 1, path: "root.a", _total_count: 15 },
+          { id: 2, path: "root.b", _total_count: 15 },
         ],
       });
 
@@ -344,15 +337,11 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 2 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.products.electronics", depth: 3 },
-          { id: 2, path: "root.products.clothing", depth: 3 },
+          { id: 1, path: "root.products.electronics", depth: 3, _total_count: 2 },
+          { id: 2, path: "root.products.clothing", depth: 3, _total_count: 2 },
         ],
       });
 
@@ -448,13 +437,9 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query for truncation
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 20 }],
-      });
-      // Mock actual query
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ id: 1, path: "root.a" }],
+        rows: [{ id: 1, path: "root.a", _total_count: 20 }],
       });
 
       const tool = findTool("pg_ltree_match");
@@ -631,7 +616,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ exists: false }] })
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_ltree_create_index");
@@ -656,7 +641,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: true }],
+        rows: [{ relkind: "i" }],
       });
 
       const tool = findTool("pg_ltree_create_index");
@@ -672,13 +657,34 @@ describe("Ltree Tools", () => {
       expect(result.alreadyExists).toBe(true);
     });
 
+    it("should fail closed with RELATION_CONFLICT when non-index relation collides", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ udt_name: "ltree" }],
+      });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r" }],
+      });
+
+      const tool = findTool("pg_ltree_create_index");
+      const result = (await tool!.handler(
+        {
+          table: "categories",
+          column: "path",
+        },
+        mockContext,
+      )) as { success: boolean; code: string };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("RELATION_CONFLICT");
+    });
+
     it("should use custom index name when provided", async () => {
       // Mock column type check
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ exists: false }] })
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_ltree_create_index");
@@ -938,12 +944,9 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 50 }],
-      });
-      mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.a", depth: 2 },
-          { id: 2, path: "root.b", depth: 2 },
+          { id: 1, path: "root.a", depth: 2, _total_count: 50 },
+          { id: 2, path: "root.b", depth: 2, _total_count: 50 },
         ],
       });
 
@@ -1222,7 +1225,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: false }],
+        rows: [],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ indexname: "existing_gist_idx" }],
@@ -1248,7 +1251,7 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: false }],
+        rows: [],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
       mockAdapter.executeQuery.mockRejectedValueOnce(
@@ -1277,5 +1280,51 @@ describe("Ltree Tools", () => {
     expect(toolNames).toContain("pg_ltree_list_columns");
     expect(toolNames).toContain("pg_ltree_convert_column");
     expect(toolNames).toContain("pg_ltree_create_index");
+  });
+
+  it("enforces safe int bounds, min(1) lca, and undefined-safe alias fallback", async () => {
+    const queryTool = findTool("pg_ltree_query")!;
+    const overLimit = (await queryTool.handler(
+      { table: "t", column: "p", path: "a", limit: 10_001 },
+      mockContext,
+    )) as { success: boolean };
+    expect(overLimit.success).toBe(false);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ udt_name: "ltree" }] })
+      .mockResolvedValueOnce({ rows: [{ path: "Top" }] });
+    const aliasFallback = (await queryTool.handler(
+      { table: "t", column: "p", path: undefined, pattern: "Top.*" },
+      mockContext,
+    )) as { success: boolean };
+    expect(aliasFallback.success).toBe(true);
+
+    const matchTool = findTool("pg_ltree_match")!;
+    const matchOver = (await matchTool.handler(
+      { table: "t", column: "p", pattern: "*", limit: 999_999_999_999 },
+      mockContext,
+    )) as { success: boolean };
+    expect(matchOver.success).toBe(false);
+
+    const subpathTool = findTool("pg_ltree_subpath")!;
+    for (const badArgs of [
+      { path: "a.b.c", offset: 1.5 },
+      { path: "a.b.c", offset: 0, length: 1e20 },
+      { path: "a.b.c", offset: 1, end: "abc" },
+      { path: "a.b.c", offset: 1, end: null },
+      { path: "a.b.c", offset: 1, end: Number.NaN },
+      { path: "a.b.c", offset: 1, end: Number.POSITIVE_INFINITY },
+    ]) {
+      const res = (await subpathTool.handler(badArgs, mockContext)) as {
+        success: boolean;
+      };
+      expect(res.success).toBe(false);
+    }
+
+    const lcaTool = findTool("pg_ltree_lca")!;
+    const emptyLca = (await lcaTool.handler({ paths: [] }, mockContext)) as {
+      success: boolean;
+    };
+    expect(emptyLca.success).toBe(false);
   });
 });

@@ -11,7 +11,19 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  asOptionalString,
+  asString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
+import {
+  fenceTableCommentList,
+  fenceTableInfo,
+} from "../../metadata-fencing.js";
+import { ValidationError } from "../../../../types/index.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { buildCreateTableColumnDefs } from "./table-ddl-builders.js";
 import {
   ListTablesSchemaBase,
   ListTablesSchema,
@@ -27,6 +39,9 @@ import {
   TableDescribeOutputSchema,
   TableOperationOutputSchema,
 } from "./schemas/index.js";
+
+// [BOUNDARY]: Hard egress ceiling for pg_list_tables when limit is 0 (matches resolveIndexLimit/resolveCatalogLimit).
+const MAX_LIST_TABLES_LIMIT = 10_000;
 
 /**
  * List all tables in the database
@@ -45,41 +60,42 @@ export function createListTablesTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { schema, limit, exclude } = ListTablesSchema.parse(params);
 
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            throw new Error(`schema "${schema}" does not exist`);
-          }
-        }
-
         let tables = await adapter.listTables();
 
         if (schema) {
           tables = tables.filter((t) => t.schema === schema);
+          if (tables.length === 0) {
+            const schemaCheck = await adapter.executeQuery(
+              `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
+              [schema],
+            );
+            if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+              throw new Error(`schema "${schema}" does not exist`);
+            }
+          }
         }
 
-        // Filter out excluded schemas/extensions
         if (exclude !== undefined && exclude.length > 0) {
-          tables = tables.filter((t) => !exclude.includes(t.schema ?? ""));
+          const excludeSet = new Set(exclude);
+          tables = tables.filter((t) => !excludeSet.has(t.schema ?? ""));
         }
 
         // totalCount reflects filtered results (after schema/exclude), before limit
         const totalCount = tables.length;
 
-        // Apply default limit of 20 if not specified; limit: 0 means "no limit" (return all)
-        const effectiveLimit = limit === 0 ? undefined : (limit ?? 20);
-        const truncated =
-          effectiveLimit !== undefined && tables.length > effectiveLimit;
-        if (truncated && effectiveLimit !== undefined) {
+        // Apply default limit of 20 if not specified; limit: 0 caps at MAX_LIST_TABLES_LIMIT
+        const effectiveLimit =
+          limit === 0 ? MAX_LIST_TABLES_LIMIT : (limit ?? 20);
+        const truncated = tables.length > effectiveLimit;
+        if (truncated) {
           tables = tables.slice(0, effectiveLimit);
         }
 
+        const fencedTables = fenceTableCommentList(tables);
+
         return {
-          tables,
-          count: tables.length,
+          tables: fencedTables,
+          count: fencedTables.length,
           totalCount,
           ...(truncated && {
             truncated: true,
@@ -104,14 +120,22 @@ export function createDescribeTableTool(
     description:
       "Get detailed table structure including columns, types, and constraints. For tables/views only, not sequences.",
     group: "core",
-    inputSchema: DescribeTableSchemaBase, // Base schema for MCP visibility (table required)
+    inputSchema: DescribeTableSchemaBase, // Base schema for MCP visibility (table, tableName, or name alias)
     outputSchema: TableDescribeOutputSchema,
     annotations: readOnly("Describe Table"),
     icons: getToolIcons("core", readOnly("Describe Table")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { table, schema } = DescribeTableSchema.parse(params);
-        const schemaName = schema ?? "public";
+        const schemaName =
+          schema !== undefined && schema.trim() !== "" ? schema : "public";
+
+        if (
+          typeof adapter.isTableCached === "function" &&
+          adapter.isTableCached(table, schemaName)
+        ) {
+          return fenceTableInfo(await adapter.describeTable(table, schemaName));
+        }
 
         // Check object type first to give better error messages for non-tables
         const typeCheck = await adapter.executeQuery(
@@ -128,36 +152,85 @@ export function createDescribeTableTool(
           throw new Error(`relation "${table}" does not exist`);
         }
 
-        const relkind = typeCheck.rows[0]?.["relkind"] as string;
+        const relkind = asString(typeCheck.rows[0]?.["relkind"]);
 
-        // Sequences have relkind 'S'
         if (relkind === "S") {
           throw new Error(
-            `'${schemaName}.${table}' is a sequence, not a table. Use pg_read_query with "SELECT * FROM ${schemaName}.${table}" to see sequence state, or pg_list_objects to discover objects.`,
+            `'${schemaName}.${table}' is a sequence, not a table. Use pg_read_query with "SELECT * FROM ${sanitizeTableName(table, schemaName)}" to see sequence state, or pg_list_objects to discover objects.`,
           );
         }
 
         // Only allow tables, views, materialized views, foreign tables, partitioned tables
         const validKinds = ["r", "v", "m", "f", "p"];
         if (!validKinds.includes(relkind)) {
-          const kindNames: Record<string, string> = {
-            i: "index",
-            S: "sequence",
-            I: "partitioned index",
-            t: "TOAST table",
-            c: "composite type",
-          };
-          const typeName = kindNames[relkind] ?? `unknown type (${relkind})`;
+          const kindNames = new Map<string, string>([
+            ["i", "index"],
+            ["I", "partitioned index"],
+            ["t", "TOAST table"],
+            ["c", "composite type"],
+          ]);
+          const typeName = kindNames.get(relkind) ?? `unknown type (${relkind})`;
           throw new Error(
             `'${schemaName}.${table}' is a ${typeName}, not a table. Use pg_list_objects to discover database objects.`,
           );
         }
 
-        return await adapter.describeTable(table, schemaName);
+        return fenceTableInfo(await adapter.describeTable(table, schemaName));
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_describe_table" });
       }
     },
+  };
+}
+
+async function handleCreateTable(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  const { name, schema, columns, primaryKey, constraints, ifNotExists } =
+    CreateTableSchema.parse(params);
+  const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
+  const targetTable = sanitizeTableName(name, schemaName);
+  const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
+
+  if (ifNotExists === true) {
+    // [INVARIANT]: Check pg_class.relkind so a conflicting sequence/view/index never silently no-ops.
+    const checkResult = await adapter.executeQuery(
+      `SELECT c.relkind FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+      [schemaName, name],
+    );
+    const existingRow = checkResult.rows?.[0];
+    if (existingRow !== undefined) {
+      const relkind = asOptionalString(existingRow["relkind"]);
+      if (relkind !== "r" && relkind !== "p") {
+        throw new ValidationError(
+          `Cannot create table '${schemaName}.${name}': relation already exists with incompatible type (relkind='${relkind ?? "unknown"}').`,
+        );
+      }
+      return {
+        success: true,
+        table: `${schemaName}.${name}`,
+        ifNotExists: true,
+        alreadyExists: true,
+        message: `Table ${name} already exists`,
+      };
+    }
+  }
+
+  const { columnDefs, isCompositePK, pkNames } = buildCreateTableColumnDefs(
+    columns,
+    primaryKey,
+    constraints,
+  );
+  const sql = `CREATE TABLE ${ifNotExistsClause}${targetTable} (\n  ${columnDefs.join(",\n  ")}\n)`;
+  await adapter.executeQuery(sql);
+  adapter.invalidateTableCache(name, schemaName);
+
+  return {
+    success: true,
+    table: `${schemaName}.${name}`,
+    sql,
+    ...(isCompositePK && { compositePrimaryKey: pkNames }),
   };
 }
 
@@ -178,139 +251,20 @@ export function createCreateTableTool(
     icons: getToolIcons("core", write("Create Table")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { name, schema, columns, primaryKey, constraints, ifNotExists } =
-          CreateTableSchema.parse(params);
-
-        const schemaPrefix = schema ? `"${schema}".` : "";
-        const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
-
-        // If ifNotExists is true, check if table already exists BEFORE creating
-        if (ifNotExists === true) {
-          const schemaName = schema ?? "public";
-          const checkSql = `
-            SELECT 1 FROM information_schema.tables 
-            WHERE table_schema = $1 AND table_name = $2
-          `;
-          const checkResult = await adapter.executeQuery(checkSql, [
-            schemaName,
-            name,
-          ]);
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            return {
-              success: true,
-              table: `${schemaName}.${name}`,
-              ifNotExists: true,
-              alreadyExists: true,
-              message: `Table ${name} already exists`,
-            };
-          }
-        }
-
-        // Determine primary key: prefer explicit primaryKey array, else column-level
-        const explicitPK =
-          primaryKey && primaryKey.length > 0 ? primaryKey : null;
-        const pkColumns = explicitPK
-          ? columns.filter((col) => explicitPK.includes(col.name))
-          : columns.filter((col) => col.primaryKey === true);
-        const isCompositePK = pkColumns.length > 1 || explicitPK !== null;
-
-        const columnDefs = columns.map((col) => {
-          const parts = [`"${col.name}"`, col.type];
-
-          // Only add inline PRIMARY KEY for single-column PKs defined at column level (not explicitPK)
-          if (col.primaryKey && !isCompositePK && explicitPK === null) {
-            parts.push("PRIMARY KEY");
-          }
-          if (col.unique && !col.primaryKey) {
-            parts.push("UNIQUE");
-          }
-          if (col.nullable === false) {
-            parts.push("NOT NULL");
-          }
-          if (col.default !== undefined) {
-            parts.push(`DEFAULT ${col.default}`);
-          }
-          if (col.check !== undefined) {
-            parts.push(`CHECK (${col.check})`);
-          }
-          if (col.references) {
-            let ref = `REFERENCES "${col.references.table}"("${col.references.column}")`;
-            if (col.references.onDelete) {
-              ref += ` ON DELETE ${col.references.onDelete}`;
-            }
-            if (col.references.onUpdate) {
-              ref += ` ON UPDATE ${col.references.onUpdate}`;
-            }
-            parts.push(ref);
-          }
-
-          return parts.join(" ");
-        });
-
-        // Add table-level PRIMARY KEY constraint
-        if (explicitPK && explicitPK.length > 0) {
-          const pkColumnNames = explicitPK.map((c) => `"${c}"`).join(", ");
-          columnDefs.push(`PRIMARY KEY (${pkColumnNames})`);
-        } else if (isCompositePK && pkColumns.length > 0) {
-          const pkColumnNames = pkColumns
-            .map((col) => `"${col.name}"`)
-            .join(", ");
-          columnDefs.push(`PRIMARY KEY (${pkColumnNames})`);
-        }
-
-        // Add table-level constraints (CHECK, UNIQUE)
-        if (constraints && constraints.length > 0) {
-          for (const constraint of constraints) {
-            if (constraint.type === "check" && constraint.expression) {
-              const constraintName = constraint.name
-                ? `CONSTRAINT "${constraint.name}" `
-                : "";
-              columnDefs.push(
-                `${constraintName}CHECK (${constraint.expression})`,
-              );
-            } else if (
-              constraint.type === "unique" &&
-              constraint.columns &&
-              constraint.columns.length > 0
-            ) {
-              const constraintName = constraint.name
-                ? `CONSTRAINT "${constraint.name}" `
-                : "";
-              const uniqueCols = constraint.columns
-                .map((c) => `"${c}"`)
-                .join(", ");
-              columnDefs.push(`${constraintName}UNIQUE (${uniqueCols})`);
-            }
-          }
-        }
-
-        const sql = `CREATE TABLE ${ifNotExistsClause}${schemaPrefix}"${name}" (\n  ${columnDefs.join(",\n  ")}\n)`;
-
-        await adapter.executeQuery(sql);
-
-        // Manually invalidate metadata cache for deterministic updates
-        // This is necessary because pg_create_table uses executeQuery directly
-        // to bypass validateQuery, meaning it misses executeWriteQuery's cache invalidation.
-        adapter.invalidateTableCache(name, schema ?? "public");
-
-        return {
-          success: true,
-          table: `${schema ?? "public"}.${name}`,
-          sql,
-          // Add hint about composite primary key if used
-          ...(isCompositePK && {
-            compositePrimaryKey: pkColumns.map((c) => c.name),
-          }),
-        };
+        return await handleCreateTable(adapter, params);
       } catch (error: unknown) {
-        const rawTable = (params as Record<string, unknown> | null)?.["name"];
-        const rawSchema = (params as Record<string, unknown> | null)?.[
-          "schema"
-        ];
+        const rawTable = isRecord(params)
+          ? (asOptionalString(params["table"]) ??
+            asOptionalString(params["tableName"]) ??
+            asOptionalString(params["name"]))
+          : undefined;
+        const rawSchema = isRecord(params)
+          ? asOptionalString(params["schema"])
+          : undefined;
         return formatHandlerErrorResponse(error, {
           tool: "pg_create_table",
-          ...(typeof rawTable === "string" && { table: rawTable }),
-          ...(typeof rawSchema === "string" && { schema: rawSchema }),
+          ...(rawTable !== undefined && { table: rawTable }),
+          ...(rawSchema !== undefined && { schema: rawSchema }),
         });
       }
     },
@@ -334,23 +288,22 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, schema, ifExists, cascade } =
           DropTableSchema.parse(params);
 
-        const schemaName = schema ?? "public";
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
+        const targetTable = sanitizeTableName(table, schemaName);
         const ifExistsClause = ifExists ? "IF EXISTS " : "";
         const cascadeClause = cascade ? " CASCADE" : "";
 
         // Check if table exists before dropping (for existed property)
         const existsCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+          `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p')`,
           [schemaName, table],
         );
         const existed = (existsCheck.rows?.length ?? 0) > 0;
 
-        const sql = `DROP TABLE ${ifExistsClause}${schemaPrefix}"${table}"${cascadeClause}`;
+        const sql = `DROP TABLE ${ifExistsClause}${targetTable}${cascadeClause}`;
 
         await adapter.executeQuery(sql);
 
-        // Manually invalidate metadata cache for deterministic updates
         adapter.invalidateTableCache(table, schemaName);
 
         return {
@@ -359,17 +312,18 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
           existed,
         };
       } catch (error: unknown) {
-        const rawTable =
-          (params as Record<string, unknown> | null)?.["table"] ??
-          (params as Record<string, unknown> | null)?.["tableName"] ??
-          (params as Record<string, unknown> | null)?.["name"];
-        const rawSchema = (params as Record<string, unknown> | null)?.[
-          "schema"
-        ];
+        const rawTable = isRecord(params)
+          ? (asOptionalString(params["table"]) ??
+            asOptionalString(params["tableName"]) ??
+            asOptionalString(params["name"]))
+          : undefined;
+        const rawSchema = isRecord(params)
+          ? asOptionalString(params["schema"])
+          : undefined;
         return formatHandlerErrorResponse(error, {
           tool: "pg_drop_table",
-          ...(typeof rawTable === "string" && { table: rawTable }),
-          ...(typeof rawSchema === "string" && { schema: rawSchema }),
+          ...(rawTable !== undefined && { table: rawTable }),
+          ...(rawSchema !== undefined && { schema: rawSchema }),
         });
       }
     },

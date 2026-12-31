@@ -4,6 +4,7 @@
  * Output validation schemas for MCP 2025-11-25 structured content compliance.
  */
 
+import { ErrorResponseFields } from "../error-response-fields.js";
 import { z } from "zod";
 
 /**
@@ -21,24 +22,23 @@ export const PostgisCreateExtensionOutputSchema = z
       ),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("PostGIS extension creation result");
 
 /**
  * Output schema for pg_geometry_column
  */
-export const GeometryColumnOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether operation succeeded"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    srid: z.number().optional().describe("Spatial Reference ID"),
-    type: z.string().optional().describe("Geometry type"),
-    schema: z.string().optional().describe("Schema name"),
-    alreadyExists: z.boolean().optional().describe("Column already existed"),
-    error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-  })
-  .describe("Geometry column addition result");
+export const GeometryColumnOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether operation succeeded"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  srid: z.number().optional().describe("Spatial Reference ID"),
+  type: z.string().optional().describe("Geometry type"),
+  schema: z.string().optional().describe("Schema name"),
+  alreadyExists: z.boolean().optional().describe("Column already existed"),
+  error: z.string().optional().describe("Error message"),
+  suggestion: z.string().optional().describe("Helpful suggestion"),
+}).describe("Geometry column addition result");
 
 /**
  * Output schema for pg_point_in_polygon
@@ -52,8 +52,12 @@ export const PointInPolygonOutputSchema = z
       .describe("Polygons containing the point"),
     count: z.number().optional().describe("Number of containing polygons"),
     warning: z.string().optional().describe("Geometry type warning"),
+    truncated: z.boolean().optional().describe("Results were truncated"),
+    totalCount: z.number().optional().describe("Total available count"),
+    limit: z.number().optional().describe("Applied limit"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Point in polygon result");
 
 /**
@@ -69,6 +73,7 @@ export const DistanceOutputSchema = z
     count: z.number().optional().describe("Number of results"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Distance search result");
 
 /**
@@ -91,6 +96,7 @@ export const BufferOutputSchema = z
       .describe("Simplification tolerance in meters"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Buffer zone result");
 
 /**
@@ -108,8 +114,12 @@ export const IntersectionOutputSchema = z
       .union([z.number(), z.string()])
       .optional()
       .describe("SRID used for comparison"),
+    truncated: z.boolean().optional().describe("Results were truncated"),
+    totalCount: z.number().optional().describe("Total available count"),
+    limit: z.number().optional().describe("Applied limit"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Intersection search result");
 
 /**
@@ -124,26 +134,28 @@ export const BoundingBoxOutputSchema = z
       .describe("Geometries in bounding box"),
     count: z.number().optional().describe("Number of results"),
     note: z.string().optional().describe("Auto-correction note"),
+    truncated: z.boolean().optional().describe("Results were truncated"),
+    totalCount: z.number().optional().describe("Total available count"),
+    limit: z.number().optional().describe("Applied limit"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Bounding box search result");
 
 /**
  * Output schema for pg_spatial_index
  */
-export const SpatialIndexOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether index creation succeeded"),
-    index: z.string().optional().describe("Index name"),
-    table: z.string().optional().describe("Table name"),
-    column: z.string().optional().describe("Column name"),
-    schema: z.string().optional().describe("Schema name"),
-    alreadyExists: z.boolean().optional().describe("Index already existed"),
-    note: z.string().optional().describe("Additional note"),
-    error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-  })
-  .describe("Spatial index creation result");
+export const SpatialIndexOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether index creation succeeded"),
+  index: z.string().optional().describe("Index name"),
+  table: z.string().optional().describe("Table name"),
+  column: z.string().optional().describe("Column name"),
+  schema: z.string().optional().describe("Schema name"),
+  alreadyExists: z.boolean().optional().describe("Index already existed"),
+  note: z.string().optional().describe("Additional note"),
+  error: z.string().optional().describe("Error message"),
+  suggestion: z.string().optional().describe("Helpful suggestion"),
+}).describe("Spatial index creation result");
 
 /**
  * Output schema for pg_geocode
@@ -156,6 +168,7 @@ export const GeocodeOutputSchema = z
     note: z.string().optional().describe("SRID note for non-4326"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geocode result");
 
 /**
@@ -171,51 +184,47 @@ export const GeoTransformOutputSchema = z
     count: z.number().optional().describe("Number of results"),
     fromSrid: z.number().optional().describe("Source SRID"),
     toSrid: z.number().optional().describe("Target SRID"),
+    autoDetectedSrid: z
+      .boolean()
+      .optional()
+      .describe("Whether source SRID was auto-detected"),
     truncated: z.boolean().optional().describe("Results were truncated"),
     totalCount: z.number().optional().describe("Total available count"),
     limit: z.number().optional().describe("Applied limit"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geo transform result");
 
 /**
  * Output schema for pg_geo_index_optimize
  */
-export const GeoIndexOptimizeOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether operation succeeded"),
-    error: z.string().optional().describe("Error message"),
-    code: z.string().optional().describe("Error code (e.g. TABLE_NOT_FOUND)"),
-    category: z.string().optional().describe("Error category"),
-    recoverable: z
-      .boolean()
-      .optional()
-      .describe("Whether error is recoverable"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
-    spatialIndexes: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Spatial index statistics"),
-    tableStats: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Table statistics"),
-    recommendations: z
-      .array(z.string())
-      .optional()
-      .describe("Optimization recommendations"),
-    tips: z.array(z.string()).optional().describe("General tips"),
-    warning: z.string().optional().describe("Warning message"),
-    table: z.string().optional().describe("Table name (if specified)"),
-    schema: z.string().optional().describe("Schema name"),
-  })
-  .describe("Geo index optimization result");
+export const GeoIndexOptimizeOutputSchema = ErrorResponseFields.extend({
+  code: z.string().optional().describe("Error code (e.g. TABLE_NOT_FOUND)"),
+  spatialIndexes: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe("Spatial index statistics"),
+  tableStats: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe("Table statistics"),
+  recommendations: z
+    .array(z.string())
+    .optional()
+    .describe("Optimization recommendations"),
+  tips: z.array(z.string()).optional().describe("General tips"),
+  warning: z.string().optional().describe("Warning message"),
+  table: z.string().optional().describe("Table name (if specified)"),
+  schema: z.string().optional().describe("Schema name"),
+}).describe("Geo index optimization result");
 
 /**
  * Output schema for pg_geo_cluster
  */
 export const GeoClusterOutputSchema = z
   .object({
+    success: z.boolean().optional().describe("Whether clustering succeeded"),
     method: z.string().optional().describe("Clustering method used"),
     parameters: z
       .record(z.string(), z.unknown())
@@ -241,6 +250,9 @@ export const GeoClusterOutputSchema = z
       .optional()
       .describe("Cluster details"),
     warning: z.string().optional().describe("Warning about K adjustment"),
+    truncated: z.boolean().optional().describe("Results were truncated"),
+    limit: z.number().optional().describe("Applied cluster limit"),
+    totalClusters: z.number().optional().describe("Total clusters available"),
     requestedClusters: z.number().optional().describe("Originally requested K"),
     actualClusters: z.number().optional().describe("Actual K used"),
     notes: z.string().optional().describe("Method-specific notes"),
@@ -258,6 +270,7 @@ export const GeoClusterOutputSchema = z
     rowCount: z.number().optional().describe("Available rows"),
     suggestion: z.string().optional().describe("Helpful suggestion"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geo clustering result");
 
 /**
@@ -285,6 +298,7 @@ export const GeometryBufferOutputSchema = z
     warning: z.string().optional().describe("Collapse warning"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geometry buffer result");
 
 /**
@@ -309,6 +323,7 @@ export const GeometryIntersectionOutputSchema = z
     sridUsed: z.number().optional().describe("SRID used for comparison"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geometry intersection result");
 
 /**
@@ -326,4 +341,5 @@ export const GeometryTransformOutputSchema = z
     inputFormat: z.string().optional().describe("Input format (GeoJSON/WKT)"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Geometry transform result");

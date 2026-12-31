@@ -6,17 +6,13 @@
  * @module postgres-mcp
  */
 
-// Export types
 export * from "./types/index.js";
 
-// Export adapters
 export { DatabaseAdapter } from "./adapters/database-adapter.js";
 export { PostgresAdapter } from "./adapters/postgresql/index.js";
 
-// Export server
 export { PostgresMcpServer } from "./server/mcp-server.js";
 
-// Export utilities
 export { ConnectionPool } from "./pool/connection-pool.js";
 export {
   parseToolFilter,

@@ -1,8 +1,7 @@
 /**
  * Statistics Resource
  *
- * Table and index statistics, cache hit ratios, and stale statistics detection.
- * Enhanced with stale statistics recommendations from legacy server.
+ * Table statistics, cache hit ratios, and stale statistics detection.
  */
 
 import type { PostgresAdapter } from "../postgres-adapter.js";
@@ -12,6 +11,13 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { asNumber } from "../../../utils/type-guards.js";
+import { tryQuoteCatalogTarget } from "../../../utils/resource-suggestions.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface StatsRecommendation {
   priority: "HIGH" | "MEDIUM" | "INFO";
@@ -38,11 +44,72 @@ interface TableStatsRow {
   statsStale: boolean;
 }
 
-/** Safely convert unknown value to number */
-function toNum(value: unknown): number {
-  if (typeof value === "number") return value;
-  if (typeof value === "string") return Number(value) || 0;
-  return 0;
+function mapTableStatsRow(row: Record<string, unknown>): TableStatsRow {
+  return {
+    schemaname: toStr(row["schemaname"]),
+    table_name: toStr(row["table_name"]),
+    seq_scan: asNumber(row["seq_scan"]),
+    idx_scan: asNumber(row["idx_scan"]),
+    inserts: asNumber(row["inserts"]),
+    updates: asNumber(row["updates"]),
+    deletes: asNumber(row["deletes"]),
+    live_tuples: asNumber(row["live_tuples"]),
+    dead_tuples: asNumber(row["dead_tuples"]),
+    n_mod_since_analyze: asNumber(row["n_mod_since_analyze"]),
+    percent_modified_since_analyze: asNumber(
+      row["percent_modified_since_analyze"],
+    ),
+    statsStale: row["stats_stale"] === true,
+  };
+}
+
+function buildStatsRecommendations(
+  tables: readonly TableStatsRow[],
+  truncated: boolean,
+): StatsRecommendation[] {
+  const recommendations: StatsRecommendation[] = [];
+
+  for (const table of tables) {
+    const pctStale = table.percent_modified_since_analyze;
+    if (table.live_tuples <= 100) continue;
+
+    if (pctStale > 20) {
+      const quoted = tryQuoteCatalogTarget(table.schemaname, table.table_name);
+      recommendations.push({
+        priority: "HIGH",
+        table: `${table.schemaname}.${table.table_name}`,
+        percentStale: pctStale,
+        statsStale: true,
+        ...(quoted !== null ? { action: `ANALYZE ${quoted};` } : {}),
+        reason: "Stale statistics may lead to poor query plans",
+      });
+    } else if (pctStale > 10) {
+      const quoted = tryQuoteCatalogTarget(table.schemaname, table.table_name);
+      recommendations.push({
+        priority: "MEDIUM",
+        table: `${table.schemaname}.${table.table_name}`,
+        percentStale: pctStale,
+        statsStale: true,
+        ...(quoted !== null ? { action: `ANALYZE ${quoted};` } : {}),
+        reason: "Statistics could be fresher for optimal query planning",
+      });
+    }
+  }
+
+  if (truncated) {
+    recommendations.push({
+      priority: "INFO",
+      message:
+        "Table statistics analysis stopped at 50 tables (additional tables were not inspected)",
+    });
+  } else if (recommendations.length === 0) {
+    recommendations.push({
+      priority: "INFO",
+      message: "Table statistics are up to date",
+    });
+  }
+
+  return recommendations;
 }
 
 export function createStatsResource(
@@ -52,12 +119,14 @@ export function createStatsResource(
     uri: "postgres://stats",
     name: "Database Statistics",
     description:
-      "Table and index statistics, cache hit ratios, and stale statistics detection",
+      "Table statistics, cache hit ratios, and stale statistics detection",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      // Table stats with statsStale calculation
-      const tableStats = await adapter.executeQuery(`
+      const [tableStats, cacheStats] = await Promise.all([
+        adapter.executeQuery(`
                 SELECT schemaname, relname as table_name,
                        seq_scan, idx_scan, n_tup_ins as inserts,
                        n_tup_upd as updates, n_tup_del as deletes,
@@ -74,12 +143,10 @@ export function createStatsResource(
                            ELSE false
                        END as stats_stale
                 FROM pg_stat_user_tables
-                ORDER BY n_live_tup DESC
-                LIMIT 50
-            `);
-
-      // Cache hit ratio
-      const cacheStats = await adapter.executeQuery(`
+                ORDER BY n_live_tup DESC, schemaname, relname
+                LIMIT 51
+            `),
+        adapter.executeQuery(`
                 SELECT 
                     sum(heap_blks_read) as heap_read,
                     sum(heap_blks_hit) as heap_hit,
@@ -88,69 +155,36 @@ export function createStatsResource(
                         ELSE 100 
                     END as cache_hit_ratio
                 FROM pg_statio_user_tables
-            `);
+            `),
+      ]);
 
-      // Process tables with statsStale field
-      const rawTables = tableStats.rows ?? [];
-      const tables: TableStatsRow[] = rawTables.map((row) => ({
-        schemaname: toStr(row["schemaname"]),
-        table_name: toStr(row["table_name"]),
-        seq_scan: toNum(row["seq_scan"]),
-        idx_scan: toNum(row["idx_scan"]),
-        inserts: toNum(row["inserts"]),
-        updates: toNum(row["updates"]),
-        deletes: toNum(row["deletes"]),
-        live_tuples: toNum(row["live_tuples"]),
-        dead_tuples: toNum(row["dead_tuples"]),
-        n_mod_since_analyze: toNum(row["n_mod_since_analyze"]),
-        percent_modified_since_analyze: toNum(
-          row["percent_modified_since_analyze"],
-        ),
-        statsStale: row["stats_stale"] === true,
+      const allRows = tableStats.rows ?? [];
+      const truncated = allRows.length > 50;
+      const tables = allRows.slice(0, 50).map(mapTableStatsRow);
+      const recommendations = buildStatsRecommendations(tables, truncated);
+      // [INVARIANT]: Fence identifiers and ANALYZE actions only at egress after buildStatsRecommendations quotes raw catalog names.
+      const nonce = createResponseFenceNonce();
+      const fencedTables = tables.map((t) => ({
+        ...t,
+        schemaname: fenceMetadataIdentifier(t.schemaname, nonce),
+        table_name: fenceMetadataIdentifier(t.table_name, nonce),
+      }));
+      const fencedRecs = recommendations.map((r) => ({
+        ...r,
+        // [INVARIANT]: Keep full-string fenceMetadataIdentifier on r.table (matching resources.test.ts contract).
+        ...(r.table !== undefined
+          ? { table: fenceMetadataIdentifier(r.table, nonce) }
+          : {}),
+        ...(r.action !== undefined
+          ? { action: fenceMetadataSqlExpr(r.action, nonce) }
+          : {}),
       }));
 
-      // Generate stale statistics recommendations
-      const recommendations: StatsRecommendation[] = [];
-
-      for (const table of tables.slice(0, 10)) {
-        const pctStale = table.percent_modified_since_analyze;
-        // Only flag tables with sufficient rows (small tables don't benefit from ANALYZE)
-        if (table.live_tuples < 100) continue;
-
-        if (pctStale > 20) {
-          recommendations.push({
-            priority: "HIGH",
-            table: table.schemaname + "." + table.table_name,
-            percentStale: pctStale,
-            statsStale: true,
-            action:
-              "ANALYZE " + table.schemaname + "." + table.table_name + ";",
-            reason: "Stale statistics may lead to poor query plans",
-          });
-        } else if (pctStale > 10) {
-          recommendations.push({
-            priority: "MEDIUM",
-            table: table.schemaname + "." + table.table_name,
-            percentStale: pctStale,
-            statsStale: true,
-            action:
-              "ANALYZE " + table.schemaname + "." + table.table_name + ";",
-            reason: "Statistics could be fresher for optimal query planning",
-          });
-        }
-      }
-
-      if (recommendations.length === 0) {
-        recommendations.push({
-          priority: "INFO",
-          message: "Table statistics are up to date",
-        });
-      }
-
       return {
-        tableStats: tables,
+        tableStats: fencedTables,
+        truncated,
         cacheHitRatio: cacheStats.rows?.[0],
-        recommendations,
+        recommendations: fencedRecs,
       };
     },
   };

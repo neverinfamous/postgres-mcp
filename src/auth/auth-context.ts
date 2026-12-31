@@ -10,10 +10,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuthenticatedContext } from "./transport-agnostic.js";
 
-/**
- * Singleton AsyncLocalStorage instance for auth context.
- * Each HTTP request runs within its own async context.
- */
 const authContextStorage = new AsyncLocalStorage<AuthenticatedContext>();
 
 /**
@@ -21,7 +17,7 @@ const authContextStorage = new AsyncLocalStorage<AuthenticatedContext>();
  * Called by the HTTP transport after token validation.
  *
  * @param context - The validated auth context from middleware
- * @param fn - The async function to run (MCP SDK request handling)
+ * @param fn - The callback to run (MCP SDK request handling)
  * @returns The result of the wrapped function
  */
 export function runWithAuthContext<T>(

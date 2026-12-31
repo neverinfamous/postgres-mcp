@@ -6,12 +6,10 @@
 
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-// =============================================================================
 // Base Schema (for MCP visibility)
-// =============================================================================
 
 export const JsonbPrettySchemaBase = z.object({
   json: z
@@ -27,6 +25,7 @@ export const JsonbPrettySchemaBase = z.object({
     .optional()
     .describe("Table name (for formatting column data)"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   where: z.string().optional().describe("WHERE clause to filter rows"),
@@ -34,21 +33,25 @@ export const JsonbPrettySchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum rows to format (default: 10)"),
+    .describe("Maximum rows to format (default: 10, max: 1000)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Preprocessed schema for handler parsing
 export const JsonbPrettySchema = z.preprocess(
   preprocessJsonbParams,
   JsonbPrettySchemaBase.extend({
-    limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(1000).refine(Number.isSafeInteger, {
+          error: "limit must be a safe positive integer",
+        }).optional(),
+      )
+      .optional(),
   }),
 );
 
-// =============================================================================
 // Output Schema
-// =============================================================================
 
 export const JsonbPrettyOutputSchema = z
   .object({

@@ -141,7 +141,7 @@ describe("pg_create_schema", () => {
   it("should return alreadyExists: true when schema already exists", async () => {
     // First call: existence check returns row, second call: create (no-op)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -189,7 +189,7 @@ describe("pg_drop_schema", () => {
   it("should drop a schema", async () => {
     // First call: existence check, second call: drop
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -211,7 +211,7 @@ describe("pg_drop_schema", () => {
 
   it("should drop schema with IF EXISTS", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -226,7 +226,7 @@ describe("pg_drop_schema", () => {
 
   it("should drop schema with CASCADE", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -295,7 +295,7 @@ describe("pg_list_sequences", () => {
   it("should filter by schema", async () => {
     // First call: schema existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     // Second call: main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -310,8 +310,10 @@ describe("pg_list_sequences", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_sequences")!;
     const result = (await tool.handler(
@@ -350,7 +352,7 @@ describe("pg_create_sequence", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE SEQUENCE "order_num_seq"',
+      'CREATE SEQUENCE "public"."order_num_seq"',
     );
     expect(result.success).toBe(true);
     expect(result.sequence).toBe("public.order_num_seq");
@@ -397,7 +399,7 @@ describe("pg_create_sequence", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE SEQUENCE "aliased_seq"',
+      'CREATE SEQUENCE "public"."aliased_seq"',
     );
     expect(result.success).toBe(true);
     expect(result.sequence).toBe("public.aliased_seq");
@@ -436,7 +438,7 @@ describe("pg_create_sequence", () => {
   it("should return alreadyExists: true when sequence already exists", async () => {
     // First call: existence check returns row, second call: create (no-op)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -484,12 +486,12 @@ describe("pg_list_sequences extra edge cases", () => {
 
   it("should trigger truncated flag with schema filter", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
-    }); // schema check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ name: "seq1" }, { name: "seq2" }, { name: "seq3" }],
-    }); // the sequences query
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 10 }] }); // the count query
+      rows: [
+        { name: "seq1", total_count: 10 },
+        { name: "seq2", total_count: 10 },
+        { name: "seq3", total_count: 10 },
+      ],
+    }); // main sequences query with inline window total_count (no pre-flight schema check needed)
 
     const tool = tools.find((t) => t.name === "pg_list_sequences")!;
     const result = (await tool.handler(
@@ -500,6 +502,7 @@ describe("pg_list_sequences extra edge cases", () => {
     expect(result.truncated).toBe(true);
     expect(result.totalCount).toBe(10);
     expect(result.sequences).toHaveLength(2);
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     expect(result.note).toContain("Results limited to 2");
   });
 });
@@ -518,7 +521,7 @@ describe("pg_drop_sequence", () => {
 
   it("should drop a sequence", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -539,7 +542,7 @@ describe("pg_drop_sequence", () => {
 
   it("should drop sequence with IF EXISTS and CASCADE", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -600,7 +603,7 @@ describe("pg_list_views", () => {
   it("should filter by schema", async () => {
     // First call: schema existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     // Second call: main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -615,8 +618,10 @@ describe("pg_list_views", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_views")!;
     const result = (await tool.handler(
@@ -670,6 +675,15 @@ describe("pg_list_views", () => {
     expect(result.hasMatViews).toBe(false);
   });
 
+  const unwrapNonceFence = (text: string): string => {
+    const match =
+      /^<untrusted_remote_content_([a-f0-9]{32})>\n([\s\S]*)\n<\/untrusted_remote_content_\1>$/.exec(
+        text,
+      );
+    expect(match).not.toBeNull();
+    return match![2];
+  };
+
   it("should truncate long view definitions by default (500 chars)", async () => {
     const longDef = "SELECT " + "a".repeat(1500);
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -684,10 +698,35 @@ describe("pg_list_views", () => {
       truncatedDefinitions: number;
     };
 
-    expect(result.views[0].definition.length).toBeLessThanOrEqual(503); // 500 + "..."
-    expect(result.views[0].definition.endsWith("...")).toBe(true);
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner.length).toBeLessThanOrEqual(514); // 500 + "...[TRUNCATED]"
+    expect(inner.endsWith("...[TRUNCATED]")).toBe(true);
     expect(result.views[0].definitionTruncated).toBe(true);
     expect(result.truncatedDefinitions).toBe(1);
+  });
+
+  it("should preserve newlines while redacting literals/secrets and stripping BiDi controls", async () => {
+    const multilineDef =
+      "SELECT id,\n  'super-secret' AS token,\n  'postgres://admin:pw123@db.internal/app' AS dsn\nFROM users\u202e;";
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { schema: "public", name: "v_multi", type: "view", definition: multilineDef },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_list_views")!;
+    const result = (await tool.handler(
+      { truncateDefinition: 0 },
+      mockContext,
+    )) as {
+      views: Array<{ definition: string }>;
+    };
+
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner).toContain("\n");
+    expect(inner).not.toContain("super-secret");
+    expect(inner).not.toContain("pw123");
+    expect(inner).not.toContain("\u202e");
   });
 
   it("should not truncate definitions when truncateDefinition is 0", async () => {
@@ -707,7 +746,8 @@ describe("pg_list_views", () => {
       truncatedDefinitions?: number;
     };
 
-    expect(result.views[0].definition).toBe(longDef);
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner).toBe(longDef);
     expect(result.views[0].definitionTruncated).toBeUndefined();
     expect(result.truncatedDefinitions).toBeUndefined();
   });
@@ -729,9 +769,52 @@ describe("pg_list_views", () => {
       truncatedDefinitions: number;
     };
 
-    expect(result.views[0].definition.length).toBeLessThanOrEqual(103); // 100 + "..."
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner.length).toBeLessThanOrEqual(114); // 100 + "...[TRUNCATED]"
+    expect(inner.endsWith("...[TRUNCATED]")).toBe(true);
     expect(result.views[0].definitionTruncated).toBe(true);
     expect(result.truncatedDefinitions).toBe(1);
+  });
+
+  it("should preserve hasMatViews from window aggregate when results are truncated", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          name: "a_view",
+          type: "view",
+          definition: "SELECT 1",
+          total_count: 2,
+          has_mat_views: true,
+        },
+        {
+          schema: "public",
+          name: "z_matview",
+          type: "materialized_view",
+          definition: "SELECT 2",
+          total_count: 2,
+          has_mat_views: true,
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_list_views")!;
+    const result = (await tool.handler({ limit: 1 }, mockContext)) as {
+      views: Array<Record<string, unknown>>;
+      count: number;
+      hasMatViews: boolean;
+      truncated: boolean;
+      totalCount: number;
+    };
+
+    expect(result.count).toBe(1);
+    expect(result.truncated).toBe(true);
+    expect(result.totalCount).toBe(2);
+    expect(result.hasMatViews).toBe(true);
+    expect(result.views[0]).not.toHaveProperty("has_mat_views");
+    expect(result.views[0]).not.toHaveProperty("total_count");
+    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
+    expect(sql).toContain("BOOL_OR(c.relkind = 'm') OVER() as has_mat_views");
   });
 });
 
@@ -764,7 +847,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "active_users" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."active_users" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
     expect(result.materialized).toBe(false);
@@ -786,7 +869,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE MATERIALIZED VIEW "user_counts" AS SELECT count(*) FROM users',
+      'CREATE MATERIALIZED VIEW "public"."user_counts" AS SELECT count(*) FROM users',
     );
     expect(result.materialized).toBe(true);
   });
@@ -808,7 +891,7 @@ describe("pg_create_view", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       2,
-      'CREATE OR REPLACE VIEW "my_view" AS SELECT 1',
+      'CREATE OR REPLACE VIEW "public"."my_view" AS SELECT 1',
     );
   });
 
@@ -834,7 +917,7 @@ describe("pg_create_view", () => {
   it("should return alreadyExists: true when view already exists with orReplace", async () => {
     // First call: existence check returns row, second call: create/replace
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -850,6 +933,142 @@ describe("pg_create_view", () => {
 
     expect(result.success).toBe(true);
     expect(result.alreadyExists).toBe(true);
+  });
+
+  it("should normalize empty schema string to public for pg_create_view and pg_drop_view", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+    const createResult = (await createTool.handler(
+      { name: "norm_view", schema: "", query: "SELECT 1", orReplace: true },
+      mockContext,
+    )) as { success: boolean; view: string; alreadyExists: boolean };
+
+    expect(createResult.success).toBe(true);
+    expect(createResult.view).toBe("public.norm_view");
+    expect(createResult.alreadyExists).toBe(true);
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("n.nspname = $2"),
+      ["v", "public", "norm_view"],
+    );
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
+      'CREATE OR REPLACE VIEW "public"."norm_view" AS SELECT 1',
+    );
+
+    mockAdapter.executeQuery.mockReset();
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const dropTool = tools.find((t) => t.name === "pg_drop_view")!;
+    const dropResult = (await dropTool.handler(
+      { name: "norm_view", schema: "", ifExists: true },
+      mockContext,
+    )) as { success: boolean; view: string; existed: boolean };
+
+    expect(dropResult.success).toBe(true);
+    expect(dropResult.view).toBe("public.norm_view");
+    expect(dropResult.existed).toBe(true);
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("n.nspname = $2"),
+      ["v", "public", "norm_view"],
+    );
+  });
+
+  it("should validate checkOption and reject unsupported options on materialized views", async () => {
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+
+    const cascadedRes = (await createTool.handler(
+      {
+        name: "mv_bad_check",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "cascaded",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(cascadedRes.success).toBe(false);
+    expect(cascadedRes.error).toContain("materialized views");
+
+    const bogusRes = (await createTool.handler(
+      {
+        name: "mv_bogus_check",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "bogus",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(bogusRes.success).toBe(false);
+    expect(bogusRes.error).toContain("Invalid checkOption");
+
+    const orReplaceRes = (await createTool.handler(
+      {
+        name: "mv_replace",
+        query: "SELECT 1",
+        materialized: true,
+        orReplace: true,
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(orReplaceRes.success).toBe(false);
+    expect(orReplaceRes.error).toContain("orReplace is not supported");
+    expect(orReplaceRes.error).toContain("pg_drop_view");
+    expect(orReplaceRes.error).toContain("pg_create_view");
+    expect(orReplaceRes.error).toContain("pg_write_query");
+    expect(orReplaceRes.error).not.toContain("pg_refresh_materialized_view");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const noneRes = (await createTool.handler(
+      {
+        name: "mv_ok",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "none",
+      },
+      mockContext,
+    )) as { success: boolean; materialized: boolean };
+    expect(noneRes.success).toBe(true);
+    expect(noneRes.materialized).toBe(true);
+  });
+
+  it("should validate inputs before alreadyExists query and fail closed if transaction methods are missing on 42P16", async () => {
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+    const badCheckRes = (await createTool.handler(
+      {
+        name: "bad_check_view",
+        query: "SELECT 1",
+        orReplace: true,
+        checkOption: "bogus",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badCheckRes.success).toBe(false);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+
+    const noTxAdapter = {
+      executeQuery: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+        .mockRejectedValueOnce(
+          Object.assign(new Error("cannot drop columns from view"), {
+            code: "42P16",
+          }),
+        ),
+    };
+    const noTxTools = getSchemaTools(noTxAdapter as unknown as PostgresAdapter);
+    const noTxCreate = noTxTools.find((t) => t.name === "pg_create_view")!;
+    const res = (await noTxCreate.handler(
+      { name: "v_atomic", query: "SELECT 1", orReplace: true },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("transaction methods are unavailable");
+    expect(noTxAdapter.executeQuery).toHaveBeenCalledTimes(2);
   });
 
   it("should accept viewName as alias for name parameter", async () => {
@@ -868,7 +1087,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "aliased_view" AS SELECT * FROM users',
+      'CREATE VIEW "public"."aliased_view" AS SELECT * FROM users',
     );
     expect(result.success).toBe(true);
   });
@@ -926,8 +1145,10 @@ describe("pg_list_functions", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_functions")!;
     const result = (await tool.handler(
@@ -995,8 +1216,10 @@ describe("pg_list_triggers", () => {
   });
 
   it("should return structured error for nonexistent table", async () => {
-    // Table existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_triggers")!;
     const result = (await tool.handler(
@@ -1010,8 +1233,10 @@ describe("pg_list_triggers", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_triggers")!;
     const result = (await tool.handler(
@@ -1084,8 +1309,10 @@ describe("pg_list_constraints", () => {
   });
 
   it("should return structured error for nonexistent table", async () => {
-    // Table existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_constraints")!;
     const result = (await tool.handler(
@@ -1099,8 +1326,10 @@ describe("pg_list_constraints", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema existence check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_constraints")!;
     const result = (await tool.handler(
@@ -1154,7 +1383,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.sequences).toBeDefined();
+    expect(result.sequences).toEqual([]);
   });
 
   it("pg_list_views should work without params", async () => {
@@ -1166,7 +1395,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.views).toBeDefined();
+    expect(result.views).toEqual([]);
   });
 
   it("pg_list_functions should work without params", async () => {
@@ -1178,7 +1407,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.functions).toBeDefined();
+    expect(result.functions).toEqual([]);
   });
 
   it("pg_list_triggers should work without params", async () => {
@@ -1190,7 +1419,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.triggers).toBeDefined();
+    expect(result.triggers).toEqual([]);
   });
 
   it("pg_list_constraints should work without params", async () => {
@@ -1202,7 +1431,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.constraints).toBeDefined();
+    expect(result.constraints).toEqual([]);
   });
 
   it("pg_create_view should accept sql as alias for query", async () => {
@@ -1221,7 +1450,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "sql_alias_view" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."sql_alias_view" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
   });
@@ -1254,7 +1483,7 @@ describe("Parameter Smoothing", () => {
     await tool.handler({}, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("con.contype != 'n'"),
+      expect.stringContaining("con.contype IN ('p', 'f', 'u', 'c', 'x')"),
     );
   });
 
@@ -1268,8 +1497,8 @@ describe("Parameter Smoothing", () => {
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
     expect(sql).toContain("pg_depend");
     expect(sql).toContain("pg_extension");
-    expect(sql).toContain("e.extname IN ($1)");
-    expect(params).toContain("ltree");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(params[0]).toEqual(["ltree"]);
   });
 
   it("pg_list_functions should expand well-known extension aliases in exclude", async () => {
@@ -1281,10 +1510,9 @@ describe("Parameter Smoothing", () => {
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
     // "pgvector" should be expanded to include the actual extension name "vector"
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("pgvector");
-    expect(params).toContain("vector");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["pgvector", "vector"]);
   });
 
   it("pg_list_functions should expand partman alias in exclude", async () => {
@@ -1295,10 +1523,9 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("partman");
-    expect(params).toContain("pg_partman");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["partman", "pg_partman"]);
   });
 
   it("pg_create_view should accept definition as alias for query", async () => {
@@ -1317,7 +1544,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "def_alias_view" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."def_alias_view" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
   });
@@ -1330,10 +1557,9 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("fuzzymatch");
-    expect(params).toContain("fuzzystrmatch");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["fuzzymatch", "fuzzystrmatch"]);
   });
 
   it("pg_list_functions should expand fuzzy alias in exclude", async () => {
@@ -1344,71 +1570,56 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("fuzzy");
-    expect(params).toContain("fuzzystrmatch");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["fuzzy", "fuzzystrmatch"]);
   });
 
   it("pg_list_triggers should parse schema.table format", async () => {
-    // First call: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Second call: table existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Third call: main query
+    // Main query returns empty, triggering deferred combined schema + table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_list_triggers")!;
     await tool.handler({ table: "custom_schema.orders" }, mockContext);
 
-    // Schema existence check should use parsed schema (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      1,
-      expect.stringContaining("nspname = $1"),
-      ["custom_schema"],
-    );
-    // Table existence check should use parsed table name (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("table_name = $2"),
-      ["custom_schema", "orders"],
-    );
     // Main query should filter by parsed table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      3,
+      1,
       expect.stringContaining("c.relname = $"),
       expect.arrayContaining(["orders"]),
+    );
+    // Deferred combined existence check should use parsed schema + table (parameterized)
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("nspname = $1"),
+      ["custom_schema", "orders"],
     );
   });
 
   it("pg_list_constraints should parse schema.table format", async () => {
-    // First call: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Second call: table existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Third call: main query
+    // Main query returns empty, triggering deferred combined schema + table existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_list_constraints")!;
     await tool.handler({ table: "custom_schema.orders" }, mockContext);
 
-    // Schema existence check should use parsed schema (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      1,
-      expect.stringContaining("nspname = $1"),
-      ["custom_schema"],
-    );
-    // Table existence check should use parsed table name (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("table_name = $2"),
-      ["custom_schema", "orders"],
-    );
     // Main query should filter by parsed table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      3,
+      1,
       expect.stringContaining("c.relname = $"),
       expect.arrayContaining(["orders"]),
+    );
+    // Deferred combined existence check should use parsed schema + table (parameterized)
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("nspname = $1"),
+      ["custom_schema", "orders"],
     );
   });
 });
@@ -1566,7 +1777,9 @@ describe("Structured Error Responses", () => {
         mockContext,
       )) as any;
       expect(result.success).toBe(false);
-      expect(result.error).toBeTruthy();
+      expect(typeof result.error).toBe("string");
+      expect(result.error.length).toBeGreaterThan(0);
+      expect(result.code).toBe("VALIDATION_ERROR");
     }
   });
 
@@ -1584,15 +1797,10 @@ describe("Structured Error Responses", () => {
 
       const tool = tools.find((t) => t.name === toolName)!;
       // Many list tools need some schema/table context or nothing string so pass empty object or specific args
-      const result = (await tool.handler(
-        toolName === "pg_list_triggers" || toolName === "pg_list_constraints"
-          ? {}
-          : {},
-        mockContext,
-      )) as any;
+      const result = (await tool.handler({}, mockContext)) as any;
 
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(String(result.error)).toContain("mock connection error");
     }
   });
 });
@@ -1654,5 +1862,92 @@ describe("schema tools — empty param error paths", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("type must be one of");
+  });
+
+  it("pg_list_triggers and pg_list_constraints qualify public schema when table is passed without schema", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    await triggersTool.handler({ table: "users" }, mockContext);
+    const trigCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(trigCall[0]).toContain("n.nspname = $1");
+    expect(trigCall[1]).toEqual(["public", "users"]);
+
+    mockAdapter.executeQuery.mockClear();
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+    const constraintsTool = tools.find((t) => t.name === "pg_list_constraints")!;
+    await constraintsTool.handler({ table: "users" }, mockContext);
+    const conCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(conCall[0]).toContain("n.nspname = $1");
+    expect(conCall[1]).toEqual(["public", "users"]);
+  });
+
+  it("pg_list_triggers and pg_list_constraints normalize empty schema strings before splitting", async () => {
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    const constraintsTool = tools.find((t) => t.name === "pg_list_constraints")!;
+
+    for (const tool of [triggersTool, constraintsTool]) {
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+      await tool.handler({ schema: "", table: "orders" }, mockContext);
+      const unqualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+      expect(unqualifiedCall[0]).toContain("n.nspname = $1");
+      expect(unqualifiedCall[1]).toEqual(["public", "orders"]);
+
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+      await tool.handler({ schema: "", table: "custom.orders" }, mockContext);
+      const qualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+      expect(qualifiedCall[0]).toContain("n.nspname = $1");
+      expect(qualifiedCall[1]).toEqual(["custom", "orders"]);
+    }
+
+    mockAdapter.executeQuery.mockClear();
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+    await constraintsTool.handler({ schema: "   ", table: "orders" }, mockContext);
+    const wsUnqualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(wsUnqualifiedCall[0]).toContain("n.nspname = $1");
+    expect(wsUnqualifiedCall[1]).toEqual(["public", "orders"]);
+  });
+
+  it("pg_list_triggers checks INSTEAD OF bit (64) before BEFORE bit (2)", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    await triggersTool.handler({}, mockContext);
+    const trigCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(trigCall[0]).toContain("t.tgtype::int & 64 = 64 THEN 'INSTEAD OF'");
+    expect(trigCall[0].indexOf("INSTEAD OF")).toBeLessThan(
+      trigCall[0].indexOf("BEFORE"),
+    );
+  });
+
+  it("pg_create_view strips trailing semicolons after dollar-quoted strings before CHECK OPTION", async () => {
+    const viewTool = tools.find((t) => t.name === "pg_create_view")!;
+    for (const query of [
+      "SELECT $$ it's a test $$;",
+      "SELECT $tag$ it's ; a test $tag$;",
+      "SELECT E'it\\'s a test';",
+      "SELECT foo$bar$baz;",
+    ]) {
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      const res = (await viewTool.handler(
+        { name: "v_dollar", query, checkOption: "cascaded" },
+        mockContext,
+      )) as { success: boolean };
+      expect(res.success).toBe(true);
+      const sql = (mockAdapter.executeQuery.mock.calls[0] as [string])[0];
+      expect(sql).toMatch(/\nWITH CASCADED CHECK OPTION$/);
+      expect(sql).not.toContain(";\nWITH CASCADED CHECK OPTION");
+    }
   });
 });

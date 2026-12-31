@@ -20,8 +20,10 @@
 import { test, expect } from "./fixtures.js";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import * as jose from "jose";
+import { killProcessTreeSync } from "./helpers.js";
 
 const MCP_PORT = 3107;
 const JWKS_PORT = 3108;
@@ -35,6 +37,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
   let jwksServer: Server;
 
   // JWTs
+  let scopelessToken: string;
   let readToken: string;
   let writeToken: string;
   let adminToken: string;
@@ -67,12 +70,14 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     const makeToken = async (scope: string): Promise<string> =>
       await new jose.SignJWT({ scope })
         .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+        .setSubject("e2e-scope-user")
         .setIssuedAt()
         .setIssuer(ISSUER)
         .setAudience(AUDIENCE)
         .setExpirationTime("1h")
         .sign(keypair.privateKey);
 
+    scopelessToken = await makeToken("");
     readToken = await makeToken("read");
     writeToken = await makeToken("read write");
     adminToken = await makeToken("admin read write");
@@ -80,6 +85,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     // Token that expired 1 hour ago
     expiredToken = await new jose.SignJWT({ scope: "read" })
       .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+      .setSubject("e2e-scope-user")
       .setIssuedAt()
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
@@ -90,6 +96,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     const badKeypair = await jose.generateKeyPair("RS256");
     invalidSignatureToken = await new jose.SignJWT({ scope: "read" })
       .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+      .setSubject("e2e-scope-user")
       .setIssuedAt()
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
@@ -107,7 +114,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
         String(MCP_PORT),
         "--postgres",
         process.env.MCP_TEST_DB ||
-          "postgres://postgres:postgres@localhost:5432/postgres",
+          "postgres://postgres:postgres@127.0.0.1:5432/postgres",
         "--tool-filter",
         "+all",
         "--oauth-enabled",
@@ -121,14 +128,24 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
       {
         cwd: process.cwd(),
         stdio: "pipe",
-        env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ALLOWED_IO_ROOTS:
+            process.env.ALLOWED_IO_ROOTS ?? [tmpdir(), process.cwd()].join(","),
+          MCP_RATE_LIMIT_MAX: "10000",
+        },
       },
     );
+    serverProcess.stderr?.resume();
+    serverProcess.stdout?.resume();
 
     // Wait for server readiness
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 100; i++) {
       try {
-        const res = await fetch(`http://127.0.0.1:${MCP_PORT}/health`);
+        const res = await fetch(`http://127.0.0.1:${MCP_PORT}/health`, {
+          signal: AbortSignal.timeout(1000),
+        });
         if (res.ok) break;
       } catch {
         // Not ready yet
@@ -138,11 +155,14 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
   });
 
   test.afterAll(async () => {
-    if (serverProcess) {
-      serverProcess.kill("SIGTERM");
-    }
-    if (jwksServer) {
-      await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+    try {
+      if (serverProcess) {
+        killProcessTreeSync(serverProcess);
+      }
+    } finally {
+      if (jwksServer) {
+        await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+      }
     }
   });
 
@@ -449,5 +469,46 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
 
     const resInvalid = await getInitRes(invalidSignatureToken);
     expect(resInvalid.status).toBe(401);
+  });
+
+  test("SEP-2640 skills/list and skill:// reads require read scope", async () => {
+    const base = `http://127.0.0.1:${MCP_PORT}/mcp`;
+    const scopelessSession = await initializeSession(scopelessToken);
+    const readSession = await initializeSession(readToken);
+
+    const postRpc = async (
+      token: string,
+      sessionId: string,
+      method: string,
+      params: Record<string, unknown> = {},
+    ) =>
+      fetch(base, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${token}`,
+          "Mcp-Session-Id": sessionId,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 99, method, params }),
+      });
+
+    const deniedSkills = await postRpc(
+      scopelessToken,
+      scopelessSession,
+      "skills/list",
+    );
+    expect(deniedSkills.status).toBe(403);
+
+    const deniedSkillResource = await postRpc(
+      scopelessToken,
+      scopelessSession,
+      "resources/read",
+      { uri: "skill://postgres/SKILL.md" },
+    );
+    expect(deniedSkillResource.status).toBe(403);
+
+    const allowedSkills = await postRpc(readToken, readSession, "skills/list");
+    expect(allowedSkills.status).toBe(200);
   });
 });

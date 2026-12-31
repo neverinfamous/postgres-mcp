@@ -11,20 +11,32 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_stat_kcache SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA public CASCADE;
+CREATE EXTENSION IF NOT EXISTS unaccent SCHEMA public CASCADE;
 
 -- Move extensions to public if they were accidentally installed in topology
 DO $$
+DECLARE
+  ext text;
 BEGIN
-  EXECUTE 'ALTER EXTENSION ltree SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION vector SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION postgis SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION citext SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pgcrypto SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_stat_statements SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_stat_kcache SET SCHEMA public';
-  EXECUTE 'ALTER EXTENSION pg_partman SET SCHEMA public';
-EXCEPTION WHEN OTHERS THEN
-  -- Ignore errors if extension doesn't exist yet or already in public
+  FOREACH ext IN ARRAY ARRAY[
+    'ltree',
+    'vector',
+    'postgis',
+    'citext',
+    'pgcrypto',
+    'pg_stat_statements',
+    'pg_stat_kcache',
+    'pg_partman',
+    'unaccent'
+  ]
+  LOOP
+    BEGIN
+      EXECUTE format('ALTER EXTENSION %I SET SCHEMA public', ext);
+    EXCEPTION WHEN undefined_object OR object_not_in_prerequisite_state OR feature_not_supported THEN
+      -- Ignore missing, already-in-public, or non-relocatable extensions
+      NULL;
+    END;
+  END LOOP;
 END $$;
 
 -- Core test tables
@@ -54,7 +66,7 @@ SELECT
   (random() * 14 + 1)::int, 
   (random() * 10 + 1)::int, 
   (random() * 500 + 50)::numeric(10,2), 
-  (ARRAY['pending', 'completed', 'shipped', 'cancelled'])[(random() * 4)::int + 1]
+  (ARRAY['pending', 'completed', 'shipped', 'cancelled'])[floor(random() * 4)::int + 1]
 FROM generate_series(1, 20);
 
 CREATE INDEX idx_orders_status ON test_orders(status);

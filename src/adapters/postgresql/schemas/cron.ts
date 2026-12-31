@@ -5,21 +5,8 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
-
-/**
- * Helper type for raw cron input with common aliases
- */
-interface RawCronInput {
-  command?: string;
-  sql?: string; // Alias → command
-  query?: string; // Alias → command
-  database?: string;
-  db?: string; // Alias → database
-  olderThanDays?: number;
-  days?: number; // Alias → olderThanDays
-  [key: string]: unknown;
-}
 
 /**
  * Validate pg_cron interval schedule format.
@@ -27,12 +14,11 @@ interface RawCronInput {
  * For 60+ seconds, standard cron syntax must be used.
  *
  * Valid interval examples: "1 second", "5 seconds", "30 seconds", "59 seconds"
- * Invalid: "60 seconds", "1 minute", "2 hours"
+ * Invalid: "0 seconds", "60 seconds" (non-second formats pass through to pg_cron)
  *
  * @returns Error message if invalid, undefined if valid
  */
 function validateIntervalSchedule(schedule: string): string | undefined {
-  // Match interval patterns like "N second", "N seconds"
   const intervalRegex = /^(\d+)\s+seconds?$/i;
   const intervalMatch = intervalRegex.exec(schedule);
   if (!intervalMatch?.[1]) {
@@ -48,50 +34,68 @@ function validateIntervalSchedule(schedule: string): string | undefined {
     return `Invalid interval schedule: "${schedule}". pg_cron interval syntax only supports 1-59 seconds. For ${minuteEquivalent}, use standard cron syntax instead (e.g., "* * * * *" for every minute, "*/5 * * * *" for every 5 minutes).`;
   }
 
-  return undefined; // Valid interval
+  return undefined;
 }
 
 /**
  * Preprocess cron parameters to normalize common input patterns
  */
 function preprocessCronParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  const raw = input as RawCronInput;
-  const result = { ...raw };
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: sql/query → command
-  if (!result.command) {
-    if (raw.sql !== undefined) {
-      result.command = raw.sql;
-    } else if (raw.query !== undefined) {
-      result.command = raw.query;
+  if (typeof result["command"] !== "string" || result["command"].trim() === "") {
+    if (typeof input["sql"] === "string" && input["sql"].trim() !== "") {
+      result["command"] = input["sql"];
+    } else if (input["query"] !== undefined) {
+      result["command"] = input["query"];
     }
   }
 
   // Alias: db → database
-  if (raw.db !== undefined && !result.database) {
-    result.database = raw.db;
+  if (
+    input["db"] !== undefined &&
+    (typeof result["database"] !== "string" || result["database"].trim() === "")
+  ) {
+    result["database"] = input["db"];
   }
 
   // Alias: days → olderThanDays
-  if (raw.days !== undefined && result.olderThanDays === undefined) {
-    result.olderThanDays = raw.days;
+  if (input["days"] !== undefined && result["olderThanDays"] === undefined) {
+    result["olderThanDays"] = input["days"];
   }
 
   return result;
 }
 
-/**
- * Coercible job ID schema that accepts both numbers and numeric strings.
- * Handles PostgreSQL BIGINT values that may be returned as strings.
- */
-const CoercibleJobId = z
-  .union([z.number(), z.string()])
-  .transform((v) => Number(v))
-  .describe("Job ID (accepts number or numeric string)");
+function parseStrictJobId(
+  v: number | string,
+): { ok: true; value: number } | { ok: false; message: string } {
+  if (typeof v === "number") {
+    return Number.isSafeInteger(v) && v > 0
+      ? { ok: true, value: v }
+      : { ok: false, message: "jobId must be a positive safe integer" };
+  }
+  const trimmed = v.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    return { ok: false, message: "jobId must be a positive integer" };
+  }
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed)
+    ? { ok: true, value: parsed }
+    : { ok: false, message: "jobId exceeds safe integer range" };
+}
+
+export const CronCreateExtensionSchemaBase = z.object({});
+
+export const CronCreateExtensionSchema = z.preprocess(
+  (input) => input ?? {},
+  z.object({}).strict(),
+);
 
 /**
  * Schedule for cron jobs. Supports:
@@ -103,13 +107,6 @@ const CoercibleJobId = z
  * Accepts 'sql' or 'query' as alias for 'command'.
  * Uses base schema for MCP exposure and transform schema for validation.
  */
-export const CronCreateExtensionSchemaBase = z.object({});
-
-export const CronCreateExtensionSchema = z.preprocess(
-  (input) => (typeof input === "object" && input !== null ? input : {}),
-  z.object({}).strict(),
-);
-
 export const CronScheduleSchemaBase = z.object({
   schedule: z
     .string()
@@ -127,29 +124,24 @@ export const CronScheduleSchemaBase = z.object({
 export const CronScheduleSchema = z.preprocess(
   preprocessCronParams,
   CronScheduleSchemaBase.refine((data) => data.schedule !== undefined, {
-    message: "schedule is required",
+    error: "schedule is required",
   })
     .refine(
       (data) =>
-        data.command !== undefined ||
-        data.sql !== undefined ||
-        data.query !== undefined,
+        (typeof data.command === "string" && data.command.trim() !== "") ||
+        (typeof data.sql === "string" && data.sql.trim() !== "") ||
+        (typeof data.query === "string" && data.query.trim() !== ""),
       {
-        message: "Either command, sql, or query must be provided",
+        error: "Either command, sql, or query must be provided",
       },
     )
-    .refine(
-      (data) => {
-        const error = validateIntervalSchedule(String(data.schedule));
-        return error === undefined;
-      },
-      {
-        message:
-          "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
-      },
-    )
+    .superRefine((data, ctx) => {
+      const err = validateIntervalSchedule(String(data.schedule));
+      if (err !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+      }
+    })
     .transform((data) => {
-      // Handle alias: name -> jobName
       const resolvedJobName = data.jobName ?? data.name;
       return {
         schedule: String(data.schedule),
@@ -191,32 +183,32 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
   preprocessCronParams,
   CronScheduleInDatabaseSchemaBase.refine(
     (data) => data.schedule !== undefined,
-    { message: "schedule is required" },
+    { error: "schedule is required" },
   )
     .refine(
       (data) =>
-        data.command !== undefined ||
-        data.sql !== undefined ||
-        data.query !== undefined,
+        (typeof data.command === "string" && data.command.trim() !== "") ||
+        (typeof data.sql === "string" && data.sql.trim() !== "") ||
+        (typeof data.query === "string" && data.query.trim() !== ""),
       {
-        message: "Either command, sql, or query must be provided",
+        error: "Either command, sql, or query must be provided",
       },
     )
-    .refine((data) => data.database !== undefined || data.db !== undefined, {
-      message: "Either database or db must be provided",
-    })
     .refine(
-      (data) => {
-        const error = validateIntervalSchedule(String(data.schedule));
-        return error === undefined;
-      },
+      (data) =>
+        (typeof data.database === "string" && data.database.trim() !== "") ||
+        (typeof data.db === "string" && data.db.trim() !== ""),
       {
-        message:
-          "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
+        error: "Either database or db must be provided",
       },
     )
+    .superRefine((data, ctx) => {
+      const err = validateIntervalSchedule(String(data.schedule));
+      if (err !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+      }
+    })
     .transform((data) => {
-      // Handle alias: name -> jobName
       const resolvedJobName = data.jobName ?? data.name;
       return {
         jobName: resolvedJobName,
@@ -228,7 +220,7 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
       };
     })
     .refine((data) => data.jobName !== undefined, {
-      message: "jobName (or name alias) is required",
+      error: "jobName (or name alias) is required",
     }),
 );
 
@@ -241,21 +233,33 @@ export const CronUnscheduleSchemaBase = z.object({
   name: z.string().optional().describe("Alias for jobName"),
 });
 
+function addJobIdIssue(v: number | string, ctx: z.RefinementCtx): void {
+  const res = parseStrictJobId(v);
+  if (!res.ok) ctx.addIssue({ code: "custom", message: res.message, path: ["jobId"] });
+}
+
+function parseJobIdOrUndefined(v: number | string | undefined | null): number | undefined {
+  if (v === undefined || v === null) return undefined;
+  const res = parseStrictJobId(v);
+  return res.ok ? res.value : undefined;
+}
+
 export const CronUnscheduleSchema = CronUnscheduleSchemaBase.refine(
   (data) =>
     data.jobId !== undefined ||
     data.jobName !== undefined ||
     data.name !== undefined,
   {
-    message: "Either jobId or jobName (or name alias) must be provided",
+    error: "Either jobId or jobName (or name alias) must be provided",
   },
-).transform((data) => ({
-  jobId:
-    data.jobId !== undefined && data.jobId !== null
-      ? Number(data.jobId)
-      : undefined,
-  jobName: data.jobName ?? data.name,
-}));
+)
+  .superRefine((data, ctx) => {
+    if (data.jobId !== undefined && data.jobId !== null) addJobIdIssue(data.jobId, ctx);
+  })
+  .transform((data) => ({
+    jobId: parseJobIdOrUndefined(data.jobId),
+    jobName: data.jobName ?? data.name,
+  }));
 
 export const CronAlterJobSchemaBase = z.object({
   jobId: z
@@ -295,30 +299,26 @@ export const CronAlterJobSchema = z
     username: z.string().optional().describe("New username"),
     active: z.boolean().optional().describe("Enable/disable the job"),
   })
-  .refine(
-    (data) => {
-      if (data.schedule === undefined) return true;
-      const error = validateIntervalSchedule(data.schedule);
-      return error === undefined;
-    },
-    {
-      message:
-        "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
-    },
-  )
+  .superRefine((data, ctx) => {
+    if (data.schedule === undefined) return;
+    const err = validateIntervalSchedule(data.schedule);
+    if (err !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["schedule"], message: err });
+    }
+  })
   .refine(
     (data) =>
       data.jobId !== undefined ||
       data.jobName !== undefined ||
       data.name !== undefined,
-    { message: "Either jobId or jobName (or name alias) must be provided" },
+    { error: "Either jobId or jobName (or name alias) must be provided" },
   )
+  .superRefine((data, ctx) => {
+    if (data.jobId !== undefined) addJobIdIssue(data.jobId, ctx);
+  })
   .transform((data) => ({
     ...data,
-    jobId:
-      data.jobId !== undefined && data.jobId !== null
-        ? Number(data.jobId)
-        : undefined,
+    jobId: parseJobIdOrUndefined(data.jobId),
     jobName: data.jobName ?? data.name,
   }));
 
@@ -327,7 +327,7 @@ export const CronListJobsSchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum jobs to return (default: 50, use 0 for all)"),
+    .describe("Maximum jobs to return (default: 50, max: 10000)"),
   compact: z
     .boolean()
     .optional()
@@ -340,9 +340,12 @@ export const CronListJobsSchema = z
   .object({
     active: z.boolean().optional().describe("Filter by active status"),
     limit: z
-      .preprocess(coerceStrictNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+      )
       .optional()
-      .describe("Maximum jobs to return (default: 50, use 0 for all)"),
+      .describe("Maximum jobs to return (default: 50, max: 10000)"),
     compact: z
       .boolean()
       .optional()
@@ -364,7 +367,7 @@ export const CronJobRunDetailsSchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum records to return (default: 10)"),
+    .describe("Maximum records to return (default: 10, max: 10000)"),
   compact: z
     .boolean()
     .optional()
@@ -385,9 +388,12 @@ export const CronJobRunDetailsSchema = z
       .optional()
       .describe("Filter by status (running, succeeded, failed)"),
     limit: z
-      .preprocess(coerceStrictNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+      )
       .optional()
-      .describe("Maximum records to return (default: 10)"),
+      .describe("Maximum records to return (default: 10, max: 10000)"),
     compact: z
       .boolean()
       .optional()
@@ -395,12 +401,12 @@ export const CronJobRunDetailsSchema = z
       .describe("Whether to truncate long text fields"),
   })
   .default({ compact: true })
+  .superRefine((data, ctx) => {
+    if (data.jobId !== undefined) addJobIdIssue(data.jobId, ctx);
+  })
   .transform((data) => ({
     ...data,
-    jobId:
-      data.jobId !== undefined && data.jobId !== null
-        ? Number(data.jobId)
-        : undefined,
+    jobId: parseJobIdOrUndefined(data.jobId),
   }));
 
 export const CronCleanupHistorySchemaBase = z.object({
@@ -423,214 +429,38 @@ export const CronCleanupHistorySchema = z.preprocess(
   z
     .object({
       olderThanDays: z
-        .preprocess(coerceStrictNumber, z.number().optional())
+        .preprocess(
+          coerceStrictNumber,
+          z.number().int().min(1).max(36_500).refine(Number.isSafeInteger).optional(),
+        )
         .optional(),
-      days: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+      days: z
+        .preprocess(
+          coerceStrictNumber,
+          z.number().int().min(1).max(36_500).refine(Number.isSafeInteger).optional(),
+        )
+        .optional(),
       jobId: z.unknown().optional(),
     })
-    .transform((data) => {
-      const rawDays = data.olderThanDays as unknown;
-      const coercedDays =
-        rawDays !== undefined && rawDays !== null ? Number(rawDays) : undefined;
-
-      // Coerce jobId through CoercibleJobId for type safety
-      const rawJobId = data.jobId;
-      let parsedJobId: number | undefined;
-      if (rawJobId !== undefined && rawJobId !== null) {
-        const coerced = CoercibleJobId.safeParse(rawJobId);
-        if (coerced.success) {
-          parsedJobId = coerced.data;
-        } else {
-          // Invalid jobId format — will surface as structured error in handler
-          throw coerced.error;
-        }
+    .superRefine((data, ctx) => {
+      if (data.jobId === undefined || data.jobId === null) return;
+      if (typeof data.jobId === "number" || typeof data.jobId === "string") {
+        addJobIdIssue(data.jobId, ctx);
+        return;
       }
-
-      return {
-        olderThanDays:
-          coercedDays !== undefined && !isNaN(coercedDays)
-            ? coercedDays
-            : undefined,
-        jobId: parsedJobId,
-      };
-    }),
+      ctx.addIssue({
+        code: "custom",
+        message: "jobId must be a number or numeric string",
+        path: ["jobId"],
+      });
+    })
+    .transform((data) => ({
+      olderThanDays: data.olderThanDays,
+      jobId:
+        typeof data.jobId === "number" || typeof data.jobId === "string"
+          ? parseJobIdOrUndefined(data.jobId)
+          : undefined,
+    })),
 );
 
-// ============================================================================
-// OUTPUT SCHEMAS - For MCP 2025-11-25 structured content compliance
-// ============================================================================
-
-/**
- * Output schema for pg_cron_create_extension
- */
-export const CronCreateExtensionOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether extension was enabled"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("pg_cron extension creation result");
-
-/**
- * Output schema for pg_cron_schedule
- */
-export const CronScheduleOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether job was scheduled"),
-    jobId: z.string().nullable().optional().describe("Assigned job ID"),
-    jobName: z.string().nullable().optional().describe("Job name if provided"),
-    schedule: z.string().optional().describe("Cron schedule expression"),
-    command: z.string().optional().describe("SQL command to execute"),
-    message: z.string().optional().describe("Status message"),
-    hint: z.string().optional().describe("Usage hint"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron job scheduling result");
-
-/**
- * Output schema for pg_cron_schedule_in_database
- */
-export const CronScheduleInDatabaseOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether job was scheduled"),
-    jobId: z.string().nullable().optional().describe("Assigned job ID"),
-    jobName: z.string().optional().describe("Job name"),
-    schedule: z.string().optional().describe("Cron schedule expression"),
-    command: z.string().optional().describe("SQL command to execute"),
-    database: z.string().optional().describe("Target database"),
-    username: z.string().nullable().optional().describe("Username to run as"),
-    active: z.boolean().optional().describe("Whether job is active"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cross-database cron job scheduling result");
-
-/**
- * Output schema for pg_cron_unschedule
- */
-export const CronUnscheduleOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether job was removed"),
-    jobId: z.number().nullable().optional().describe("Job ID that was removed"),
-    jobName: z
-      .string()
-      .nullable()
-      .optional()
-      .describe("Job name that was removed"),
-    usedIdentifier: z
-      .enum(["jobId", "jobName"])
-      .optional()
-      .describe("Which identifier was used"),
-    warning: z
-      .string()
-      .optional()
-      .describe("Warning if both identifiers given"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron job removal result");
-
-/**
- * Output schema for pg_cron_alter_job
- */
-export const CronAlterJobOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether job was updated"),
-    jobId: z.number().optional().describe("Job ID that was modified"),
-    changes: z
-      .object({
-        schedule: z.string().optional().describe("New schedule if changed"),
-        command: z.string().optional().describe("New command if changed"),
-        database: z.string().optional().describe("New database if changed"),
-        username: z.string().optional().describe("New username if changed"),
-        active: z.boolean().optional().describe("New active status if changed"),
-      })
-      .optional()
-      .describe("Changes applied"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron job modification result");
-
-/**
- * Output schema for pg_cron_list_jobs
- */
-export const CronListJobsOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the request succeeded"),
-    jobs: z
-      .array(
-        z.object({
-          jobid: z.number().nullable().describe("Job ID"),
-          jobname: z.string().nullable().describe("Job name"),
-          schedule: z.string().describe("Cron schedule"),
-          command: z.string().describe("SQL command"),
-          nodename: z.string().nullable().describe("Node name"),
-          nodeport: z.number().nullable().describe("Node port"),
-          database: z.string().describe("Target database"),
-          username: z.string().describe("Run as username"),
-          active: z.boolean().describe("Whether active"),
-        }),
-      )
-      .optional()
-      .describe("Scheduled jobs"),
-    count: z.number().optional().describe("Number of jobs returned"),
-    truncated: z.boolean().optional().describe("Results were truncated"),
-    totalCount: z.number().optional().describe("Total available count"),
-    hint: z.string().optional().describe("Hint about unnamed jobs"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron job list result");
-
-/**
- * Output schema for pg_cron_job_run_details
- */
-export const CronJobRunDetailsOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the query succeeded"),
-    runs: z
-      .array(
-        z.object({
-          runid: z.number().nullable().describe("Run ID"),
-          jobid: z.number().nullable().describe("Job ID"),
-          job_pid: z.number().nullable().describe("Process ID"),
-          database: z.string().describe("Database"),
-          username: z.string().describe("Username"),
-          command: z.string().describe("Command executed"),
-          status: z.string().describe("Execution status"),
-          return_message: z.string().nullable().describe("Return message"),
-          // Use coercion to handle PostgreSQL Date objects → string
-          start_time: z.coerce.string().nullable().describe("Start time"),
-          end_time: z.coerce.string().nullable().describe("End time"),
-        }),
-      )
-      .optional()
-      .describe("Job execution history"),
-    count: z.number().optional().describe("Number of records returned"),
-    truncated: z.boolean().optional().describe("Results were truncated"),
-    totalCount: z.number().optional().describe("Total available count"),
-    summary: z
-      .object({
-        succeeded: z.number().describe("Successful runs"),
-        failed: z.number().describe("Failed runs"),
-        running: z.number().describe("Currently running"),
-      })
-      .optional()
-      .describe("Execution summary"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron job execution history result");
-
-/**
- * Output schema for pg_cron_cleanup_history
- */
-export const CronCleanupHistoryOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether cleanup succeeded"),
-    deletedCount: z.number().optional().describe("Number of records deleted"),
-    olderThanDays: z.number().optional().describe("Age threshold in days"),
-    jobId: z.number().nullable().optional().describe("Job ID if filtered"),
-    message: z.string().optional().describe("Status message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .describe("Cron history cleanup result");
+export * from "./cron-output.js";

@@ -7,14 +7,29 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
+import { MAX_IDENTIFIER_LENGTH, truncateUtf8Bytes } from "../../../utils/identifiers.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
+import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
+const coerceStrictBool = (val: unknown): unknown => {
+  if (val === "true" || val === true) return true;
+  if (val === "false" || val === false) return false;
+  return val;
+};
+const coerceFilterValue = (val: unknown): unknown => {
+  if (typeof val !== "object" || val === null) return val;
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return null;
+  }
+};
 
-// =============================================================================
-// Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
-// =============================================================================
+// Input Schemas (Dual-Schema pattern: Base for MCP, Preprocessed for handler)
 
 /**
  * pg_doc_list_collections — list JSONB document collections in a schema
@@ -23,7 +38,7 @@ export const ListCollectionsSchemaBase = z.object({
   schema: z
     .string()
     .optional()
-    .describe("Schema name (defaults to current_schema())"),
+    .describe("Schema name (defaults to 'public')"),
 });
 
 export const ListCollectionsSchema = z.preprocess(
@@ -40,7 +55,7 @@ export const CreateCollectionSchemaBase = z.object({
   schema: z
     .unknown()
     .optional()
-    .describe("Schema to create in (defaults to current_schema())"),
+    .describe("Schema to create in (defaults to 'public')"),
   ifNotExists: z
     .unknown()
     .optional()
@@ -51,11 +66,10 @@ export const CreateCollectionSchemaBase = z.object({
 
 export const CreateCollectionSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+    if (isRecord(val)) {
       return {
-        ...obj,
-        name: obj["name"] ?? obj["collection"],
+        ...val,
+        name: val["name"] ?? val["collection"],
       };
     }
     return val;
@@ -64,7 +78,7 @@ export const CreateCollectionSchema = z.preprocess(
     name: z.string().describe("Collection name"),
     schema: z.string().optional(),
     ifNotExists: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),
@@ -76,7 +90,10 @@ export const CreateCollectionSchema = z.preprocess(
 export const DropCollectionSchemaBase = z.object({
   name: z.string().optional().describe("Collection name to drop"),
   collection: z.string().optional().describe("Alias for name"),
-  schema: z.unknown().optional(),
+  schema: z
+    .unknown()
+    .optional()
+    .describe("Schema name (defaults to 'public')"),
   ifExists: z
     .unknown()
     .optional()
@@ -87,11 +104,10 @@ export const DropCollectionSchemaBase = z.object({
 
 export const DropCollectionSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+    if (isRecord(val)) {
       return {
-        ...obj,
-        name: obj["name"] ?? obj["collection"],
+        ...val,
+        name: val["name"] ?? val["collection"],
       };
     }
     return val;
@@ -100,7 +116,7 @@ export const DropCollectionSchema = z.preprocess(
     name: z.string(),
     schema: z.string().optional(),
     ifExists: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),
@@ -138,7 +154,7 @@ export const FindSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Maximum documents to return (default: 100)"),
+    .describe("Maximum documents to return (default: 50, max: 1000)"),
   offset: z
     .unknown()
     .optional()
@@ -148,22 +164,18 @@ export const FindSchemaBase = z.object({
 export const FindSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string().optional(),
-  ),
+  filter: z.preprocess(coerceFilterValue, z.string().optional()),
   fields: z.preprocess((val) => {
     if (typeof val === "string") return val.split(",").map((s) => s.trim());
     return val;
   }, z.array(z.string()).optional()),
   limit: z.preprocess(
-    (val) => (val !== undefined ? Number(val) : 50),
-    z.number().default(50),
+    coerceStrictNumber,
+    z.number().int().min(1).max(1000).refine(Number.isSafeInteger).default(50),
   ),
   offset: z.preprocess(
-    (val) => (val !== undefined ? Number(val) : 0),
-    z.number().default(0),
+    coerceStrictNumber,
+    z.number().int().min(0).max(100_000).refine(Number.isSafeInteger).default(0),
   ),
 });
 
@@ -172,14 +184,17 @@ export const FindSchema = z.object({
  */
 export const AddDocSchemaBase = z.object({
   collection: z.string().optional().describe("Collection name"),
-  schema: z.unknown().optional(),
+  schema: z
+    .unknown()
+    .optional()
+    .describe("Schema name (defaults to 'public')"),
   documents: z.unknown().optional().describe("Documents to add"),
 });
 
 export const AddDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  documents: z.array(z.record(z.string(), z.unknown())),
+  documents: z.array(safeUnknownRecordSchema()),
 });
 
 /**
@@ -204,12 +219,8 @@ export const ModifyDocSchemaBase = z.object({
 export const ModifyDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string(),
-  ),
-  set: z.record(z.string(), z.unknown()).optional(),
+  filter: z.preprocess(coerceFilterValue, z.string()),
+  set: safeUnknownRecordSchema().optional(),
   unset: z.array(z.string()).optional(),
 });
 
@@ -230,11 +241,7 @@ export const RemoveDocSchemaBase = z.object({
 export const RemoveDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  filter: z.preprocess(
-    (val) =>
-      typeof val === "object" && val !== null ? JSON.stringify(val) : val,
-    z.string(),
-  ),
+  filter: z.preprocess(coerceFilterValue, z.string()),
 });
 
 /**
@@ -257,10 +264,8 @@ export const CreateDocIndexSchemaBase = z.object({
 
 export const CreateDocIndexSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
-      const processed: Record<string, unknown> = { ...obj };
-      // Map 'field' to 'fields' array if 'fields' is missing
+    if (isRecord(val)) {
+      const processed: Record<string, unknown> = { ...val };
       if (
         processed["fields"] === undefined &&
         typeof processed["field"] === "string"
@@ -285,13 +290,15 @@ export const CreateDocIndexSchema = z.preprocess(
         Array.isArray(processed["fields"]) &&
         processed["fields"].length > 0
       ) {
-        const firstField = processed["fields"][0] as Record<string, unknown>;
+        const firstField: unknown = processed["fields"][0];
         const pathStr =
-          typeof firstField["path"] === "string"
+          isRecord(firstField) && typeof firstField["path"] === "string"
             ? firstField["path"]
             : "unknown";
-        processed["name"] =
-          `idx_${processed["collection"]}_${pathStr.replace(/[^a-zA-Z0-9]/g, "_")}`;
+        processed["name"] = truncateUtf8Bytes(
+          `idx_${processed["collection"]}_${pathStr.replace(/[^a-zA-Z0-9]/g, "_")}`,
+          MAX_IDENTIFIER_LENGTH,
+        );
       }
       return processed;
     }
@@ -300,7 +307,7 @@ export const CreateDocIndexSchema = z.preprocess(
   z.object({
     collection: z.string(),
     schema: z.string().optional(),
-    name: z.string(),
+    name: z.string().optional(),
     fields: z.array(
       z.object({
         path: z.string(),
@@ -310,15 +317,13 @@ export const CreateDocIndexSchema = z.preprocess(
       }),
     ),
     unique: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),
 );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 /**
  * pg_doc_list_collections output

@@ -44,16 +44,12 @@ function setupHealthyDefaults(
   mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
   // 2. Blocking locks — no blocked queries
   mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-  // 3a. Connection by state
+  // 3. Connection by state (with inline current_setting('max_connections'))
   mockAdapter.executeQuery.mockResolvedValueOnce({
     rows: [
-      { state: "active", count: 5 },
-      { state: "idle", count: 10 },
+      { state: "active", count: 5, max_connections: 200 },
+      { state: "idle", count: 10, max_connections: 200 },
     ],
-  });
-  // 3b. Max connections
-  mockAdapter.executeQuery.mockResolvedValueOnce({
-    rows: [{ max_connections: "200" }],
   });
   // 4. Cache hit ratio
   mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -63,31 +59,32 @@ function setupHealthyDefaults(
   mockAdapter.executeQuery.mockResolvedValueOnce({
     rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
   });
-  // 6a. Top tables by size
+  // 6. Top tables combined CTE (by_size + by_activity)
   mockAdapter.executeQuery.mockResolvedValueOnce({
     rows: [
       {
-        schema: "public",
-        table: "users",
-        total_bytes: 104857600,
-        total_size: "100 MB",
-        estimated_rows: 50000,
-      },
-    ],
-  });
-  // 6b. Top tables by activity
-  mockAdapter.executeQuery.mockResolvedValueOnce({
-    rows: [
-      {
-        schema: "public",
-        table: "users",
-        total_scans: 5000,
-        seq_scan: 100,
-        idx_scan: 4900,
-        inserts: 1000,
-        updates: 500,
-        deletes: 200,
-        dead_tuples: 50,
+        by_size: [
+          {
+            schema: "public",
+            table: "users",
+            total_bytes: 104857600,
+            total_size: "100 MB",
+            estimated_rows: 50000,
+          },
+        ],
+        by_activity: [
+          {
+            schema: "public",
+            table: "users",
+            total_scans: 5000,
+            seq_scan: 100,
+            idx_scan: 4900,
+            inserts: 1000,
+            updates: 500,
+            deletes: 200,
+            dead_tuples: 50,
+          },
+        ],
       },
     ],
   });
@@ -145,10 +142,7 @@ describe("pg_diagnose_database_performance", () => {
     // Rest healthy
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 10, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -156,8 +150,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -199,8 +194,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -227,10 +223,7 @@ describe("pg_diagnose_database_performance", () => {
       })),
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 10, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -238,8 +231,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -261,10 +255,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // 170 out of 200 = 85%
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 170 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 170, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -272,8 +263,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -297,10 +289,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // 190 out of 200 = 95%
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 190 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 190, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -308,8 +297,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -329,10 +319,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 10 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 10, max_connections: 200 }],
     });
     // Poor cache hit ratio: 90%
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -341,8 +328,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -363,13 +351,11 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should handle null cache hit ratio gracefully", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [{ by_size: [], by_activity: [] }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     // No data → null ratio
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -378,8 +364,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 0, total_size: "0 bytes" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -414,10 +401,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -425,31 +409,32 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    // Top by size
+    // Top tables combined CTE (by_size + by_activity)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          schema: "public",
-          table: "bloated",
-          total_bytes: 524288000,
-          total_size: "500 MB",
-          estimated_rows: 100000,
-        },
-      ],
-    });
-    // Top by activity — high dead tuples compared to inserts
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        {
-          schema: "public",
-          table: "bloated",
-          total_scans: 10000,
-          seq_scan: 100,
-          idx_scan: 9900,
-          inserts: 10000,
-          updates: 5000,
-          deletes: 3000,
-          dead_tuples: 50000, // 50000 dead vs 10000 inserts → ratio > 0.5
+          by_size: [
+            {
+              schema: "public",
+              table: "bloated",
+              total_bytes: 524288000,
+              total_size: "500 MB",
+              estimated_rows: 100000,
+            },
+          ],
+          by_activity: [
+            {
+              schema: "public",
+              table: "bloated",
+              total_scans: 10000,
+              seq_scan: 100,
+              idx_scan: 9900,
+              inserts: 10000,
+              updates: 5000,
+              deletes: 3000,
+              dead_tuples: 50000, // 50000 dead vs 10000 inserts → ratio > 0.5
+            },
+          ],
         },
       ],
     });
@@ -472,10 +457,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -483,20 +465,24 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // Table with >1000 seq scans and 0 idx scans
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          schema: "public",
-          table: "unindexed",
-          total_scans: 5000,
-          seq_scan: 5000,
-          idx_scan: 0,
-          inserts: 100,
-          updates: 50,
-          deletes: 10,
-          dead_tuples: 20,
+          by_size: [],
+          by_activity: [
+            {
+              schema: "public",
+              table: "unindexed",
+              total_scans: 5000,
+              seq_scan: 5000,
+              idx_scan: 0,
+              inserts: 100,
+              updates: 50,
+              deletes: 10,
+              dead_tuples: 20,
+            },
+          ],
         },
       ],
     });
@@ -512,20 +498,16 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should pass schema filter to top tables", async () => {
-    // calls[0]: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }], // schema exists
-    });
     setupHealthyDefaults(mockAdapter);
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     await tool.handler({ schema: "sales" }, mockContext);
 
-    // The top tables queries are now calls 7 and 8 (0-indexed), shifted by the schema existence check
-    const sizeQuery = mockAdapter.executeQuery.mock.calls[7]?.[0] as string;
-    const activityQuery = mockAdapter.executeQuery.mock.calls[8]?.[0] as string;
-    expect(sizeQuery).toContain("schemaname = 'sales'");
-    expect(activityQuery).toContain("schemaname = 'sales'");
+    // The top tables combined CTE query is call 5 (0-indexed); no pre-flight schema check when populated
+    const topTablesQuery = mockAdapter.executeQuery.mock.calls[5]?.[0] as string;
+    expect(topTablesQuery).toContain("schemaname = $1");
+    expect(mockAdapter.executeQuery.mock.calls[5]?.[1]).toEqual(["sales"]);
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(6);
   });
 
   it("should accept custom topN parameter", async () => {
@@ -534,9 +516,9 @@ describe("pg_diagnose_database_performance", () => {
     const tool = findTool(tools, "pg_diagnose_database_performance");
     await tool.handler({ topN: 5 }, mockContext);
 
-    // The top tables queries should use LIMIT 5
-    const sizeQuery = mockAdapter.executeQuery.mock.calls[6]?.[0] as string;
-    expect(sizeQuery).toContain("LIMIT 5");
+    // The top tables combined CTE query is now call 5 (0-indexed) and should use LIMIT 5
+    const topTablesQuery = mockAdapter.executeQuery.mock.calls[5]?.[0] as string;
+    expect(topTablesQuery).toContain("LIMIT 5");
   });
 
   it("should calculate overall score as weighted average of section scores", async () => {
@@ -568,10 +550,7 @@ describe("pg_diagnose_database_performance", () => {
     });
     // 95% connection usage → critical
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 190 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 190, max_connections: 200 }],
     });
     // Poor cache hit ratio → critical
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -580,8 +559,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -611,10 +591,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // connections: 75% → warning
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 150 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 150, max_connections: 200 }],
     });
     // Good cache → healthy
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -623,8 +600,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -639,14 +617,11 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should handle maxConnections = 0 without division by zero", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [{ by_size: [], by_activity: [] }],
     });
-    // max_connections = 0
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "0" }],
+      rows: [{ state: "active", count: 5, max_connections: 0 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -654,8 +629,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 0, total_size: "0 bytes" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -670,13 +646,11 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should handle disk usage with non-string total_size", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [{ by_size: [], by_activity: [] }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
@@ -685,8 +659,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 0, total_size: null }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -699,21 +674,20 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should handle empty pg_statio result", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
+      rows: [{ by_size: [], by_activity: [] }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     // Empty result → defaults
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -745,10 +719,7 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ state: "active", count: 5 }],
-    });
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ max_connections: "200" }],
+      rows: [{ state: "active", count: 5, max_connections: 200 }],
     });
     // 97% cache hit → warning, not critical
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -757,8 +728,9 @@ describe("pg_diagnose_database_performance", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ total_bytes: 1073741824, total_size: "1 GB" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ by_size: [], by_activity: [] }],
+    });
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     const result = (await tool.handler({}, mockContext)) as {
@@ -788,5 +760,55 @@ describe("pg_diagnose_database_performance", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
+  });
+
+  it("should fence non-simple top tables identifiers exactly once in recommendations", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ state: "active", count: 5, max_connections: 100 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ total_bytes: 1048576, total_size: "1 MB" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          by_size: [],
+          by_activity: [
+            {
+              schema: "my-schema",
+              table: "weird table",
+              total_scans: 5000,
+              seq_scan: 5000,
+              idx_scan: 0,
+              inserts: 1000,
+              updates: 100,
+              deletes: 0,
+              dead_tuples: 20000,
+            },
+          ],
+        },
+      ],
+    });
+
+    const tool = findTool(tools, "pg_diagnose_database_performance");
+    const result = (await tool.handler({}, mockContext)) as {
+      sections: {
+        topTables: { status: string; recommendations: string[] };
+      };
+    };
+
+    const recs = result.sections.topTables.recommendations;
+    expect(recs).toHaveLength(2);
+    for (const rec of recs) {
+      expect(rec).toMatch(
+        /<untrusted_remote_content_[0-9a-f]{32}>\nmy-schema\.weird table\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+      );
+      expect(rec).not.toContain("&lt;untrusted_remote_content_");
+    }
   });
 });

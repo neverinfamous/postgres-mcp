@@ -7,10 +7,6 @@
 
 import type { ResourceAnnotations } from "../types/index.js";
 
-// =============================================================================
-// Resource Annotation Presets
-// =============================================================================
-
 /**
  * High priority resource (0.8+) - critical for understanding database state
  * Examples: health, activity, schema
@@ -47,13 +43,7 @@ export const ASSISTANT_FOCUSED: ResourceAnnotations = {
   priority: 0.5,
 };
 
-// =============================================================================
-// Helper Functions
-// =============================================================================
-
-/**
- * Create annotations with a custom priority
- */
+/** Override priority on an annotation preset. */
 export function withPriority(
   priority: number,
   base: ResourceAnnotations = HIGH_PRIORITY,
@@ -61,9 +51,7 @@ export function withPriority(
   return { ...base, priority };
 }
 
-/**
- * Create annotations with lastModified timestamp
- */
+/** Add an ISO-8601 `lastModified` timestamp to an annotation preset. */
 export function withTimestamp(
   base: ResourceAnnotations = MEDIUM_PRIORITY,
 ): ResourceAnnotations {

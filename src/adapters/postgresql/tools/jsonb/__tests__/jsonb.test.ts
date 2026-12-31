@@ -266,8 +266,10 @@ describe("Handler Execution", () => {
 
     it("should return medium risk level when 1-2 issues found", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ key: "password", count: 5 }] }) // sensitive key found
-        .mockResolvedValueOnce({ rows: [] }); // no injection patterns
+        .mockResolvedValueOnce({ rows: [{ count: 10 }] })
+        .mockResolvedValueOnce({
+          rows: [{ issue_type: "sensitive_key", key: "password", count: 5 }],
+        });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_security_scan")!;
       const result = (await tool.handler(
@@ -283,15 +285,15 @@ describe("Handler Execution", () => {
     });
 
     it("should return high risk level when 3+ issues found", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({
-          rows: [
-            { key: "password", count: 5 },
-            { key: "api_key", count: 3 },
-            { key: "secret", count: 2 },
-          ],
-        })
-        .mockResolvedValueOnce({ rows: [{ key: "query_input", count: 1 }] }); // injection pattern
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          { issue_type: "row_count", key: "", count: 10 },
+          { issue_type: "sensitive_key", key: "password", count: 5 },
+          { issue_type: "sensitive_key", key: "api_key", count: 3 },
+          { issue_type: "sensitive_key", key: "secret", count: 2 },
+          { issue_type: "sql_injection_pattern", key: "query_input", count: 1 },
+        ],
+      });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_security_scan")!;
       const result = (await tool.handler(
@@ -654,7 +656,7 @@ describe("JSONB Validation and Error Paths", () => {
 
     it("should reject NULL columns", async () => {
       mockAdapter.executeQuery.mockResolvedValue({
-        rows: [{ null_count: 1 }],
+        rows: [{ has_null: true }],
       });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_insert")!;
@@ -1194,18 +1196,14 @@ describe("JSONB Validation and Error Paths", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // coerceNumber silently defaults
+      // Strict integer validation rejects non-numeric sampleSize instead of silently defaulting
       expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBeDefined();
     });
 
-    it("pg_jsonb_contains should coerce non-numeric limit", async () => {
+    it("pg_jsonb_contains should reject non-numeric limit", async () => {
       const tool = tools.find((t) => t.name === "pg_jsonb_contains")!;
-      // Mock the adapter call that pg_jsonb_contains makes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ id: 1 }],
-      });
 
       const result = (await tool.handler(
         {
@@ -1217,10 +1215,77 @@ describe("JSONB Validation and Error Paths", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // coerceNumber silently defaults
+      // coerceStrictNumber rejects non-numeric string limits
       expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBeDefined();
+    });
+
+    it("pg_jsonb_normalize qualifies table_schema and preserves WHERE containing ORDER BY literal on truncation", async () => {
+      const tool = tools.find((t) => t.name === "pg_jsonb_normalize")!;
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
+        .mockResolvedValueOnce({
+          rows: [
+            { source_id: 1, key: "a", value: "1" },
+            { source_id: 2, key: "b", value: "2" },
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [{ total: "5" }] });
+
+      const result = (await tool.handler(
+        {
+          table: "events",
+          schema: "analytics",
+          column: "payload",
+          mode: "pairs",
+          where: "payload->>'note' = 'ORDER BY x'",
+          limit: 1,
+        },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(result["success"]).toBe(true);
+      expect(result["truncated"]).toBe(true);
+      expect(result["totalCount"]).toBe(5);
+      const colCheckCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      expect(colCheckCall[0]).toContain("table_schema = $1");
+      expect(colCheckCall[1]).toEqual(["analytics", "events"]);
+      const countCall = mockAdapter.executeQuery.mock.calls[3] as [string];
+      expect(countCall[0]).toContain("'ORDER BY x'");
+    });
+
+    it("should generate linear O(d) SQL for deep pg_jsonb_set paths and reject depth > 64", async () => {
+      const setTool = tools.find((t) => t.name === "pg_jsonb_set")!;
+      mockAdapter.executeQuery.mockResolvedValue({ rowsAffected: 1 });
+      const deepPath = Array.from({ length: 16 }, (_, i) => `k${String(i)}`);
+      const res = (await setTool.handler(
+        { table: "users", column: "metadata", path: deepPath, value: 42, where: "id = 1" },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(res["success"]).toBe(true);
+      const sqlCall = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(sqlCall[0].length).toBeLessThan(4000);
+
+      const tooDeepPath = Array.from({ length: 65 }, (_, i) => `k${String(i)}`);
+      const errRes = (await setTool.handler(
+        { table: "users", column: "metadata", path: tooDeepPath, value: 42, where: "id = 1" },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(errRes["success"]).toBe(false);
+    });
+
+    it("should default pg_jsonb_agg to LIMIT 100 and cap at 1000", async () => {
+      const aggTool = tools.find((t) => t.name === "pg_jsonb_agg")!;
+      mockAdapter.executeQuery.mockResolvedValue({ rows: [{ result: [] }] });
+      await aggTool.handler({ table: "users" }, mockContext);
+      const defaultSql = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(defaultSql[0]).toContain("LIMIT 100");
+
+      await aggTool.handler({ table: "users", limit: 5000 }, mockContext);
+      const cappedSql = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(cappedSql[0]).toContain("LIMIT 1000");
     });
   });
 });

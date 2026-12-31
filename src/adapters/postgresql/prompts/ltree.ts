@@ -6,35 +6,30 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupLtreePrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_ltree",
-    description:
-      "Complete guide for setting up hierarchical tree-structured data with ltree for categories, org charts, and file paths.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: categories, org_chart, file_paths, taxonomy",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "categories";
+interface LtreeExample {
+  table: string;
+  data: string;
+  tableName: string;
+  columnName: string;
+  rootLabel: string;
+  parentPath: string;
+  leafPath: string;
+  leafLabel: string;
+  siblingLeafPath: string;
+  exampleLcaResult: string;
+  exampleSubpathResult: string;
+  exampleNlevel: number;
+}
 
-      let exampleTable: string;
-      let exampleData: string;
-
-      if (useCase === "categories") {
-        exampleTable = `CREATE TABLE categories (
+const LTREE_EXAMPLES: Record<string, LtreeExample> = {
+  categories: {
+    table: `CREATE TABLE categories (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     path LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO categories (name, path) VALUES
+);`,
+    data: `INSERT INTO categories (name, path) VALUES
 ('Electronics', 'electronics'),
 ('Computers', 'electronics.computers'),
 ('Laptops', 'electronics.computers.laptops'),
@@ -43,196 +38,102 @@ export function createSetupLtreePrompt(): PromptDefinition {
 ('Smartphones', 'electronics.phones.smartphones'),
 ('Clothing', 'clothing'),
 ('Men', 'clothing.men'),
-('Women', 'clothing.women');`;
-      } else if (useCase === "org_chart") {
-        exampleTable = `CREATE TABLE employees (
+('Women', 'clothing.women');`,
+    tableName: "categories",
+    columnName: "path",
+    rootLabel: "electronics",
+    parentPath: "electronics.computers",
+    leafPath: "electronics.computers.laptops",
+    leafLabel: "laptops",
+    siblingLeafPath: "electronics.phones.smartphones",
+    exampleLcaResult: "electronics",
+    exampleSubpathResult: "computers.laptops",
+    exampleNlevel: 3,
+  },
+  org_chart: {
+    table: `CREATE TABLE employees (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     title VARCHAR(100),
     org_path LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO employees (name, title, org_path) VALUES
+);`,
+    data: `INSERT INTO employees (name, title, org_path) VALUES
 ('Alice', 'CEO', 'ceo'),
 ('Bob', 'CTO', 'ceo.cto'),
 ('Carol', 'CFO', 'ceo.cfo'),
 ('Dave', 'Engineering Manager', 'ceo.cto.eng'),
 ('Eve', 'Senior Developer', 'ceo.cto.eng.dev1'),
 ('Frank', 'Junior Developer', 'ceo.cto.eng.dev2'),
-('Grace', 'Finance Manager', 'ceo.cfo.finance');`;
-      } else if (useCase === "file_paths") {
-        exampleTable = `CREATE TABLE files (
+('Grace', 'Finance Manager', 'ceo.cfo.finance');`,
+    tableName: "employees",
+    columnName: "org_path",
+    rootLabel: "ceo",
+    parentPath: "ceo.cto",
+    leafPath: "ceo.cto.eng.dev1",
+    leafLabel: "dev1",
+    siblingLeafPath: "ceo.cfo.finance",
+    exampleLcaResult: "ceo",
+    exampleSubpathResult: "cto.eng",
+    exampleNlevel: 4,
+  },
+  file_paths: {
+    table: `CREATE TABLE files (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     file_type VARCHAR(50),
     path LTREE NOT NULL,
     size_bytes BIGINT,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO files (name, file_type, path, size_bytes) VALUES
+);`,
+    data: `INSERT INTO files (name, file_type, path, size_bytes) VALUES
 ('home', 'directory', 'home', 0),
 ('user1', 'directory', 'home.user1', 0),
 ('documents', 'directory', 'home.user1.documents', 0),
 ('report.pdf', 'file', 'home.user1.documents.report_pdf', 1024),
 ('photos', 'directory', 'home.user1.photos', 0),
-('vacation.jpg', 'file', 'home.user1.photos.vacation_jpg', 2048);`;
-      } else {
-        exampleTable = `CREATE TABLE species (
+('vacation.jpg', 'file', 'home.user1.photos.vacation_jpg', 2048);`,
+    tableName: "files",
+    columnName: "path",
+    rootLabel: "home",
+    parentPath: "home.user1",
+    leafPath: "home.user1.documents.report_pdf",
+    leafLabel: "report_pdf",
+    siblingLeafPath: "home.user1.photos.vacation_jpg",
+    exampleLcaResult: "home.user1",
+    exampleSubpathResult: "user1.documents",
+    exampleNlevel: 4,
+  },
+  taxonomy: {
+    table: `CREATE TABLE species (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     scientific_name VARCHAR(255),
     taxonomy LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO species (name, scientific_name, taxonomy) VALUES
+);`,
+    data: `INSERT INTO species (name, scientific_name, taxonomy) VALUES
 ('Animals', NULL, 'animalia'),
 ('Mammals', NULL, 'animalia.mammalia'),
 ('Primates', NULL, 'animalia.mammalia.primates'),
 ('Human', 'Homo sapiens', 'animalia.mammalia.primates.homo_sapiens'),
 ('Carnivora', NULL, 'animalia.mammalia.carnivora'),
 ('Dog', 'Canis familiaris', 'animalia.mammalia.carnivora.canis_familiaris'),
-('Cat', 'Felis catus', 'animalia.mammalia.carnivora.felis_catus');`;
-      }
+('Cat', 'Felis catus', 'animalia.mammalia.carnivora.felis_catus');`,
+    tableName: "species",
+    columnName: "taxonomy",
+    rootLabel: "animalia",
+    parentPath: "animalia.mammalia",
+    leafPath: "animalia.mammalia.primates.homo_sapiens",
+    leafLabel: "homo_sapiens",
+    siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
+    exampleLcaResult: "animalia.mammalia",
+    exampleSubpathResult: "mammalia.primates",
+    exampleNlevel: 4,
+  },
+};
 
-      return Promise.resolve(`# ltree Setup Guide - ${useCase
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ")}
-
-## ltree Overview
-
-ltree provides **hierarchical label tree** storage for PostgreSQL:
-- Efficient ancestor/descendant queries
-- Pattern matching with lquery
-- Full-text search with ltxtquery
-- GiST index support
-
-**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
-
-## Setup Steps
-
-### 1. Install ltree
-
-\`\`\`sql
-CREATE EXTENSION IF NOT EXISTS ltree;
-SELECT * FROM pg_extension WHERE extname = 'ltree';
-\`\`\`
-
-### 2. Create Table with ltree
-
-\`\`\`sql
-${exampleTable}
-
--- Create GiST index for fast hierarchical queries
-CREATE INDEX idx_path_gist ON ${useCase === "org_chart" ? "employees" : useCase === "file_paths" ? "files" : useCase === "taxonomy" ? "species" : "categories"} USING GIST (${useCase === "org_chart" ? "org_path" : useCase === "taxonomy" ? "taxonomy" : "path"});
-\`\`\`
-
-### 3. Insert Hierarchical Data
-
-\`\`\`sql
-${exampleData}
-\`\`\`
-
-### 4. Path Syntax
-
-ltree labels:
-- Use \`.\` as separator
-- Labels can contain letters, numbers, underscores
-- Case-sensitive
-- Up to 256 labels per path
-
-\`\`\`
-electronics.computers.laptops.gaming
-    ^          ^        ^        ^
-    |          |        |        |
-  level 1   level 2  level 3  level 4
-\`\`\`
-
-### 5. Hierarchical Queries
-
-**Find all descendants (children, grandchildren, etc.):**
-\`\`\`sql
--- All items under 'electronics.computers'
-SELECT * FROM categories
-WHERE path <@ 'electronics.computers';
-
--- Or using the tool:
--- pg_ltree_query(table_name: "categories", column_name: "path", 
---                base_path: "electronics.computers", query_type: "descendants")
-\`\`\`
-
-**Find all ancestors (parents, grandparents, etc.):**
-\`\`\`sql
--- All parents of 'electronics.computers.laptops'
-SELECT * FROM categories
-WHERE path @> 'electronics.computers.laptops';
-
--- Or using the tool:
--- pg_ltree_query(..., query_type: "ancestors")
-\`\`\`
-
-**Find direct children only:**
-\`\`\`sql
-SELECT * FROM categories
-WHERE path ~ 'electronics.*{1}';
-\`\`\`
-
-### 6. Pattern Matching (lquery)
-
-lquery uses special syntax for pattern matching:
-
-| Pattern | Meaning |
-|---------|---------|
-| \`*\` | Match any single label |
-| \`*{n}\` | Match exactly n labels |
-| \`*{n,}\` | Match n or more labels |
-| \`*{n,m}\` | Match between n and m labels |
-| \`word\` | Match exact label |
-| \`word*\` | Match label starting with word |
-| \`%word%\` | Match label containing word |
-
-\`\`\`sql
--- Find all leaf nodes (no children)
-SELECT path FROM categories c1
-WHERE NOT EXISTS (
-    SELECT 1 FROM categories c2 
-    WHERE c2.path <@ c1.path AND c2.path != c1.path
-);
-
--- Match pattern: electronics.*.laptops
-SELECT * FROM categories WHERE path ~ 'electronics.*.laptops';
-
--- Match 2-3 levels deep under electronics
-SELECT * FROM categories WHERE path ~ 'electronics.*{2,3}';
-\`\`\`
-
-Use \`pg_ltree_match\` for pattern matching.
-
-### 7. Common Ancestor
-
-\`\`\`sql
--- Find longest common ancestor of multiple paths
-SELECT lca('electronics.computers.laptops', 'electronics.phones.smartphones');
--- Result: 'electronics'
-\`\`\`
-
-Use \`pg_ltree_lca\` for this operation.
-
-### 8. Subpath Extraction
-
-\`\`\`sql
--- Get subpath from position 1 for 2 labels
-SELECT subpath('electronics.computers.laptops', 1, 2);
--- Result: 'computers.laptops'
-
--- Get number of labels
-SELECT nlevel('electronics.computers.laptops');
--- Result: 3
-\`\`\`
-
-Use \`pg_ltree_subpath\` for extraction.
-
-## Available Tools
+const LTREE_STATIC_FOOTER = `## Available Tools
 
 | Tool | Purpose |
 |------|---------|
@@ -244,19 +145,6 @@ Use \`pg_ltree_subpath\` for extraction.
 | \`pg_ltree_list_columns\` | List ltree columns |
 | \`pg_ltree_convert_column\` | Convert text to ltree |
 | \`pg_ltree_create_index\` | Create GiST index |
-
-## Indexing
-
-\`\`\`sql
--- GiST index for hierarchical queries (recommended)
-CREATE INDEX ON categories USING GIST (path);
-
--- B-tree for exact matches and sorting
-CREATE INDEX ON categories (path);
-
--- GIN for full-text search in paths
-CREATE INDEX ON categories USING GIN (path);
-\`\`\`
 
 ## Best Practices
 
@@ -284,6 +172,190 @@ CREATE INDEX ON categories USING GIN (path);
 | Move subtree | Requires updating all paths | Update one parent_id |
 | Storage | Path in each row | Single integer |
 | Insert | Simple | Simple |
+
+Inspect installed extensions with \`postgres://extensions\`.`;
+
+const LTREE_INTRO = `## ltree Overview
+
+ltree provides **hierarchical label tree** storage for PostgreSQL:
+- Efficient ancestor/descendant queries
+- Pattern matching with lquery
+- Full-text search with ltxtquery
+- GiST index support
+
+**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
+
+## Setup Steps
+
+### 1. Install ltree
+
+\`\`\`sql
+CREATE EXTENSION IF NOT EXISTS ltree;
+SELECT * FROM pg_extension WHERE extname = 'ltree';
+\`\`\``;
+
+const LTREE_PATH_SYNTAX = `### 4. Path Syntax
+
+ltree labels:
+- Use \`.\` as separator (up to 65,535 labels; 1,000 chars/label in PG 16+, 255/256 bytes older)
+- Labels contain letters, numbers, underscores (case-sensitive)
+
+\`\`\`
+electronics.computers.laptops.gaming
+  level 1   level 2  level 3  level 4
+\`\`\``;
+
+const DEFAULT_LTREE_EXAMPLE: LtreeExample = {
+  table: "",
+  data: "",
+  tableName: "species",
+  columnName: "taxonomy",
+  rootLabel: "animalia",
+  parentPath: "animalia.mammalia",
+  leafPath: "animalia.mammalia.primates.homo_sapiens",
+  leafLabel: "homo_sapiens",
+  siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
+  exampleLcaResult: "animalia.mammalia",
+  exampleSubpathResult: "mammalia.primates",
+  exampleNlevel: 4,
+};
+
+function resolveLtreeExample(rawUseCase: string): {
+  useCase: string;
+  example: LtreeExample;
+} {
+  const useCase = Object.hasOwn(LTREE_EXAMPLES, rawUseCase)
+    ? rawUseCase
+    : "categories";
+  const example =
+    LTREE_EXAMPLES[useCase] ??
+    LTREE_EXAMPLES["taxonomy"] ??
+    DEFAULT_LTREE_EXAMPLE;
+  return { useCase, example };
+}
+
+function buildLtreeBody(example: LtreeExample): string {
+  const {
+    tableName,
+    columnName,
+    rootLabel,
+    parentPath,
+    leafPath,
+    leafLabel,
+    siblingLeafPath,
+    exampleLcaResult,
+    exampleSubpathResult,
+    exampleNlevel,
+  } = example;
+  return `${LTREE_PATH_SYNTAX}
+
+### 5. Hierarchical Queries
+
+**Descendants & ancestors:**
+\`\`\`sql
+-- All items under '${parentPath}'
+SELECT * FROM ${tableName}
+WHERE ${columnName} <@ '${parentPath}';
+-- Tool: pg_ltree_query(table: "${tableName}", column: "${columnName}", path: "${parentPath}", mode: "descendants")
+
+-- All parents of '${leafPath}'
+SELECT * FROM ${tableName}
+WHERE ${columnName} @> '${leafPath}';
+-- Tool: pg_ltree_query(..., mode: "ancestors")
+
+-- Direct children only
+SELECT * FROM ${tableName}
+WHERE ${columnName} ~ '${rootLabel}.*{1}';
+\`\`\`
+
+### 6. Pattern Matching (lquery)
+
+| Pattern | Meaning |
+|---------|---------|
+| \`*\` / \`*{n}\` / \`*{n,}\` / \`*{n,m}\` | Zero+, exact n, n+, or n..m labels |
+| \`word\` / \`word*\` / \`word%\` | Exact, prefix, or underscore-word prefix |
+
+\`\`\`sql
+-- Find all leaf nodes (no children)
+SELECT ${columnName} FROM ${tableName} c1
+WHERE NOT EXISTS (
+    SELECT 1 FROM ${tableName} c2
+    WHERE c2.${columnName} <@ c1.${columnName} AND c2.${columnName} != c1.${columnName}
+);
+
+-- Match pattern: ${rootLabel}.*.${leafLabel} or 2-3 levels deep
+SELECT * FROM ${tableName} WHERE ${columnName} ~ '${rootLabel}.*.${leafLabel}';
+SELECT * FROM ${tableName} WHERE ${columnName} ~ '${rootLabel}.*{2,3}';
+\`\`\`
+
+Use \`pg_ltree_match\` for pattern matching.
+
+### 7. Common Ancestor & Subpath Extraction
+
+\`\`\`sql
+SELECT lca('${leafPath}', '${siblingLeafPath}'); -- '${exampleLcaResult}'
+SELECT subpath('${leafPath}', 1, 2); -- '${exampleSubpathResult}'
+SELECT nlevel('${leafPath}'); -- ${String(exampleNlevel)}
+\`\`\`
+
+Use \`pg_ltree_lca\` and \`pg_ltree_subpath\` for these operations.
+
+## Indexing
+
+\`\`\`sql
+-- GiST index for hierarchical queries is created in Step 2 above.
+-- B-tree for exact matches and sorting
+CREATE INDEX ON ${tableName} (${columnName});
+-- Note: ltree supports GiST (hierarchical <@, @>, ~ and ltxtquery @) and B-tree indexes only (no GIN operator class).
+\`\`\`
+
+${LTREE_STATIC_FOOTER}`;
+}
+
+export function createSetupLtreePrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_ltree",
+    description:
+      "Complete guide for setting up hierarchical tree-structured data with ltree for categories, org charts, and file paths.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: categories, org_chart, file_paths, taxonomy",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const { useCase, example } = resolveLtreeExample(
+        args["useCase"] ?? "categories",
+      );
+      const title = useCase
+        .split("_")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+
+      return Promise.resolve(`# ltree Setup Guide - ${title}
+
+${LTREE_INTRO}
+
+### 2. Create Table with ltree
+
+\`\`\`sql
+${example.table}
+
+-- Create GiST index for fast hierarchical queries
+CREATE INDEX idx_path_gist ON ${example.tableName} USING GIST (${example.columnName});
+\`\`\`
+
+### 3. Insert Hierarchical Data
+
+\`\`\`sql
+${example.data}
+\`\`\`
+
+${buildLtreeBody(example)}
 
 **Pro Tip:** For ${useCase}, ltree queries are 10-100x faster than recursive CTEs for large hierarchies!`);
     },

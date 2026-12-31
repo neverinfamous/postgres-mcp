@@ -1,9 +1,8 @@
 /**
  * postgres-mcp — Transport-Agnostic Auth
  *
- * Authentication utilities that work across any transport layer
- * (Express, Streamable HTTP, or future transports).
- * Split from middleware.ts to keep files under ~500 lines.
+ * [BOUNDARY]: Authentication utilities that work across any transport layer
+ * (native Node HTTP, Streamable HTTP, or future transports).
  */
 
 import type { TokenClaims } from "./types.js";
@@ -11,18 +10,16 @@ import type { TokenValidator } from "./token-validator.js";
 import {
   TokenMissingError,
   InvalidTokenError,
+  TokenExpiredError,
+  InvalidSignatureError,
   InsufficientScopeError,
 } from "./errors.js";
 import { hasScope as checkScope } from "./scopes.js";
 import { extractBearerToken } from "./helpers.js";
 
-// =============================================================================
-// Transport-Agnostic Auth Context
-// =============================================================================
-
 /**
  * Transport-agnostic authenticated request context.
- * Usable by Express middleware, Streamable HTTP, or any future transport.
+ * Usable by Streamable HTTP or any future HTTP transport.
  */
 export interface AuthenticatedContext {
   /** Whether request is authenticated */
@@ -107,7 +104,7 @@ export async function validateAuth(
 
 /**
  * Format an OAuth error for HTTP response.
- * Transport-agnostic — returns status and body without Express dependency.
+ * Transport-agnostic — returns plain HTTP status and JSON body objects.
  */
 export function formatOAuthError(error: unknown): {
   status: number;
@@ -123,7 +120,11 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  if (error instanceof InvalidTokenError) {
+  if (
+    error instanceof InvalidTokenError ||
+    error instanceof TokenExpiredError ||
+    error instanceof InvalidSignatureError
+  ) {
     return {
       status: 401,
       body: {
@@ -144,7 +145,6 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  // Generic error
   return {
     status: 500,
     body: {

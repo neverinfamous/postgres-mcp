@@ -15,7 +15,8 @@ import {
   registerSingleResource,
   registerSinglePrompt,
 } from "../mcp-registry.js";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InsufficientScopeError } from "../../auth/errors.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -569,6 +570,7 @@ describe("DatabaseAdapter", () => {
         expect.objectContaining({
           description: "Test resource",
           mimeType: "application/json",
+          cacheHint: { ttlMs: 0, cacheScope: "private" },
         }),
         expect.any(Function),
       );
@@ -637,12 +639,12 @@ describe("DatabaseAdapter", () => {
       );
     });
 
-    it("should register prompt without argsSchema to avoid SDK validation on undefined args", () => {
+    it("should register prompt with argsSchema when arguments are declared and omit it otherwise", () => {
       const mockServer = {
         registerPrompt: vi.fn(),
       };
 
-      const prompt: PromptDefinition = {
+      const promptWithArgs: PromptDefinition = {
         name: "parameterized_prompt",
         description: "Prompt with args",
         arguments: [
@@ -652,15 +654,28 @@ describe("DatabaseAdapter", () => {
         handler: vi.fn(),
       };
 
-      adapter.testRegisterPrompt(mockServer, prompt);
+      adapter.testRegisterPrompt(mockServer, promptWithArgs);
 
-      const options = mockServer.registerPrompt.mock.calls[0]?.[1] as Record<
-        string,
-        unknown
-      >;
-      // argsSchema is intentionally omitted — SDK rejects undefined arguments
-      // when argsSchema is set, even with all-optional fields
-      expect(options["argsSchema"]).toBeUndefined();
+      const withArgsOptions = mockServer.registerPrompt.mock
+        .calls[0]?.[1] as Record<string, unknown>;
+      const argsSchema = withArgsOptions["argsSchema"] as {
+        shape: Record<string, unknown>;
+      };
+      expect(argsSchema).toBeDefined();
+      expect(argsSchema.shape["tableName"]).toBeDefined();
+      expect(argsSchema.shape["limit"]).toBeDefined();
+
+      const promptWithoutArgs: PromptDefinition = {
+        name: "no_args_prompt",
+        description: "Prompt without args",
+        handler: vi.fn(),
+      };
+
+      adapter.testRegisterPrompt(mockServer, promptWithoutArgs);
+
+      const noArgsOptions = mockServer.registerPrompt.mock
+        .calls[1]?.[1] as Record<string, unknown>;
+      expect(noArgsOptions["argsSchema"]).toBeUndefined();
     });
 
     it("should invoke prompt handler and return result as message", async () => {
@@ -847,6 +862,7 @@ describe("DatabaseAdapter", () => {
         description: "Read query",
         group: "core",
         tags: [],
+        annotations: { readOnlyHint: true },
         inputSchema: {},
         handler: mockHandler,
       };
@@ -1015,6 +1031,44 @@ describe("DatabaseAdapter", () => {
       // structuredContent must stay schema-pure — no _meta
       expect(response.structuredContent).toBeDefined();
       expect(response.structuredContent["_meta"]).toBeUndefined();
+    });
+
+    it("should classify InsufficientScopeError as authorization in structuredContent", async () => {
+      const mockServer = {
+        registerTool: vi.fn(),
+      };
+
+      const mockHandler = vi
+        .fn()
+        .mockRejectedValue(new InsufficientScopeError(["admin"]));
+      const tool: ToolDefinition = {
+        name: "pg_authz_error_tool",
+        description: "Tool throwing InsufficientScopeError",
+        group: "core",
+        tags: [],
+        inputSchema: {},
+        outputSchema: {} as unknown as ToolDefinition["outputSchema"],
+        handler: mockHandler,
+      };
+
+      adapter.testRegisterTool(mockServer, tool);
+
+      const registeredHandler = mockServer.registerTool.mock.calls[0]?.[2] as (
+        params: unknown,
+        extra: unknown,
+      ) => Promise<unknown>;
+      const result = (await registeredHandler({}, {})) as {
+        isError: boolean;
+        structuredContent: Record<string, unknown>;
+      };
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        success: false,
+        code: "AUTH_INSUFFICIENT_SCOPE",
+        category: "authorization",
+        recoverable: false,
+      });
     });
 
     it("should inject _meta.tokenEstimate into standard object responses", async () => {

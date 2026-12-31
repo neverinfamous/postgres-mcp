@@ -5,20 +5,36 @@
  *
  * DUAL-SCHEMA PATTERN:
  * Base schemas are exported for MCP (visible parameters).
- * Preprocess functions are exported for handlers to normalize inputs.
+ * Preprocessed handler schemas (`Jsonb*Schema`) wrap `preprocessJsonbParams` from `./utils.js` to normalize inputs.
  * This ensures MCP clients see parameters while handlers get normalized data.
  */
 
 import { z } from "zod";
 
-import { coerceNumber } from "../../../../utils/query-helpers.js";
-import { preprocessJsonbParams } from "./utils.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import {
+  hasJsonbSourceOrTableColumn,
+  preprocessJsonbParams,
+} from "./utils.js";
+import { safeUnknownRecordSchema } from "../prototype-guard.js";
 
-// ============== EXTRACT SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
+const JsonbBasicLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 0 and 10000")
+      .min(0, "limit must be an integer between 0 and 10000")
+      .max(10_000, "limit must be an integer between 0 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
 export const JsonbExtractSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -48,31 +64,28 @@ export const JsonbExtractSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbExtractSchemaRefined = JsonbExtractSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: JsonbBasicLimitSchema,
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbExtractSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbExtractSchemaRefined,
 );
 
-// ============== SET SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbSetSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -105,32 +118,29 @@ export const JsonbSetSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbSetSchemaRefined = JsonbSetSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbSetSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbSetSchemaRefined,
 );
 
-// ============== CONTAINS SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbContainsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   value: z
@@ -153,37 +163,34 @@ export const JsonbContainsSchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Maximum number of rows to return (default: 100). Use 0 for all rows.",
+      "Maximum number of rows to return (default: 100, min: 0, max: 10000). Use 0 for no LIMIT.",
     ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbContainsSchemaRefined = JsonbContainsSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: JsonbBasicLimitSchema,
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.value !== undefined || data.contains !== undefined, {
-    message: "Either 'value' or 'contains' is required",
+    error: "Either 'value' or 'contains' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbContainsSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbContainsSchemaRefined,
 );
 
-// ============== PATH QUERY SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbPathQuerySchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to query against"),
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -193,7 +200,7 @@ export const JsonbPathQuerySchemaBase = z.object({
       'JSONPath expression (e.g., "$.items[*].name" or "$.* ? (@.price > 10)")',
     ),
   vars: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Variables for JSONPath (access with $var_name)"),
   where: z.string().optional().describe("WHERE clause"),
@@ -202,50 +209,32 @@ export const JsonbPathQuerySchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Maximum number of results to return (default: 100). Use 0 for all results.",
+      "Maximum number of results to return (default: 100, min: 0, max: 10000). Use 0 for no LIMIT.",
     ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  vars: safeUnknownRecordSchema().optional(),
+  limit: JsonbBasicLimitSchema,
 })
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      data.table !== undefined ||
-      data.tableName !== undefined,
-    {
-      message:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  )
-  .refine(
-    (data) =>
-      data.json !== undefined ||
-      data.column !== undefined ||
-      data.col !== undefined,
-    {
-      message:
-        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-    },
-  )
+  .refine(hasJsonbSourceOrTableColumn, {
+    error:
+      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
+  })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbPathQuerySchema = z.preprocess(
   preprocessJsonbParams,
   JsonbPathQuerySchemaRefined,
 );
 
-// ============== INSERT SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbInsertSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -270,35 +259,32 @@ export const JsonbInsertSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbInsertSchemaRefined = JsonbInsertSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   })
   .refine((data) => data.value !== undefined, {
-    message: "value is required",
+    error: "value is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbInsertSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbInsertSchemaRefined,
 );
 
-// ============== DELETE SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbDeleteSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -316,198 +302,23 @@ export const JsonbDeleteSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbDeleteSchemaRefined = JsonbDeleteSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbDeleteSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbDeleteSchemaRefined,
 );
 
-// ============== TYPEOF SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
-export const JsonbTypeofSchemaBase = z.object({
-  json: z.string().optional().describe("Raw JSON string"),
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Table name (alias for table)"),
-  column: z.string().optional().describe("JSONB column name"),
-  col: z.string().optional().describe("JSONB column name (alias for column)"),
-  path: z
-    .union([z.string(), z.number(), z.array(z.union([z.string(), z.number()]))])
-    .optional()
-    .describe("Path to check type of nested value (string or array format)"),
-  where: z.string().optional().describe("WHERE clause"),
-  filter: z.string().optional().describe("WHERE clause (alias for where)"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
-
-// Internal schema with refine (for handler validation)
-const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    data.table !== undefined ||
-    data.tableName !== undefined,
-  {
-    message:
-      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-  },
-).refine(
-  (data) =>
-    data.json !== undefined ||
-    data.column !== undefined ||
-    data.col !== undefined,
-  {
-    message:
-      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-  },
-);
-
-// Full schema with preprocess (for handler parsing)
-export const JsonbTypeofSchema = z.preprocess(
-  preprocessJsonbParams,
-  JsonbTypeofSchemaRefined,
-);
-
-// ============== KEYS SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
-export const JsonbKeysSchemaBase = z.object({
-  json: z.string().optional().describe("Raw JSON string"),
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Table name (alias for table)"),
-  column: z.string().optional().describe("JSONB column name"),
-  col: z.string().optional().describe("JSONB column name (alias for column)"),
-  where: z.string().optional().describe("WHERE clause"),
-  filter: z.string().optional().describe("WHERE clause (alias for where)"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
-
-// Internal schema with refine (for handler validation)
-const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    data.table !== undefined ||
-    data.tableName !== undefined,
-  {
-    message:
-      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-  },
-).refine(
-  (data) =>
-    data.json !== undefined ||
-    data.column !== undefined ||
-    data.col !== undefined,
-  {
-    message:
-      "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-  },
-);
-
-// Full schema with preprocess (for handler parsing)
-export const JsonbKeysSchema = z.preprocess(
-  preprocessJsonbParams,
-  JsonbKeysSchemaRefined,
-);
-
-// ============== STRIP NULLS SCHEMA ==============
-export const JsonbStripNullsSchemaBase = z.object({
-  json: z
-    .unknown()
-    .optional()
-    .describe("Raw JSON string or object to strip nulls from"),
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Table name (alias for table)"),
-  column: z.string().optional().describe("JSONB column name"),
-  col: z.string().optional().describe("JSONB column name (alias for column)"),
-  where: z.string().optional().describe("WHERE clause"),
-  filter: z.string().optional().describe("WHERE clause (alias for where)"),
-  preview: z
-    .boolean()
-    .optional()
-    .describe("Preview what would be stripped without modifying data"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
-
-// Internal schema with refine (for handler validation)
-const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
-  (data) =>
-    data.json !== undefined ||
-    data.table !== undefined ||
-    data.tableName !== undefined,
-  {
-    message:
-      "Either 'json' (raw json) or 'table' + 'column' (table mode) is required",
-  },
-).refine(
-  (data) =>
-    data.json !== undefined ||
-    data.column !== undefined ||
-    data.col !== undefined,
-  {
-    message:
-      "Either 'json' (raw json) or 'table' + 'column' (table mode) is required",
-  },
-);
-
-// Full schema with preprocess (for handler parsing)
-export const JsonbStripNullsSchema = z.preprocess(
-  preprocessJsonbParams,
-  JsonbStripNullsSchemaRefined,
-);
-
-// ============== AGG SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
-export const JsonbAggSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Table name (alias for table)"),
-  select: z
-    .array(z.string())
-    .optional()
-    .describe(
-      'Columns or expressions to include. Supports AS aliases: ["id", "metadata->\'name\' AS name"]',
-    ),
-  where: z.string().optional().describe("WHERE clause"),
-  filter: z.string().optional().describe("WHERE clause (alias for where)"),
-  groupBy: z
-    .string()
-    .optional()
-    .describe(
-      "Column or expression to group by. Returns {result: [{group_key, items}], count, grouped: true}",
-    ),
-  orderBy: z
-    .string()
-    .optional()
-    .describe('ORDER BY clause (e.g., "id DESC", "name ASC")'),
-  limit: z
-    .union([z.number(), z.string()])
-    .optional()
-    .describe("Maximum number of rows to aggregate"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-});
-
-// Internal schema with refine (for handler validation)
-const JsonbAggSchemaRefined = JsonbAggSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
-}).refine((data) => data.table !== undefined || data.tableName !== undefined, {
-  message: "Either 'table' or 'tableName' is required",
-});
-
-// Full schema with preprocess (for handler parsing)
-export const JsonbAggSchema = z.preprocess(
-  preprocessJsonbParams,
-  JsonbAggSchemaRefined,
-);
-
-// ============== NORMALIZE SCHEMA ==============
+export * from "./basic-extra.js";

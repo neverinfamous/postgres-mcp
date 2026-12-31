@@ -7,6 +7,11 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getTransactionTools } from "../transactions.js";
+import {
+  cleanupTransaction,
+  commitTransaction,
+  type TransactionRecord,
+} from "../../transaction-operations.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import {
   createMockPostgresAdapter,
@@ -1066,5 +1071,40 @@ describe("pg_transaction_execute - structured error handling", () => {
 
     // Should NOT have begun a transaction
     expect(mockAdapterWithTxn.beginTransaction).not.toHaveBeenCalled();
+  });
+
+  it("concurrent commitTransaction and cleanupTransaction release the PoolClient only once", async () => {
+    let resolveCommit: (() => void) | undefined;
+    const client = {
+      query: vi.fn((sql: string) => {
+        if (sql === "COMMIT") {
+          return new Promise<{ command: string }>((resolve) => {
+            resolveCommit = () => resolve({ command: "COMMIT" });
+          });
+        }
+        return Promise.resolve({ command: "ROLLBACK" });
+      }),
+      release: vi.fn(),
+    };
+    const active = new Map<string, TransactionRecord>([
+      [
+        "tx-race-1",
+        {
+          client: client as unknown as TransactionRecord["client"],
+          startTime: Date.now(),
+          lastActivityTime: Date.now(),
+          savepoints: [],
+          ownerKey: null,
+        },
+      ],
+    ]);
+
+    const commitPromise = commitTransaction(active, "tx-race-1");
+    const cleaned = await cleanupTransaction(active, "tx-race-1");
+    expect(cleaned).toBe(false);
+    resolveCommit?.();
+    await commitPromise;
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(active.has("tx-race-1")).toBe(false);
   });
 });

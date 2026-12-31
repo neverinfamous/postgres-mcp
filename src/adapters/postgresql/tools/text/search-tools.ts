@@ -14,6 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
@@ -22,19 +23,16 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { buildLimitClause } from "../../../../utils/query-helpers.js";
+import { resolveFtsLimit } from "./fts-helpers.js";
 import {
   LikeSearchSchema,
   LikeSearchSchemaBase,
   SentimentSchema,
   SentimentSchemaBase,
-  // Output schemas
   TextRowsOutputSchema,
   TextSentimentOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_like_search
-// =============================================================================
 
 export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -42,7 +40,7 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Search text using LIKE patterns. Case-insensitive (ILIKE) by default.",
     group: "text",
-    inputSchema: LikeSearchSchemaBase, // Base schema for MCP visibility
+    inputSchema: LikeSearchSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("LIKE Search"),
     icons: getToolIcons("text", readOnly("LIKE Search")),
@@ -50,14 +48,17 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = LikeSearchSchema.parse(params);
 
-        // The preprocessor guarantees table is set (converts tableName → table)
         const resolvedTable = parsed.table ?? parsed.tableName;
         if (!resolvedTable) {
           throw new ValidationError(
             "Either 'table' or 'tableName' is required",
           );
         }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
+        const tableName = sanitizeTableName(resolvedTable, schemaName);
         if (!parsed.column || !parsed.pattern) {
           throw new ValidationError("column and pattern are required");
         }
@@ -70,36 +71,20 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
         const additionalWhere = parsed.where
           ? ` AND (${sanitizeWhereClause(parsed.where)})`
           : "";
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
+        const limitVal = resolveFtsLimit(parsed.limit);
+        const limitClause = buildLimitClause(limitVal + 1);
 
         const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
-        const result = await adapter.executeQuery(sql, [parsed.pattern]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
+        const result = await executeReadOnlyQuery(adapter, sql, [
+          parsed.pattern,
+        ]);
+        const allRows = result.rows ?? [];
+        const truncated = allRows.length > limitVal;
+        const rows = truncated ? allRows.slice(0, limitVal) : allRows;
         return {
           success: true,
-          rows: result.rows,
-          count,
+          rows,
+          count: rows.length,
           ...(truncated
             ? {
                 truncated: true,
@@ -116,13 +101,132 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_text_sentiment
-// =============================================================================
 
-/**
- * Basic sentiment analysis using word matching
- */
+const POSITIVE_SENTIMENT_WORDS: readonly string[] = [
+  "good",
+  "great",
+  "excellent",
+  "amazing",
+  "wonderful",
+  "fantastic",
+  "love",
+  "happy",
+  "positive",
+  "best",
+  "beautiful",
+  "awesome",
+  "perfect",
+  "nice",
+  "helpful",
+  "thank",
+  "thanks",
+  "pleased",
+  "satisfied",
+  "recommend",
+  "enjoy",
+  "impressive",
+  "brilliant",
+];
+
+const NEGATIVE_SENTIMENT_WORDS: readonly string[] = [
+  "bad",
+  "terrible",
+  "awful",
+  "horrible",
+  "worst",
+  "hate",
+  "angry",
+  "disappointed",
+  "poor",
+  "wrong",
+  "problem",
+  "issue",
+  "fail",
+  "failed",
+  "broken",
+  "useless",
+  "waste",
+  "frustrating",
+  "annoyed",
+  "unhappy",
+  "negative",
+  "complaint",
+  "slow",
+];
+
+const POSITIVE_SENTIMENT_SET: ReadonlySet<string> = new Set(
+  POSITIVE_SENTIMENT_WORDS,
+);
+const NEGATIVE_SENTIMENT_SET: ReadonlySet<string> = new Set(
+  NEGATIVE_SENTIMENT_WORDS,
+);
+
+function handleTextSentiment(params: unknown): Promise<unknown> {
+  try {
+    const parsed = SentimentSchema.parse(params ?? {});
+    if (!parsed.text || parsed.text.trim().length === 0) {
+      throw new ValidationError("Text must not be empty");
+    }
+    const words = parsed.text.toLowerCase().split(/\s+/);
+    const matchedPositive: string[] = [];
+    const matchedNegative: string[] = [];
+    for (const rawWord of words) {
+      const w = rawWord.replace(/[^a-z]/g, "");
+      if (w.length === 0) continue;
+      if (POSITIVE_SENTIMENT_SET.has(w)) {
+        matchedPositive.push(w);
+      } else if (NEGATIVE_SENTIMENT_SET.has(w)) {
+        matchedNegative.push(w);
+      }
+    }
+
+    const positiveScore = matchedPositive.length;
+    const negativeScore = matchedNegative.length;
+    const totalScore = positiveScore - negativeScore;
+
+    let sentiment: string;
+    if (totalScore > 2) sentiment = "very_positive";
+    else if (totalScore > 0) sentiment = "positive";
+    else if (totalScore < -2) sentiment = "very_negative";
+    else if (totalScore < 0) sentiment = "negative";
+    else sentiment = "neutral";
+
+    const result: {
+      sentiment: string;
+      score: number;
+      positiveCount: number;
+      negativeCount: number;
+      confidence: string;
+      matchedPositive?: string[];
+      matchedNegative?: string[];
+    } = {
+      sentiment,
+      score: totalScore,
+      positiveCount: positiveScore,
+      negativeCount: negativeScore,
+      confidence:
+        positiveScore + negativeScore > 3
+          ? "high"
+          : positiveScore + negativeScore > 1
+            ? "medium"
+            : "low",
+    };
+
+    if (parsed.returnWords) {
+      result.matchedPositive = matchedPositive;
+      result.matchedNegative = matchedNegative;
+    }
+
+    return Promise.resolve({ success: true, ...result });
+  } catch (error: unknown) {
+    return Promise.resolve(
+      formatHandlerErrorResponse(error, {
+        tool: "pg_text_sentiment",
+      }),
+    );
+  }
+}
+
 export function createTextSentimentTool(
   _adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -135,119 +239,7 @@ export function createTextSentimentTool(
     outputSchema: TextSentimentOutputSchema,
     annotations: readOnly("Text Sentiment"),
     icons: getToolIcons("text", readOnly("Text Sentiment")),
-    handler: (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = SentimentSchema.parse(params ?? {});
-        if (!parsed.text || parsed.text.trim().length === 0) {
-          throw new ValidationError("Text must not be empty");
-        }
-        const text = parsed.text.toLowerCase();
-
-        const positiveWords = [
-          "good",
-          "great",
-          "excellent",
-          "amazing",
-          "wonderful",
-          "fantastic",
-          "love",
-          "happy",
-          "positive",
-          "best",
-          "beautiful",
-          "awesome",
-          "perfect",
-          "nice",
-          "helpful",
-          "thank",
-          "thanks",
-          "pleased",
-          "satisfied",
-          "recommend",
-          "enjoy",
-          "impressive",
-          "brilliant",
-        ];
-
-        const negativeWords = [
-          "bad",
-          "terrible",
-          "awful",
-          "horrible",
-          "worst",
-          "hate",
-          "angry",
-          "disappointed",
-          "poor",
-          "wrong",
-          "problem",
-          "issue",
-          "fail",
-          "failed",
-          "broken",
-          "useless",
-          "waste",
-          "frustrating",
-          "annoyed",
-          "unhappy",
-          "negative",
-          "complaint",
-          "slow",
-        ];
-
-        const words = text.split(/\s+/);
-        const matchedPositive = words
-          .map((w) => w.replace(/[^a-z]/g, ""))
-          .filter((w) => positiveWords.includes(w));
-        const matchedNegative = words
-          .map((w) => w.replace(/[^a-z]/g, ""))
-          .filter((w) => negativeWords.includes(w));
-
-        const positiveScore = matchedPositive.length;
-        const negativeScore = matchedNegative.length;
-        const totalScore = positiveScore - negativeScore;
-
-        let sentiment: string;
-        if (totalScore > 2) sentiment = "very_positive";
-        else if (totalScore > 0) sentiment = "positive";
-        else if (totalScore < -2) sentiment = "very_negative";
-        else if (totalScore < 0) sentiment = "negative";
-        else sentiment = "neutral";
-
-        const result: {
-          sentiment: string;
-          score: number;
-          positiveCount: number;
-          negativeCount: number;
-          confidence: string;
-          matchedPositive?: string[];
-          matchedNegative?: string[];
-        } = {
-          sentiment,
-          score: totalScore,
-          positiveCount: positiveScore,
-          negativeCount: negativeScore,
-          confidence:
-            positiveScore + negativeScore > 3
-              ? "high"
-              : positiveScore + negativeScore > 1
-                ? "medium"
-                : "low",
-        };
-
-        if (parsed.returnWords) {
-          result.matchedPositive = matchedPositive;
-          result.matchedNegative = matchedNegative;
-        }
-
-        return Promise.resolve({ success: true, ...result });
-      } catch (error: unknown) {
-        return Promise.resolve(
-          formatHandlerErrorResponse(error, {
-            tool: "pg_text_sentiment",
-          }),
-        );
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleTextSentiment(params),
   };
 }

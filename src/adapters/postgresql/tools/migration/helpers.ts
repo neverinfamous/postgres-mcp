@@ -6,12 +6,48 @@
 
 import { createHash } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-
-// =============================================================================
-// Migration tracking — shared helpers
-// =============================================================================
+import { ValidationError } from "../../../../types/index.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import {
+  asNullableIsoString,
+  asNullableString,
+  asNumber,
+  asOptionalString,
+  asString,
+} from "../../../../utils/type-guards.js";
 
 export const TRACKING_TABLE = "_mcp_schema_versions";
+
+/**
+ * Normalize omitted or whitespace-only schema parameters to "public" per AGENTS.md §3.
+ */
+export function resolveMigrationSchema(schema?: string): string {
+  return schema !== undefined && schema.trim() !== "" ? schema : "public";
+}
+
+/**
+ * Verify a non-public target schema exists in pg_namespace.
+ * Throws ValidationError so formatHandlerErrorResponse maps it to SCHEMA_NOT_FOUND.
+ */
+export async function assertMigrationSchemaExists(
+  adapter: PostgresAdapter,
+  targetSchema: string,
+): Promise<void> {
+  if (targetSchema === "public") return;
+  const schemaCheck = await adapter.executeQuery(
+    `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS "schema_exists"`,
+    [targetSchema],
+  );
+  if (schemaCheck.rows && schemaCheck.rows[0]?.["schema_exists"] === false) {
+    throw new ValidationError(`schema "${targetSchema}" does not exist`);
+  }
+}
 
 /**
  * Build the CREATE TABLE DDL for the tracking table.
@@ -38,35 +74,37 @@ CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 }
 
 /**
- * Ensure the _mcp_schema_versions table exists in the public schema.
+ * Ensure the _mcp_schema_versions table exists in the target schema (defaults to "public").
  * Returns true if the table was newly created, false if it already existed.
+ * Throws ValidationError if _mcp_schema_versions already exists in targetSchema with a non-table pg_class.relkind (not 'r' or 'p').
  */
 export async function ensureTrackingTable(
   adapter: PostgresAdapter,
   targetSchema = "public",
 ): Promise<boolean> {
+  // [INVARIANT]: Check pg_class.relkind so a conflicting view/matview/sequence/index fails closed instead of silently no-oping CREATE TABLE IF NOT EXISTS.
   const check = await adapter.executeQuery(
-    `SELECT EXISTS (
-      SELECT 1 FROM pg_tables
-      WHERE schemaname = $1 AND tablename = $2
-    ) AS "table_exists"`,
+    `SELECT c.relkind
+     FROM pg_catalog.pg_class c
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1 AND c.relname = $2`,
     [targetSchema, TRACKING_TABLE],
   );
-  const firstRow = (check.rows ?? [])[0];
-  const existed = firstRow?.["table_exists"] === true;
-
-  if (!existed) {
-    const sanitizedSchema =
-      targetSchema === "public"
-        ? "public"
-        : `"${targetSchema.replace(/"/g, '""')}"`;
-    const qualifiedTable =
-      targetSchema === "public"
-        ? TRACKING_TABLE
-        : `${sanitizedSchema}."${TRACKING_TABLE}"`;
-    await adapter.executeQuery(buildCreateTrackingTableSql(qualifiedTable));
+  const existingRow = (check.rows ?? [])[0];
+  if (existingRow !== undefined) {
+    const relkind = asOptionalString(existingRow["relkind"]);
+    if (relkind !== "r" && relkind !== "p") {
+      throw new ValidationError(
+        `Cannot initialize migration tracking table '${sanitizeLogText(targetSchema)}.${TRACKING_TABLE}': relation already exists with incompatible type (relkind='${sanitizeLogText(relkind ?? "unknown")}').`,
+      );
+    }
+    return false;
   }
-  return !existed;
+
+  const sanitizedSchema = sanitizeIdentifier(targetSchema);
+  const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
+  await adapter.executeQuery(buildCreateTrackingTableSql(qualifiedTable));
+  return true;
 }
 
 export function hashMigrationSql(sql: string): string {
@@ -74,8 +112,8 @@ export function hashMigrationSql(sql: string): string {
 }
 
 /**
- * Check for an already-applied migration with the same SQL hash.
- * Returns an error result object if duplicate found, or null if clear.
+ * Check for an already-applied or recorded migration with the same SQL hash.
+ * Returns { migrationHash, duplicateError } where duplicateError is an error result object if duplicate found, or null if clear.
  */
 export async function checkDuplicateHash(
   adapter: PostgresAdapter,
@@ -94,21 +132,25 @@ export async function checkDuplicateHash(
   const migrationHash = hashMigrationSql(migrationSql);
   const dupCheck = await adapter.executeQuery(
     `SELECT id, version, status FROM ${qualifiedTable}
-     WHERE migration_hash = $1 AND status = 'applied'`,
+     WHERE migration_hash = $1 AND status IN ('applied', 'recorded')`,
     [migrationHash],
   );
   const dupRows = dupCheck.rows ?? [];
   if (dupRows.length > 0) {
     const dup = dupRows[0] ?? {};
-    const dupId = dup["id"] as number;
-    const dupVersion = dup["version"] as string;
+    const dupId = asNumber(dup["id"]);
+    const dupVersion = fenceUntrustedContent(
+      sanitizeLogText(asString(dup["version"])),
+      undefined,
+      createResponseFenceNonce(),
+    );
     return {
       migrationHash,
       duplicateError: {
         success: false,
         error:
           `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
-          `Use a different migration SQL or roll back the existing one first.`,
+          `Use a different migration SQL (or roll back the existing migration first if its status is 'applied').`,
         code: "DUPLICATE_MIGRATION",
         category: "validation",
         recoverable: true,
@@ -127,27 +169,58 @@ export interface FormattedRecord {
   migrationHash: string;
   sourceSystem: string | null;
   status: string;
+  hasRollback?: boolean;
   errorInformation?: string | null;
 }
 
-export function formatRecord(row: Record<string, unknown>): FormattedRecord {
+export function fenceMigrationField(
+  value: string,
+  maxLen: number,
+  nonce: string,
+): string {
+  return fenceUntrustedContent(sanitizeLogText(value), maxLen, nonce);
+}
+
+// [INVARIANT]: Slice with +512 lookahead before redactPgSqlLiterals, then sanitizeLogText/fenceUntrustedContent.
+export function fenceRollbackSql(sql: string, nonce: string): string {
+  return fenceMigrationField(
+    redactPgSqlLiterals(sql.slice(0, 16_384 + 512)),
+    8192,
+    nonce,
+  );
+}
+
+export function formatRecord(
+  row: Record<string, unknown>,
+  nonce: string = createResponseFenceNonce(),
+): FormattedRecord {
   const appliedAt = row["applied_at"];
-  const appliedAtStr =
-    appliedAt instanceof Date
-      ? appliedAt.toISOString()
-      : ((appliedAt as string | null) ?? "");
+  const appliedAtStr = asNullableIsoString(appliedAt) ?? "";
+  const description = asNullableString(row["description"]);
+  const appliedBy = asNullableString(row["applied_by"]);
+  const sourceSystem = asNullableString(row["source_system"]);
+  const errorInformation = asNullableString(row["error_information"]);
   return {
-    id: row["id"] as number,
-    version: row["version"] as string,
-    description: (row["description"] as string | null) ?? null,
+    id: asNumber(row["id"]),
+    version: fenceMigrationField(asString(row["version"]), 128, nonce),
+    description:
+      description !== null ? fenceMigrationField(description, 2048, nonce) : null,
     appliedAt: appliedAtStr,
-    appliedBy: (row["applied_by"] as string | null) ?? null,
-    migrationHash: row["migration_hash"] as string,
-    sourceSystem: (row["source_system"] as string | null) ?? null,
-    status: row["status"] as string,
+    appliedBy:
+      appliedBy !== null ? fenceMigrationField(appliedBy, 256, nonce) : null,
+    migrationHash: asString(row["migration_hash"]),
+    sourceSystem:
+      sourceSystem !== null ? fenceMigrationField(sourceSystem, 128, nonce) : null,
+    status: asString(row["status"]),
+    ...(row["has_rollback"] !== undefined
+      ? { hasRollback: Boolean(row["has_rollback"]) }
+      : {}),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: (row["error_information"] as string | null) ?? null,
+          errorInformation:
+            errorInformation !== null
+              ? fenceMigrationField(errorInformation, 4096, nonce)
+              : null,
         }
       : {}),
   };

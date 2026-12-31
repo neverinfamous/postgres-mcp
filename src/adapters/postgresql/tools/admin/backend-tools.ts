@@ -9,7 +9,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin, destructive } from "../../../../utils/annotations.js";
+import { admin, adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -37,36 +37,35 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ReindexSchemaBase,
     outputSchema: ReindexOutputSchema,
-    annotations: admin("Reindex"),
-    icons: getToolIcons("admin", admin("Reindex")),
+    annotations: adminIdempotent("Reindex"),
+    icons: getToolIcons("admin", adminIdempotent("Reindex")),
     handler: async (params: unknown, context: RequestContext) => {
       let parsedTarget: string | undefined;
       try {
-        const parsed = ReindexSchema.parse(params) as {
-          target: string;
-          name?: string;
-          concurrently?: boolean;
-        };
-
-        const progress = buildProgressContext(context);
-        await sendProgress(progress, 1, 3, "Starting REINDEX...");
+        const parsed = ReindexSchema.parse(params);
         parsedTarget = parsed.target;
         const concurrentlyClause =
           parsed.concurrently === true ? "CONCURRENTLY " : "";
 
-        // Auto-default to current database when target is 'database' and name is not provided
         let effectiveName = parsed.name;
+        if (parsed.target !== "database" && effectiveName === undefined) {
+          return new ValidationError("name is required").toResponse();
+        }
+
+        const progress = buildProgressContext(context);
+        await sendProgress(progress, 1, 3, "Starting REINDEX...");
+
         if (parsed.target === "database" && effectiveName === undefined) {
           const dbResult = await adapter.executeQuery(
             "SELECT current_database()",
           );
           const dbName = dbResult.rows?.[0]?.["current_database"];
-          effectiveName = typeof dbName === "string" ? dbName : "";
+          effectiveName =
+            typeof dbName === "string" && dbName !== "" ? dbName : undefined;
         }
 
         await sendProgress(progress, 2, 3, `Reindexing ${parsed.target}...`);
 
-        // name should always be defined at this point (refine ensures it for non-database targets)
         if (effectiveName === undefined) {
           return new ValidationError("name is required").toResponse();
         }

@@ -846,8 +846,91 @@ describe("Performance group wrappers", () => {
       (...args: unknown[]) => Promise<unknown>
     >;
 
-    const result = (await perf["analyzeTable"]({})) as { error: string };
+    const result = (await perf["analyzeTable"]({})) as {
+      success: boolean;
+      error: string;
+      code: string;
+      category: string;
+      suggestion: string;
+      recoverable: boolean;
+    };
+    expect(result.success).toBe(false);
     expect(result.error).toBe("Table name required");
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(result.category).toBe("validation");
+    expect(result.recoverable).toBe(false);
+    expect(typeof result.suggestion).toBe("string");
+  });
+
+  it("analyzeTable wraps adapter errors via formatHandlerErrorResponse", async () => {
+    const perfAdapter = {
+      getToolDefinitions: vi.fn(() => [
+        {
+          name: "pg_read_query",
+          description: "Read",
+          group: "performance" as ToolGroup,
+          inputSchema: {},
+          handler: vi.fn(async () => ({ rows: [] })),
+        },
+      ]),
+      createContext: vi.fn(() => ({})),
+      getAuditInterceptor: vi.fn(() => null),
+      executeQuery: vi.fn(async () => {
+        throw new Error('relation "missing_tbl" does not exist');
+      }),
+    } as unknown as PostgresAdapter;
+
+    const api = createPgApi(perfAdapter);
+    const bindings = api.createSandboxBindings();
+    const perf = bindings["performance"] as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+
+    const result = (await perf["analyzeTable"]("missing_tbl")) as {
+      success: boolean;
+      code: string;
+      recoverable: boolean;
+    };
+    expect(result.success).toBe(false);
+    expect(typeof result.code).toBe("string");
+    expect(typeof result.recoverable).toBe("boolean");
+  });
+
+  it("longRunningQueries rejects negative or non-numeric thresholds with VALIDATION_ERROR", async () => {
+    const perfAdapter = {
+      getToolDefinitions: vi.fn(() => [
+        {
+          name: "pg_stat_activity",
+          description: "Stat activity",
+          group: "performance" as ToolGroup,
+          inputSchema: {},
+          handler: vi.fn(async () => ({ connections: [], count: 0 })),
+        },
+      ]),
+      createContext: vi.fn(() => ({})),
+      getAuditInterceptor: vi.fn(() => null),
+    } as unknown as PostgresAdapter;
+
+    const api = createPgApi(perfAdapter);
+    const bindings = api.createSandboxBindings();
+    const perf = bindings["performance"] as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+
+    for (const bad of [-5, "abc", { seconds: -1 }, { threshold: "fast" }]) {
+      const res = (await perf["longRunningQueries"](bad)) as {
+        success: boolean;
+        code: string;
+        category: string;
+        recoverable: boolean;
+      };
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("VALIDATION_ERROR");
+      expect(res.category).toBe("validation");
+      expect(res.recoverable).toBe(false);
+    }
   });
 });
 
@@ -1449,8 +1532,6 @@ describe("createSandboxBindings — full group coverage", () => {
         "pg_server_version",
         "pg_uptime",
         "pg_show_settings",
-        "pg_recovery_status",
-        "pg_replication_status",
         "pg_capacity_planning",
         "pg_system_health",
         "pg_alert_threshold_set",
@@ -1458,6 +1539,44 @@ describe("createSandboxBindings — full group coverage", () => {
         name,
         description: name,
         group: "monitoring" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      // Replication group
+      ...[
+        "pg_recovery_status",
+        "pg_replication_status",
+        "pg_replication_lag",
+        "pg_replication_slots",
+        "pg_wal_status",
+        "pg_wal_receiver",
+        "pg_logical_replication",
+      ].map((name) => ({
+        name,
+        description: name,
+        group: "replication" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      // Ecosystem groups (pgbouncer, patroni, pgbackrest)
+      ...["pg_bouncer_pools", "pg_bouncer_stats"].map((name) => ({
+        name,
+        description: name,
+        group: "pgbouncer" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      ...["pg_patroni_status", "pg_patroni_cluster"].map((name) => ({
+        name,
+        description: name,
+        group: "patroni" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      ...["pg_backrest_info", "pg_backrest_check"].map((name) => ({
+        name,
+        description: name,
+        group: "pgbackrest" as ToolGroup,
         inputSchema: {},
         handler,
       })),
@@ -1664,7 +1783,7 @@ describe("createSandboxBindings — full group coverage", () => {
     const api = createPgApi(adapter);
     const bindings = api.createSandboxBindings();
 
-    // All 20 group namespaces should exist
+    // All group namespaces should exist (including replication + ecosystem)
     const expectedGroups = [
       "core",
       "transactions",
@@ -1673,6 +1792,10 @@ describe("createSandboxBindings — full group coverage", () => {
       "performance",
       "admin",
       "monitoring",
+      "replication",
+      "pgbouncer",
+      "patroni",
+      "pgbackrest",
       "backup",
       "schema",
       "vector",
@@ -1690,6 +1813,13 @@ describe("createSandboxBindings — full group coverage", () => {
     for (const group of expectedGroups) {
       expect(bindings).toHaveProperty(group);
     }
+    // Backward-compatible monitoring aliases delegating to replication
+    expect(
+      (bindings.monitoring as Record<string, unknown>).replicationStatus,
+    ).toBeTypeOf("function");
+    expect(
+      (bindings.monitoring as Record<string, unknown>).recoveryStatus,
+    ).toBeTypeOf("function");
 
     // Top-level hybridSearch alias (vector)
     expect(bindings).toHaveProperty("hybridSearch");

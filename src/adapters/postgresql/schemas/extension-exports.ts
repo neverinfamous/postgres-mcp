@@ -7,7 +7,7 @@
 
 // JSONB operation schemas
 export {
-  // Base schemas for MCP visibility (Split Schema pattern)
+  // Base schemas for MCP visibility (Dual-Schema pattern)
   JsonbExtractSchemaBase,
   JsonbSetSchemaBase,
   JsonbContainsSchemaBase,
@@ -112,7 +112,7 @@ export {
 
 // pgvector schemas
 export {
-  // Base schemas for MCP visibility (Split Schema pattern)
+  // Base schemas for MCP visibility (Dual-Schema pattern)
   VectorSearchSchemaBase,
   VectorCreateIndexSchemaBase,
   HybridSearchSchemaBase,
@@ -121,6 +121,7 @@ export {
   VectorDimensionReduceSchemaBase,
   EmbedSchemaBase,
   VectorClusterSchemaBase,
+  VectorCreateExtensionSchemaBase,
   // Transformed schemas for handler validation
   VectorSearchSchema,
   VectorCreateIndexSchema,
@@ -133,7 +134,6 @@ export {
   // Utilities
   FiniteNumberArray,
   // Output schemas
-  VectorCreateExtensionSchemaBase,
   VectorCreateExtensionOutputSchema,
   VectorAddColumnOutputSchema,
   VectorInsertOutputSchema,
@@ -360,26 +360,29 @@ export {
   LtreeListColumnsOutputSchema,
   LtreeConvertColumnOutputSchema,
   LtreeCreateIndexOutputSchema,
-  // pgcrypto — Base schemas for MCP visibility (Split Schema pattern)
+  // pgcrypto — Base schemas for MCP visibility (Dual-Schema pattern)
   PgcryptoCreateExtensionSchemaBase,
   PgcryptoGenRandomUuidSchemaBase,
   PgcryptoHashSchemaBase,
   PgcryptoHmacSchemaBase,
+  PgcryptoEncryptSchemaBase,
+  PgcryptoDecryptSchemaBase,
   PgcryptoRandomBytesSchemaBase,
   PgcryptoGenSaltSchemaBase,
+  PgcryptoCryptSchemaBase,
   // pgcrypto — Full schemas for handler validation
   PgcryptoCreateExtensionSchema,
   PgcryptoGenRandomUuidSchema,
   PgcryptoHashSchema,
   PgcryptoHmacSchema,
   PgcryptoEncryptSchema,
-  PgcryptoEncryptSchemaBase,
   PgcryptoDecryptSchema,
-  PgcryptoDecryptSchemaBase,
   PgcryptoRandomBytesSchema,
   PgcryptoGenSaltSchema,
-  PgcryptoCryptSchemaBase,
   PgcryptoCryptSchema,
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  assertBoundedCryptSaltCost,
   // Pgcrypto output schemas
   PgcryptoCreateExtensionOutputSchema,
   PgcryptoHashOutputSchema,

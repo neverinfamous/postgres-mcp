@@ -9,12 +9,63 @@
  * propagate to tool callers.
  */
 
-import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { type BigIntStats, constants as fsConstants } from "node:fs";
+import { lstat, mkdir, open } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { chmodDirNoFollow, isEnoentError } from "./backup-io.js";
+import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
+import {
+  filterAndPaginateAuditEntries,
+  readRecentAuditJsonl,
+  readRecentAuditJsonlWithMeta,
+  rotateAuditLogFiles,
+} from "./logger-tail.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { logger } from "../utils/logger.js";
+import { assertSafeIoPath } from "../utils/security-utils.js";
+import type {
+  AuditSearchFilters,
+  SystemDb,
+} from "../observability/system-db.js";
 import type { AuditConfig, AuditEntry } from "./types.js";
+
+/**
+ * [INVARIANT]: `open(..., O_CREAT, 0o600)` only applies mode on newly created
+ * files. Calling `fh.chmod(0o600)` on the open descriptor tightens pre-existing
+ * POSIX audit logs without a path-based `chmod()` symlink/TOCTOU race (skips `win32`).
+ */
+async function ensurePrivateFileMode(
+  fh: Awaited<ReturnType<typeof open>>,
+  mode: number,
+): Promise<void> {
+  if (process.platform === "win32" || (mode & 0o777) === 0o600) return;
+  try {
+    await fh.chmod(0o600);
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      typeof err.code === "string"
+        ? err.code
+        : undefined;
+    if (code !== "ENOSYS" && code !== "EINVAL") {
+      logger.warn("Failed to tighten audit log permissions to 0600", {
+        module: "SERVER",
+        code: code ?? "CHMOD_ERROR",
+        error: sanitizeLogText(
+          err instanceof Error ? err.message : String(err),
+        ),
+      });
+    }
+  }
+}
 
 /** Maximum entries to buffer before forcing a flush */
 const BUFFER_HIGH_WATER = 50;
+
+/** Hard cap on in-memory buffered entries during prolonged write failures */
+const MAX_BUFFER_ENTRIES = 1_000;
 
 /** Auto-flush interval in milliseconds */
 const FLUSH_INTERVAL_MS = 100;
@@ -26,7 +77,8 @@ const DEFAULT_RECENT_COUNT = 50;
 const STDERR_SENTINEL = "stderr";
 
 /**
- * Maximum bytes to read from the end of the audit log for `recent()`.
+ * Maximum bytes to read from the end of the audit log for `recent()` and
+ * `search()`'s JSONL fallback.
  * 64 KB is enough for ~100+ typical JSONL audit entries (~500 bytes each).
  * Files smaller than this are read in full; larger files only read the tail.
  */
@@ -36,22 +88,76 @@ export class AuditLogger {
   readonly config: AuditConfig;
 
   private buffer: string[] = [];
+  private bufferHead = 0;
+  private sqliteQueue: AuditEntry[] = [];
+  private sqliteQueueHead = 0;
+  private sqliteEnabled = true;
+  private systemDb: SystemDb | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private activeFlush: Promise<void> | null = null;
+  private lastFlushFailed = false;
   private closed = false;
   private dirEnsured = false;
   private readonly stderrMode: boolean;
+  private readonly allowedIoRoots: readonly string[] | undefined;
 
-  constructor(config: AuditConfig) {
+  constructor(config: AuditConfig, allowedIoRoots?: readonly string[]) {
     this.config = config;
     this.stderrMode = config.logPath.toLowerCase() === STDERR_SENTINEL;
+    this.allowedIoRoots = allowedIoRoots;
+
+    if (
+      config.enabled &&
+      !this.stderrMode &&
+      this.allowedIoRoots !== undefined
+    ) {
+      assertSafeIoPath(config.logPath, this.allowedIoRoots);
+    }
 
     if (config.enabled) {
-      // Use unref() so the timer doesn't keep the process alive
       this.flushTimer = setInterval(() => {
+        this.lastFlushFailed = false;
         void this.flush();
       }, FLUSH_INTERVAL_MS);
       this.flushTimer.unref();
+    }
+  }
+
+  setSystemDb(systemDb: SystemDb): void {
+    this.systemDb = systemDb;
+    this.sqliteEnabled = true;
+    if (this.sqliteQueue.length - this.sqliteQueueHead > 0 && systemDb.isReady()) {
+      this.flushSqliteQueue();
+    }
+  }
+
+  /** Disable SQLite buffering when SystemDb is unavailable or unused. */
+  disableSqliteQueue(): void {
+    this.sqliteEnabled = false;
+    this.sqliteQueue = [];
+    this.sqliteQueueHead = 0;
+  }
+
+  private flushSqliteQueue(): void {
+    const queued = this.sqliteQueue.length - this.sqliteQueueHead;
+    if (!this.systemDb?.isReady() || queued === 0) return;
+    const pending =
+      this.sqliteQueueHead > 0
+        ? this.sqliteQueue.slice(this.sqliteQueueHead)
+        : this.sqliteQueue;
+    this.sqliteQueue = [];
+    this.sqliteQueueHead = 0;
+    try {
+      this.systemDb.insertAuditBatch(pending);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[AUDIT] SystemDb write failed: ${sanitizeLogText(msg)}\n`);
+      const combined = [...pending, ...this.sqliteQueue];
+      this.sqliteQueue =
+        combined.length > MAX_BUFFER_ENTRIES
+          ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
+          : combined;
+      this.sqliteQueueHead = 0;
     }
   }
 
@@ -63,11 +169,72 @@ export class AuditLogger {
   log(entry: AuditEntry): void {
     if (this.closed || !this.config.enabled) return;
 
-    this.buffer.push(JSON.stringify(entry));
+    this.lastFlushFailed = false;
+    this.buffer.push(serializeAuditLine(entry));
+    if (this.buffer.length - this.bufferHead > MAX_BUFFER_ENTRIES) {
+      this.bufferHead++;
+      if (this.bufferHead >= MAX_BUFFER_ENTRIES) {
+        this.buffer = this.buffer.slice(this.bufferHead);
+        this.bufferHead = 0;
+      }
+    }
+    if (this.sqliteEnabled && !this.stderrMode) {
+      this.sqliteQueue.push(entry);
+      if (this.sqliteQueue.length - this.sqliteQueueHead > MAX_BUFFER_ENTRIES) {
+        this.sqliteQueueHead++;
+        if (this.sqliteQueueHead >= MAX_BUFFER_ENTRIES) {
+          this.sqliteQueue = this.sqliteQueue.slice(this.sqliteQueueHead);
+          this.sqliteQueueHead = 0;
+        }
+      }
+    }
 
-    // Eagerly flush when the buffer is full
-    if (this.buffer.length >= BUFFER_HIGH_WATER) {
+    if (this.buffer.length - this.bufferHead >= BUFFER_HIGH_WATER && this.activeFlush === null) {
       void this.flush();
+    }
+  }
+
+  private async writeLinesToFile(
+    lines: readonly string[],
+    rotation: { checked: boolean; stat: BigIntStats | null },
+  ): Promise<void> {
+    await this.ensureDirectory();
+    // [BOUNDARY]: When rotation.checked is true, rotateIfNeeded() already verified assertSafeIoPath/assertNotSymlink; on Windows (O_NOFOLLOW === 0), preStat dev/ino matching guards open().
+    const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
+    const preStat = !hasNoFollow
+      ? rotation.checked && rotation.stat !== null
+        ? rotation.stat
+        : await this.assertNotSymlink(this.config.logPath)
+      : null;
+    if (!rotation.checked && hasNoFollow && this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
+    }
+    const fh = await open(
+      this.config.logPath,
+      fsConstants.O_APPEND |
+        fsConstants.O_CREAT |
+        fsConstants.O_WRONLY |
+        (fsConstants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    try {
+      const fileStat = await fh.stat({ bigint: true });
+      if (!fileStat.isFile()) {
+        throw new Error("Refusing to write to non-regular audit log file");
+      }
+      if (
+        preStat !== null &&
+        preStat.ino !== 0n &&
+        (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino)
+      ) {
+        throw new Error(
+          "Refusing to write to audit log file replaced between lstat and open",
+        );
+      }
+      await ensurePrivateFileMode(fh, Number(fileStat.mode));
+      await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
+    } finally {
+      await fh.close();
     }
   }
 
@@ -76,42 +243,51 @@ export class AuditLogger {
    * Safe to call concurrently — serialises via `this.activeFlush` Promise.
    */
   async flush(): Promise<void> {
-    // If a flush is currently running, wait for it to finish
+    // If a flush is currently running, wait for it to finish and re-check
+    // so multiple concurrent waiters serialize rather than racing doFlush().
+    // When the awaited attempt failed, return immediately to avoid retry storms.
     if (this.activeFlush) {
       await this.activeFlush;
-      // If the buffer is empty after waiting, return
-      if (this.buffer.length === 0) return;
+      if (this.lastFlushFailed) return;
+      return this.flush();
     }
 
-    if (this.buffer.length === 0) return;
+    if (this.buffer.length - this.bufferHead === 0) {
+      this.flushSqliteQueue();
+      return;
+    }
 
     const doFlush = async (): Promise<void> => {
-      // Rotate before writing if the log exceeds the configured size
-      await this.rotateIfNeeded();
+      this.lastFlushFailed = false;
+      const rotation = await this.rotateIfNeeded();
 
       // Swap the buffer so new entries can accumulate while we write
-      const lines = this.buffer;
+      const lines =
+        this.bufferHead > 0 ? this.buffer.slice(this.bufferHead) : this.buffer;
       this.buffer = [];
+      this.bufferHead = 0;
 
       try {
         if (this.stderrMode) {
-          // Stderr mode: write directly, no buffering to disk
           process.stderr.write(lines.join("\n") + "\n");
         } else {
-          await this.ensureDirectory();
-          // One appendFile call with all buffered lines — each terminated by \n
-          await appendFile(
-            this.config.logPath,
-            lines.join("\n") + "\n",
-            "utf-8",
-          );
+          await this.writeLinesToFile(lines, rotation);
+          this.flushSqliteQueue();
         }
       } catch (err) {
+        this.lastFlushFailed = true;
         // Never throw — audit must not break tool execution
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
-        // Re-queue the failed lines so they aren't lost
-        this.buffer.unshift(...lines);
+        process.stderr.write(`[AUDIT] Write failed: ${sanitizeLogText(message)}\n`);
+        // Re-queue failed lines up to MAX_BUFFER_ENTRIES to prevent OOM
+        const pendingBuffer =
+          this.bufferHead > 0 ? this.buffer.slice(this.bufferHead) : this.buffer;
+        const combined = [...lines, ...pendingBuffer];
+        this.buffer =
+          combined.length > MAX_BUFFER_ENTRIES
+            ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
+            : combined;
+        this.bufferHead = 0;
       }
     };
 
@@ -138,77 +314,74 @@ export class AuditLogger {
   }
 
   /**
-   * Read the most recent audit entries from the log file.
-   * Uses a streaming tail-read: only the last TAIL_READ_BYTES (64 KB) are
-   * read from disk, preventing O(n) memory spikes for large audit logs.
-   * Used by the `postgres://audit` resource.
+   * Read the most recent audit entries.
+   * Queries `SystemDb` first when ready, falling back to a single 64 KiB JSONL
+   * tail read. Used by the `postgres://audit` resource.
    *
    * @param count Maximum number of entries to return (default 50)
    */
   async recent(count: number = DEFAULT_RECENT_COUNT): Promise<AuditEntry[]> {
-    // Stderr mode has no file to read from
-    if (this.stderrMode) return [];
+    if (this.stderrMode || !Number.isFinite(count) || Math.trunc(count) <= 0) {
+      return [];
+    }
 
     // Force flush buffered entries to ensure the read includes up-to-the-millisecond events
     await this.flush();
 
-    try {
-      // Open directly — avoids TOCTOU race between stat() and open()
-      let fh: Awaited<ReturnType<typeof open>>;
+    if (this.systemDb?.isReady()) {
       try {
-        fh = await open(this.config.logPath, "r");
-      } catch {
-        // File does not exist yet
-        return [];
+        return this.systemDb.queryRecentAuditLogs(count).reverse();
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.stderr.write(
+          `[postgres-mcp] audit recent SQLite fallback failed: ${sanitizeLogText(msg)}\n`,
+        );
       }
-
-      try {
-        // stat after open — file is guaranteed to exist since we hold the FD
-        const info = await stat(this.config.logPath);
-        const fileSize = info.size;
-        if (fileSize === 0) return [];
-
-        // Read only the tail of the file — avoids loading entire log into memory
-        const readSize = Math.min(fileSize, TAIL_READ_BYTES);
-        const startOffset = fileSize - readSize;
-
-        const buf = Buffer.alloc(readSize);
-        await fh.read(buf, 0, readSize, startOffset);
-        const chunk = buf.toString("utf-8");
-
-        // Split into lines: if we started mid-file, discard the first
-        // (likely partial) line
-        const rawLines = chunk.split("\n").filter(Boolean);
-        const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
-        const tail = lines.slice(-count);
-
-        return tail.reduce<AuditEntry[]>((acc, line) => {
-          try {
-            acc.push(JSON.parse(line) as AuditEntry);
-          } catch {
-            // Gracefully ignore corrupted or partial log entries
-          }
-          return acc;
-        }, []);
-      } finally {
-        await fh.close();
-      }
-    } catch {
-      return [];
     }
+
+    return readRecentAuditJsonl({
+      logPath: this.config.logPath,
+      count,
+      tailReadBytes: TAIL_READ_BYTES,
+      allowedIoRoots: this.allowedIoRoots,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+      parseAuditEntry,
+    });
+  }
+
+  private async assertNotSymlink(targetPath: string, allowDirectory = false): Promise<BigIntStats | null> {
+    if (this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory });
+    }
+    const info = await lstat(targetPath, { bigint: true }).catch((err: unknown) => {
+      if (isEnoentError(err)) return null;
+      throw err;
+    });
+    if (info?.isSymbolicLink()) {
+      throw new Error(`Refusing to access symlinked audit path: ${targetPath}`);
+    }
+    return info;
   }
 
   /**
-   * Ensure the parent directory of the log file exists.
+   * Ensure the parent directory of the log file exists with restrictive 0o700 permissions.
    */
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
+    const dirPath = dirname(resolve(this.config.logPath));
+    await this.assertNotSymlink(dirPath, true);
     try {
-      await mkdir(dirname(this.config.logPath), { recursive: true });
+      await mkdir(dirPath, { recursive: true, mode: 0o700 });
+      await chmodDirNoFollow(dirPath, 0o700);
       this.dirEnsured = true;
-    } catch {
-      // Directory may already exist — that's fine
-      this.dirEnsured = true;
+    } catch (error: unknown) {
+      this.dirEnsured = false;
+      logger.warn("Failed to create audit log directory", {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : String(error),
+        ),
+      });
+      throw error;
     }
   }
 
@@ -217,24 +390,55 @@ export class AuditLogger {
    * Keeps up to 5 rotated files (`.1` through `.5`); older data is discarded.
    * Rotation failure is non-fatal — audit must not block tool execution.
    */
-  private async rotateIfNeeded(): Promise<void> {
-    if (this.stderrMode || !this.config.maxSizeBytes) return;
-    try {
-      const info = await stat(this.config.logPath).catch(() => null);
-      if (!info || info.size < this.config.maxSizeBytes) return;
-
-      // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups
-      for (let i = 4; i >= 1; i--) {
-        const oldFile = `${this.config.logPath}.${String(i)}`;
-        const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await rename(oldFile, newFile).catch(() => null); // ignore if .i doesn't exist
-      }
-
-      // Rename current to .1
-      const rotatedPath = `${this.config.logPath}.1`;
-      await rename(this.config.logPath, rotatedPath);
-    } catch {
-      // Rotation failure must not block logging
+  private async rotateIfNeeded(): Promise<{
+    checked: boolean;
+    stat: BigIntStats | null;
+  }> {
+    if (this.stderrMode) {
+      return { checked: false, stat: null };
     }
+    return rotateAuditLogFiles({
+      logPath: this.config.logPath,
+      maxSizeBytes: this.config.maxSizeBytes,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+    });
+  }
+
+  /**
+   * Search and paginate audit trail entries.
+   * Queries `SystemDb` SQLite sidecar when ready; falls back to filtering recent JSONL entries.
+   */
+  async search(filters: AuditSearchFilters): Promise<{
+    entries: AuditEntry[];
+    totalCount: number;
+    source: "sqlite" | "jsonl";
+    truncated?: boolean;
+  }> {
+    if (this.stderrMode) {
+      return { entries: [], totalCount: 0, source: "jsonl" };
+    }
+    await this.flush();
+    if (this.systemDb?.isReady()) {
+      try {
+        return { ...this.systemDb.searchAuditLogs(filters), source: "sqlite" };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`[postgres-mcp] audit search SQLite fallback failed: ${sanitizeLogText(msg)}\n`);
+      }
+    }
+
+    const tailRes = await readRecentAuditJsonlWithMeta({
+      logPath: this.config.logPath,
+      count: 1000,
+      tailReadBytes: TAIL_READ_BYTES,
+      allowedIoRoots: this.allowedIoRoots,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+      parseAuditEntry,
+    });
+    return filterAndPaginateAuditEntries(
+      tailRes.entries,
+      tailRes.tailTruncated,
+      filters,
+    );
   }
 }

@@ -173,7 +173,7 @@ describe("pg_text_search", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("LIMIT 10"),
+      expect.stringContaining("LIMIT 11"),
       expect.any(Array),
     );
   });
@@ -418,9 +418,9 @@ describe("pg_regexp_match", () => {
       expect.stringContaining(" ~ $1"),
       ["^[a-z]+@"],
     );
-    // Should include default LIMIT 100
+    // Should include default LIMIT 101 (limit + 1 lookahead for 100)
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("LIMIT 100"),
+      expect.stringContaining("LIMIT 101"),
       expect.any(Array),
     );
     expect(result.count).toBe(1);
@@ -440,7 +440,7 @@ describe("pg_regexp_match", () => {
     );
 
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("LIMIT 100");
+    expect(sql).toContain("LIMIT 101");
   });
 
   it("should use case-insensitive match with i flag", async () => {
@@ -518,9 +518,9 @@ describe("pg_like_search", () => {
       expect.stringContaining("LIKE $1"),
       ["%PostgreSQL%"],
     );
-    // Should include default LIMIT 100
+    // Should include default LIMIT 101 (limit + 1 lookahead for 100)
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("LIMIT 100"),
+      expect.stringContaining("LIMIT 101"),
       expect.any(Array),
     );
     expect(result.count).toBe(1);
@@ -540,7 +540,7 @@ describe("pg_like_search", () => {
     );
 
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("LIMIT 100");
+    expect(sql).toContain("LIMIT 101");
   });
 
   it("should use ILIKE when case-insensitive", async () => {
@@ -598,7 +598,7 @@ describe("pg_like_search", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("LIMIT 25"),
+      expect.stringContaining("LIMIT 26"),
       expect.any(Array),
     );
   });
@@ -620,7 +620,7 @@ describe("pg_like_search", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     expect(sql).toContain('SELECT "id"');
-    expect(sql).toContain("LIMIT 10");
+    expect(sql).toContain("LIMIT 11");
   });
 });
 
@@ -656,7 +656,7 @@ describe("pg_text_headline", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       expect.stringContaining("ts_headline"),
-      ["PostgreSQL"],
+      ["PostgreSQL", "StartSel=<b>, StopSel=</b>, MaxWords=35, MinWords=15"],
     );
     expect(result.rows[0].headline).toContain("<b>PostgreSQL</b>");
     expect(result.count).toBe(1);
@@ -714,10 +714,10 @@ describe("pg_text_normalize", () => {
     mockContext = createMockRequestContext();
   });
 
-  it("should normalize text using unaccent", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] }) // CREATE EXTENSION call
-      .mockResolvedValueOnce({ rows: [{ normalized: "cafe" }] }); // unaccent query
+  it("should normalize text using unaccent without executing implicit DDL", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ normalized: "cafe" }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_text_normalize")!;
     const result = (await tool.handler(
@@ -729,12 +729,8 @@ describe("pg_text_normalize", () => {
       normalized: string;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      1,
-      "CREATE EXTENSION IF NOT EXISTS unaccent",
-    );
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       "SELECT unaccent($1) as normalized",
       ["café"],
     );
@@ -1341,9 +1337,9 @@ describe("text.ts branch coverage", () => {
     expect(sql).toContain("id > 5");
   });
 
-  it("pg_like_search truncation indicator when results equal limit", async () => {
+  it("pg_like_search truncation indicator when results exceed limit", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x" }),
+      rows: Array(101).fill({ c: "x" }),
     });
     const tool = tools.find((t) => t.name === "pg_like_search")!;
     const result = (await tool.handler(
@@ -1351,6 +1347,7 @@ describe("text.ts branch coverage", () => {
       mockContext,
     )) as Record<string, unknown>;
     expect(result.truncated).toBe(true);
+    expect(result.count).toBe(100);
     expect(result.hint).toContain("Use a higher limit");
   });
 
@@ -1366,7 +1363,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_trigram_similarity truncation indicator", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x", similarity: 0.8 }),
+      rows: Array(101).fill({ c: "x", similarity: 0.8 }),
     });
     const tool = tools.find((t) => t.name === "pg_trigram_similarity")!;
     const result = (await tool.handler(
@@ -1374,6 +1371,7 @@ describe("text.ts branch coverage", () => {
       mockContext,
     )) as Record<string, unknown>;
     expect(result.truncated).toBe(true);
+    expect(result.count).toBe(100);
   });
 
   it("pg_trigram_similarity select columns", async () => {
@@ -1405,7 +1403,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_fuzzy_match truncation indicator", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x", distance: 1 }),
+      rows: Array(101).fill({ c: "x", distance: 1 }),
     });
     const tool = tools.find((t) => t.name === "pg_fuzzy_match")!;
     const result = (await tool.handler(
@@ -1413,6 +1411,7 @@ describe("text.ts branch coverage", () => {
       mockContext,
     )) as Record<string, unknown>;
     expect(result.truncated).toBe(true);
+    expect(result.count).toBe(100);
   });
 
   it("pg_fuzzy_match select columns", async () => {
@@ -1438,7 +1437,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_regexp_match truncation indicator", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x" }),
+      rows: Array(101).fill({ c: "x" }),
     });
     const tool = tools.find((t) => t.name === "pg_regexp_match")!;
     const result = (await tool.handler(
@@ -1446,6 +1445,7 @@ describe("text.ts branch coverage", () => {
       mockContext,
     )) as Record<string, unknown>;
     expect(result.truncated).toBe(true);
+    expect(result.count).toBe(100);
   });
 
   it("pg_text_headline with options string", async () => {
@@ -1463,7 +1463,9 @@ describe("text.ts branch coverage", () => {
       mockContext,
     );
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("MaxWords=10, MinWords=3");
+    const sqlParams = mockAdapter.executeQuery.mock.calls[0][1] as unknown[];
+    expect(sql).toContain("$2");
+    expect(sqlParams).toContain("MaxWords=10, MinWords=3");
   });
 
   it("pg_text_headline with custom selectors", async () => {
@@ -1482,13 +1484,15 @@ describe("text.ts branch coverage", () => {
       mockContext,
     );
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("StartSel=<em>");
-    expect(sql).toContain("MaxWords=20");
+    const sqlParams = mockAdapter.executeQuery.mock.calls[0][1] as unknown[];
+    expect(sql).toContain("$2");
+    expect(sqlParams[1]).toContain("StartSel=<em>");
+    expect(sqlParams[1]).toContain("MaxWords=20");
   });
 
   it("pg_text_headline limit:0 and truncation", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ headline: "t" }),
+      rows: Array(101).fill({ headline: "t" }),
     });
     const tool = tools.find((t) => t.name === "pg_text_headline")!;
     const result = (await tool.handler(
@@ -1522,9 +1526,9 @@ describe("text.ts branch coverage", () => {
   });
 
   it("pg_create_fts_index skipped when index already exists", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // check query - exists
-      .mockResolvedValueOnce({ rows: [] }); // create query
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "i" }],
+    }); // check query - existing index
     const tool = tools.find((t) => t.name === "pg_create_fts_index")!;
     const result = (await tool.handler(
       { table: "t", column: "c" },
@@ -1613,7 +1617,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_text_search truncation indicator", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x", rank: 0.5 }),
+      rows: Array(101).fill({ c: "x", rank: 0.5 }),
     });
     const tool = tools.find((t) => t.name === "pg_text_search")!;
     const result = (await tool.handler(
@@ -1643,7 +1647,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_text_rank limit:0 and truncation", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ rank: 0.5 }),
+      rows: Array(101).fill({ rank: 0.5 }),
     });
     const tool = tools.find((t) => t.name === "pg_text_rank")!;
     const result = (await tool.handler(
@@ -2080,5 +2084,46 @@ describe("text matching uncovered branches", () => {
     )) as { success: boolean; error: string };
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
+  });
+
+  it("should reject unsupported flags on pg_regexp_match", async () => {
+    const tool = tools.find((t) => t.name === "pg_regexp_match")!;
+    const result = (await tool.handler(
+      {
+        table: "articles",
+        column: "title",
+        pattern: "^a",
+        flags: "invalid",
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('only "i"');
+  });
+
+  it("should reject non-integer maxWords and hex normalization on headline/rank", async () => {
+    const headlineTool = tools.find((t) => t.name === "pg_text_headline")!;
+    const badHeadline = (await headlineTool.handler(
+      {
+        table: "articles",
+        column: "body",
+        query: "pg",
+        maxWords: 1.5,
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(badHeadline.success).toBe(false);
+
+    const rankTool = tools.find((t) => t.name === "pg_text_rank")!;
+    const badRank = (await rankTool.handler(
+      {
+        table: "articles",
+        column: "body",
+        query: "pg",
+        normalization: "0x10",
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(badRank.success).toBe(false);
   });
 });

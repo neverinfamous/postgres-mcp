@@ -5,13 +5,17 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import {
+  parseColumnReference,
+  resolveColumnDefault,
+} from "./reference-helpers.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-// =============================================================================
 // Query Schemas
-// =============================================================================
 
 // MCP visibility schema - sql OR query required (both optional in schema, refine enforces)
 export const ReadQuerySchemaBase = z.object({
@@ -27,22 +31,49 @@ export const ReadQuerySchemaBase = z.object({
     .describe("Transaction ID to execute within (from pg_transaction_begin)"),
   txId: z.string().optional().describe("Alias for transactionId"),
   tx: z.string().optional().describe("Alias for transactionId"),
-});
-
-// Internal parsing schema - sql optional for alias resolution
-const ReadQueryParseSchema = z.object({
-  sql: z.string().optional().describe("SELECT query to execute"),
-  query: z.string().optional().describe("Alias for sql"),
-  params: z
-    .array(z.unknown())
+  limit: z
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Query parameters ($1, $2, etc.)"),
-  transactionId: z
+    .describe("Page size for cursor pagination (1-500, default 50 when cursor is set)"),
+  cursor: z
     .string()
     .optional()
-    .describe("Transaction ID to execute within (from pg_transaction_begin)"),
-  txId: z.string().optional().describe("Alias for transactionId"),
-  tx: z.string().optional().describe("Alias for transactionId"),
+    .describe("Opaque base64 pagination cursor from previous nextCursor"),
+  stream: z
+    .boolean()
+    .optional()
+    .describe("Stream result rows incrementally via MCP progress notifications"),
+  chunkSize: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Rows per streamed MCP progress chunk (default: 10)"),
+});
+
+const ReadQueryParseSchema = ReadQuerySchemaBase.extend({
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer")
+        .min(1, "limit must be between 1 and 500")
+        .max(500, "limit must be between 1 and 500")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
+  chunkSize: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("chunkSize must be an integer")
+        .min(1, "chunkSize must be between 1 and 500")
+        .max(500, "chunkSize must be between 1 and 500")
+        .refine(Number.isSafeInteger, "chunkSize must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 // Transformed schema with alias resolution (for handler parsing)
@@ -50,8 +81,12 @@ export const ReadQuerySchema = ReadQueryParseSchema.transform((data) => ({
   sql: data.sql ?? data.query ?? "",
   params: data.params,
   transactionId: data.transactionId ?? data.txId ?? data.tx,
+  limit: data.limit,
+  cursor: data.cursor,
+  stream: data.stream,
+  chunkSize: data.chunkSize,
 })).refine((data) => data.sql !== "", {
-  message: "sql (or query alias) is required",
+  error: "sql (or query alias) is required",
 });
 
 // MCP visibility schema - sql OR query required (both optional in schema, refine enforces)
@@ -70,7 +105,6 @@ export const WriteQuerySchemaBase = z.object({
   tx: z.string().optional().describe("Alias for transactionId"),
 });
 
-// Internal parsing schema - sql optional for alias resolution
 const WriteQueryParseSchema = z.object({
   sql: z.string().optional().describe("INSERT/UPDATE/DELETE query to execute"),
   query: z.string().optional().describe("Alias for sql"),
@@ -92,12 +126,25 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
   params: data.params,
   transactionId: data.transactionId ?? data.txId ?? data.tx,
 })).refine((data) => data.sql !== "", {
-  message: "sql (or query alias) is required",
+  error: "sql (or query alias) is required",
 });
 
-// =============================================================================
 // Table Schemas
-// =============================================================================
+
+/**
+ * Check that a preprocessed table name has no remaining dot-qualification
+ * (rejects conflicting `{ schema, table: "other.tbl" }` and multi-dot names).
+ */
+export function isUnqualifiedTableName(table: string | undefined): boolean {
+  return !table?.includes(".");
+}
+
+/**
+ * Shared validation error message paired with `isUnqualifiedTableName` refinements
+ * to reject conflicting `{ schema, table: "other.tbl" }` and multi-dot table names.
+ */
+export const CONFLICTING_SCHEMA_MSG =
+  'Conflicting or multi-part schema qualification in table name. Pass either "schema.table" without schema, or an unqualified table with schema.';
 
 /**
  * Preprocess table parameters:
@@ -105,10 +152,9 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
  * - Parse schema.table format (e.g., 'public.users' → schema: 'public', table: 'users')
  */
 export function preprocessTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name → table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
@@ -116,31 +162,31 @@ export function preprocessTableParams(input: unknown): unknown {
   }
 
   // Parse schema.table format
-  if (
-    typeof result["table"] === "string" &&
-    result["table"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
-      result["schema"] = parts[0];
-      result["table"] = parts[1];
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+      if (result["schema"] === undefined) {
+        result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
+      }
     }
   }
 
   return result;
 }
 
-// Base schema for MCP visibility - exported for inputSchema (Split Schema pattern)
+// Base schema for MCP visibility - exported for inputSchema (Dual-Schema pattern)
 export const ListTablesSchemaBase = z.object({
   schema: z
     .string()
     .optional()
     .describe("Schema name (default: all user schemas)"),
   limit: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum number of tables to return (default: 20)"),
+    .describe("Maximum number of tables to return (default: 20, 0 = all up to 10,000)"),
   exclude: z
     .array(z.string())
     .optional()
@@ -149,10 +195,26 @@ export const ListTablesSchemaBase = z.object({
     ),
 });
 
+const ListTablesParseSchema = ListTablesSchemaBase.extend({
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer")
+        .min(0, "limit must be between 0 and 10000")
+        .max(10_000, "limit must be between 0 and 10000")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
+  exclude: z.array(z.string()).max(100).optional(),
+});
+
 // Full schema with preprocess for handler parsing (handles undefined params)
 export const ListTablesSchema = z.preprocess(
   defaultToEmpty,
-  ListTablesSchemaBase,
+  ListTablesParseSchema,
 );
 
 // MCP visibility schema - table OR tableName/name required (all optional in schema, refine enforces)
@@ -166,7 +228,6 @@ export const DescribeTableSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal parsing schema - table optional for alias resolution
 const DescribeTableParseSchema = z.object({
   table: z
     .string()
@@ -185,8 +246,11 @@ export const DescribeTableSchema = z
     schema: data.schema,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName/name alias) is required. Usage: pg_describe_table({ table: "users" }) or pg_describe_table({ table: "public.users" })',
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });
 
 // Base schema for MCP visibility - exported for inputSchema
@@ -247,7 +311,7 @@ export const CreateTableSchemaBase = z.object({
     .array(
       z.object({
         name: z.string().optional().describe("Constraint name"),
-        type: z.enum(["check", "unique"]).describe("Constraint type"),
+        type: z.string().describe("Constraint type (check, unique)"),
         expression: z
           .string()
           .optional()
@@ -267,22 +331,21 @@ export const CreateTableSchemaBase = z.object({
  * Preprocess create table params for schema.table parsing
  */
 function preprocessCreateTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
-  // Get table name from table, tableName, or name aliases
   const tableName = result["table"] ?? result["tableName"] ?? result["name"];
 
-  // Parse schema.table format if schema not explicitly provided
-  if (
-    typeof tableName === "string" &&
-    tableName.includes(".") &&
-    result["schema"] === undefined
-  ) {
+  // Parse schema.table format if schema is omitted or matches the prefix
+  if (typeof tableName === "string" && tableName.includes(".")) {
     const parts = tableName.split(".");
-    if (parts.length === 2) {
-      result["schema"] = parts[0];
-      // Update the correct field based on which was provided
+    if (
+      parts.length === 2 &&
+      parts[0] !== "" &&
+      parts[1] !== "" &&
+      (result["schema"] === undefined || result["schema"] === parts[0])
+    ) {
+      result["schema"] ??= parts[0];
       if (result["table"] !== undefined) {
         result["table"] = parts[1];
       } else if (result["tableName"] !== undefined) {
@@ -296,121 +359,70 @@ function preprocessCreateTableParams(input: unknown): unknown {
   return result;
 }
 
-/**
- * Parse string foreign key reference syntax: "table(column)" or "schema.table(column)"
- */
-function parseStringReference(
-  ref: string,
-): { table: string; column: string } | undefined {
-  // Match patterns like "users(id)" or "public.users(id)"
-  const regex = /^([a-zA-Z_][a-zA-Z0-9_.]*)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
-  const match = regex.exec(ref);
-  if (match?.[1] !== undefined && match[2] !== undefined) {
-    return { table: match[1], column: match[2] };
-  }
-  return undefined;
-}
-
 // Transformed schema with alias resolution and preprocessing
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
-  .transform((data) => ({
-    name: data.table ?? data.tableName ?? data.name ?? "",
-    schema: data.schema,
-    columns: (data.columns ?? []).map((col) => {
-      // Parse string references like 'users(id)' → {table: 'users', column: 'id'}
-      type RefType =
-        | {
-            table: string;
-            column: string;
-            onDelete?: string;
-            onUpdate?: string;
-          }
-        | undefined;
-      let references: RefType = undefined;
-
-      if (typeof col.references === "string") {
-        const parsed = parseStringReference(col.references);
-        if (!parsed) {
-          throw new Error(
-            `Invalid references format: '${col.references}'. ` +
-              `Use object syntax {table: 'name', column: 'col'} or string syntax 'table(column)'.`,
-          );
-        }
-        references = parsed;
-      } else if (col.references !== undefined) {
-        // Explicitly cast to preserve the object structure
-        references = col.references as RefType;
+  .superRefine((data, ctx) => {
+    for (const col of data.columns ?? []) {
+      const refResult = parseColumnReference(col.references);
+      if (!refResult.ok) {
+        ctx.addIssue({ code: "custom", message: refResult.message, path: ["columns"] });
+        return;
       }
-
-      // Auto-coerce numbers/booleans to strings for defaultValue
-      const rawDefault = col.default ?? col.defaultValue;
-      let defaultValue: string | undefined;
-      if (rawDefault !== undefined && rawDefault !== null) {
-        defaultValue = String(rawDefault);
-
-        // Auto-convert common function shortcuts to valid SQL expressions
-        // e.g., now() → CURRENT_TIMESTAMP (PostgreSQL rejects now() as column reference)
-        const functionConversions: Record<string, string> = {
-          "now()": "CURRENT_TIMESTAMP",
-          "current_date()": "CURRENT_DATE",
-          "current_time()": "CURRENT_TIME",
-          "current_timestamp()": "CURRENT_TIMESTAMP",
-        };
-        const lowerDefault = defaultValue.toLowerCase().trim();
-        if (functionConversions[lowerDefault]) {
-          defaultValue = functionConversions[lowerDefault];
-        } else if (typeof rawDefault === "string") {
-          // Auto-quote string literals that are not SQL expressions
-          // Detect SQL expressions by checking for:
-          // - Already quoted (starts with ')
-          // - Function calls (contains parentheses)
-          // - SQL keywords (CURRENT_*, NULL, TRUE, FALSE, etc.)
-          // - Type casts (contains ::)
-          // - Numeric values
-          // - Operators or complex expressions
-          const trimmed = defaultValue.trim();
-          const isAlreadyQuoted =
-            trimmed.startsWith("'") && trimmed.endsWith("'");
-          const isSqlExpression =
-            /^[0-9.\-+eE]+$/.test(trimmed) || // Numeric
-            /\(.*\)/.test(trimmed) || // Function call
-            trimmed.includes("::") || // Type cast
-            /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
-              trimmed,
-            ) || // SQL keywords
-            /^nextval\s*\(/i.test(trimmed) || // nextval function
-            /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i.test(trimmed); // UUID functions
-
-          if (!isAlreadyQuoted && !isSqlExpression) {
-            // Quote the string literal, escaping any internal single quotes
-            defaultValue = `'${trimmed.replace(/'/g, "''")}'`;
-          }
-        }
+    }
+    for (const c of data.constraints ?? []) {
+      if (c.type !== "check" && c.type !== "unique") {
+        ctx.addIssue({
+          code: "custom",
+          message: `Invalid constraint type '${c.type}'. Expected 'check' or 'unique'.`,
+          path: ["constraints"],
+        });
+        return;
       }
-
+    }
+  })
+  .transform((data) => {
+    const columns = (data.columns ?? []).map((col) => {
+      const refResult = parseColumnReference(col.references);
       return {
         name: col.name,
         type: col.type,
-        // Support notNull: notNull=true → nullable=false
         nullable: col.nullable ?? (col.notNull === true ? false : undefined),
         primaryKey: col.primaryKey,
         unique: col.unique,
-        // Support defaultValue alias with auto-coercion
-        default: defaultValue,
+        default: resolveColumnDefault(col.default ?? col.defaultValue),
         check: col.check,
-        references,
+        references: refResult.ok ? refResult.value : undefined,
       };
-    }),
-    primaryKey: data.primaryKey,
-    constraints: data.constraints,
-    ifNotExists: data.ifNotExists,
-  }))
+    });
+    const validConstraints: {
+      name?: string | undefined;
+      type: "check" | "unique";
+      expression?: string | undefined;
+      columns?: string[] | undefined;
+    }[] = [];
+    for (const c of data.constraints ?? []) {
+      if (c.type === "check" || c.type === "unique") {
+        validConstraints.push({ ...c, type: c.type });
+      }
+    }
+    return {
+      name: data.table ?? data.tableName ?? data.name ?? "",
+      schema: data.schema,
+      columns,
+      primaryKey: data.primaryKey,
+      constraints: data.constraints !== undefined ? validConstraints : undefined,
+      ifNotExists: data.ifNotExists,
+    };
+  })
   .refine((data) => data.name !== "", {
-    message: "name (or table alias) is required",
+    error: "name (or table alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.name), {
+    error: CONFLICTING_SCHEMA_MSG,
   })
   .refine((data) => data.columns !== undefined && data.columns.length > 0, {
-    message: "columns must not be empty",
+    error: "columns must not be empty",
   });
 
 // Base schema for MCP visibility - exported for inputSchema
@@ -436,5 +448,8 @@ export const DropTableSchema = z
     cascade: data.cascade,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
+  })
+  .refine((data) => isUnqualifiedTableName(data.table), {
+    error: CONFLICTING_SCHEMA_MSG,
   });

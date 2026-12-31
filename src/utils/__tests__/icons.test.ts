@@ -10,6 +10,7 @@ import {
   getCategoryIcon,
   getAllCategoryIcons,
 } from "../icons.js";
+import { readOnly } from "../annotations.js";
 import type { ToolGroup } from "../../types/index.js";
 
 describe("Tool Icons Utility", () => {
@@ -54,6 +55,15 @@ describe("Tool Icons Utility", () => {
     it("should handle undefined annotations title", () => {
       const icons = getToolIcons("postgis", { readOnlyHint: true });
       expect(icons.length).toBe(1);
+    });
+
+    it("should return category icon for read-only tools with analyze/vacuum in title", () => {
+      expect(
+        getToolIcons("core", readOnly("Analyze Database Health")),
+      ).toEqual(getCategoryIcon("core"));
+      expect(
+        getToolIcons("performance", readOnly("Vacuum Stats")),
+      ).toEqual(getCategoryIcon("performance"));
     });
   });
 
