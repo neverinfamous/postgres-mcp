@@ -247,7 +247,7 @@ migration Tool Group (6 tools +1 for code mode)
 
 **2. Record-only (no execution):**
 
-- **pg_migration_record**: Record a test migration with version `"test-record-1.0"`, description, migrationSql: `"CREATE TABLE temp_record_only (id INT);"`, rollbackSql: `"DROP TABLE temp_record_only;"`, sourceSystem: `"test"`, appliedBy: `"agent"` — verify SHA-256 hash and returned record with `record.status = "recorded"` (NOT `"applied"`). Confirm `temp_record_only` does NOT exist (record-only doesn't execute SQL). Call again with same SQL and different version — verify it succeeds (duplicate hash check only blocks `status: 'applied'` entries, so recording the same SQL twice is allowed by design)
+- **pg_migration_record**: Record a test migration with version `"test-record-1.0"`, description, migrationSql: `"CREATE TABLE temp_record_only (id INT);"`, rollbackSql: `"DROP TABLE temp_record_only;"`, sourceSystem: `"test"`, appliedBy: `"agent"` — verify SHA-256 hash and returned record with `record.status = "recorded"` (NOT `"applied"`). Confirm `temp_record_only` does NOT exist (record-only doesn't execute SQL). Call again with same SQL and different version — verify it returns structured `DUPLICATE_MIGRATION` error (duplicate hash check blocks `status IN ('applied', 'recorded')` entries)
 
 **3. Apply migration — success path:**
 
@@ -276,7 +276,7 @@ migration Tool Group (6 tools +1 for code mode)
 
 - **pg_migration_rollback**: Dry-run first (`version: "test-apply-1.0"`, `dryRun: true`) — verify rollback SQL is returned (`"DROP TABLE IF EXISTS temp_migration_test;"`) without execution, table still exists
 - **pg_migration_rollback**: Execute (`version: "test-apply-1.0"`) — verify status changes to `rolled_back` and `temp_migration_test` is dropped
-- **pg_migration_apply**: Re-apply the same `migrationSql` from step 3 with version `"test-apply-2.0"` — verify it succeeds now (duplicate check only blocks `status: 'applied'` entries, not rolled-back ones)
+- **pg_migration_apply**: Re-apply the same `migrationSql` from step 3 with version `"test-apply-2.0"` — verify it succeeds now (duplicate check only blocks `status IN ('applied', 'recorded')` entries, not rolled-back or failed ones)
 
 **8. History and status verification:**
 
