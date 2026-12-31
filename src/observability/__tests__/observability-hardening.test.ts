@@ -18,6 +18,7 @@ import { metrics as otelMetrics, type Meter, type MeterProvider } from "@opentel
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../../utils/logger.js";
+import { IoPathError } from "../../utils/security-utils.js";
 import { metrics, MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
 import { ToolMetric, HttpErrorMetric } from "../models.js";
 import { buildPoolSnapshot } from "../metrics-helpers.js";
@@ -451,11 +452,29 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
             }
           }
           if (created) {
-            const sysDb = new SystemDb({
-              dbPath: join(tempDir, c.name),
-              allowedIoRoots: [tempDir],
-            });
-            await expect(sysDb.init()).rejects.toThrow(/symlinked SystemDb path/);
+            if (c.name === c.link) {
+              expect(
+                () =>
+                  new SystemDb({
+                    dbPath: join(tempDir, c.name),
+                    allowedIoRoots: [tempDir],
+                  }),
+              ).toThrow(IoPathError);
+              await expect(
+                new SystemDb({ dbPath: join(tempDir, c.name) }).init(),
+              ).rejects.toThrow(/symlinked SystemDb path/);
+            } else {
+              const sysDb = new SystemDb({
+                dbPath: join(tempDir, c.name),
+                allowedIoRoots: [tempDir],
+              });
+              await expect(sysDb.init()).rejects.toThrow(
+                /Symlinks are strictly forbidden/i,
+              );
+              await expect(
+                new SystemDb({ dbPath: join(tempDir, c.name) }).init(),
+              ).rejects.toThrow(/symlinked SystemDb path/);
+            }
             rmSync(linkPath, { force: true });
           }
         }

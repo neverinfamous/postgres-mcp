@@ -255,10 +255,14 @@ function parseJsonAllowedIoRoots(raw: string): string[] {
     if (stripUnsafeControlChars(item) !== item) {
       throw new ConfigurationError("Path contains control characters");
     }
-    if (item === "" || item.trim() !== item || !isAbsolute(item)) {
+    if (item === "" || item.trim() !== item) {
       throw new ConfigurationError("Must be a JSON array of absolute paths");
     }
+    // [INVARIANT]: Run assertSafeAllowedIoRoot before isAbsolute so Win32 device/UNC hazards fail with "Unsafe root path" on POSIX where isAbsolute() is false.
     assertSafeAllowedIoRoot(item);
+    if (!isAbsolute(item)) {
+      throw new ConfigurationError("Must be a JSON array of absolute paths");
+    }
     normalized.push(item);
   }
   return normalized;
@@ -293,10 +297,14 @@ export function parseAllowedIoRoots(
         }
       }
       paths = segments.map((s) => s.trim()).filter(Boolean);
-      if (paths.length === 0 || paths.some((p) => !isAbsolute(p))) {
+      if (paths.length === 0) {
         throw new ConfigurationError("All paths must be absolute");
       }
+      // [INVARIANT]: Run assertSafeAllowedIoRoot before isAbsolute so Win32 device/UNC hazards fail with "Unsafe root path" on POSIX where isAbsolute() is false.
       for (const p of paths) assertSafeAllowedIoRoot(p);
+      if (paths.some((p) => !isAbsolute(p))) {
+        throw new ConfigurationError("All paths must be absolute");
+      }
     }
   } catch (e: unknown) {
     const errMsg = e instanceof Error ? e.message : String(e);
