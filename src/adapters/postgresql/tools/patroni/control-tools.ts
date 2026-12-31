@@ -103,6 +103,7 @@ export function createPatroniFailoverTool(
           method: "POST",
           body: { candidate },
           memberIndex,
+          minTimeoutMs: PATRONI_SWITCHOVER_MIN_TIMEOUT_MS,
         });
         return {
           success: true,

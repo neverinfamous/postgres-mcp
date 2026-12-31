@@ -498,7 +498,7 @@ if (-not $SkipVerify) {
         $allPassed = $false
     } else {
         $actualCounts = @{}
-        $lines = if ($countResult -is [array]) { $countResult } else { $countResult -split "`n" }
+        $lines = if ($countResult -is [array]) { $countResult } elseif ($countResult -is [System.Management.Automation.ErrorRecord]) { @() } else { "$countResult" -split "`n" }
         foreach ($line in $lines) {
             if ($line -is [System.Management.Automation.ErrorRecord]) { continue }
             $trimmed = "$line".Trim()
@@ -558,7 +558,7 @@ if (-not $SkipVerify) {
         Write-Err "Failed to list public tables for artifact check: $allTablesResult"
         $failedSteps++
     }
-    $tableLines = if ($LASTEXITCODE -eq 0) { if ($allTablesResult -is [array]) { $allTablesResult } else { $allTablesResult -split "`n" } } else { @() }
+    $tableLines = if ($LASTEXITCODE -eq 0) { if ($allTablesResult -is [array]) { $allTablesResult } elseif ($allTablesResult -is [System.Management.Automation.ErrorRecord]) { @() } else { "$allTablesResult" -split "`n" } } else { @() }
     $unexpectedTables = @()
     foreach ($line in $tableLines) {
         if ($line -is [System.Management.Automation.ErrorRecord]) { continue }
