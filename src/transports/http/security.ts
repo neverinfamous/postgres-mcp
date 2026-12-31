@@ -324,8 +324,7 @@ export function setSecurityHeaders(
   }
 }
 
-function applyCommonCorsHeaders(res: ServerResponse, origin: string): void {
-  res.setHeader("Access-Control-Allow-Origin", origin);
+function applyCommonCorsHeaders(res: ServerResponse): void {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
@@ -403,18 +402,21 @@ export function setCorsHeaders(
       (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
     );
     if (allowlistedOrigin !== undefined) {
-      applyCommonCorsHeaders(res, allowlistedOrigin);
+      res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
+      applyCommonCorsHeaders(res);
       res.setHeader("Access-Control-Allow-Credentials", "true");
     }
     return;
   }
 
   if (origins.includes("*")) {
-    applyCommonCorsHeaders(res, "*");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    applyCommonCorsHeaders(res);
     return;
   }
   if (isNonCredentialOriginAllowed(origins, requestOrigin)) {
-    applyCommonCorsHeaders(res, requestOrigin);
+    res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+    applyCommonCorsHeaders(res);
   }
 }
 

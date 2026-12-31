@@ -96,7 +96,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCodeMapArgs {
 }
 
 function isCatalogStubAdapter(value: unknown): value is PostgresAdapter {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && Boolean(value);
 }
 
 /**

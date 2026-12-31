@@ -21,8 +21,7 @@ export interface ScopeUndoContext {
   readonly blockScopeUndo: ScopeUndoSlot | undefined;
 }
 
-function getUndoMap(slot: ScopeUndoSlot | undefined): ScopeUndoMap | undefined {
-  if (slot === undefined) return undefined;
+function getUndoMap(slot: ScopeUndoSlot): ScopeUndoMap {
   slot.map ??= new Map<string, string | undefined>();
   return slot.map;
 }
@@ -34,7 +33,7 @@ function recordUndoEntry(
 ): void {
   if (slot === undefined) return;
   const map = getUndoMap(slot);
-  if (map !== undefined && !map.has(name)) {
+  if (!map.has(name)) {
     map.set(name, prev);
   }
 }

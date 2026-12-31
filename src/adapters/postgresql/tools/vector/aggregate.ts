@@ -26,7 +26,7 @@ import {
   VectorValidateOutputSchema,
 } from "../../schemas/index.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
-import { asOptionalString } from "../../../../utils/type-guards.js";
+import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
 
@@ -69,13 +69,8 @@ const AggregateSchema = AggregateSchemaBase.extend({
 }));
 
 function isNullAverageVector(avg: unknown): boolean {
-  return (
-    avg === null ||
-    (typeof avg === "object" &&
-      avg !== null &&
-      "preview" in avg &&
-      avg.preview === null)
-  );
+  if (avg === null) return true;
+  return isRecord(avg) && avg["preview"] === null;
 }
 
 async function runGroupedVectorAggregate(

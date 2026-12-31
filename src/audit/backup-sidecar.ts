@@ -316,7 +316,6 @@ export async function writeSnapshotMetadataSidecar(
       await fh.close();
     }
     await rename(tmpMetaPath, metaPath);
-    createdTmp = false;
   } catch (err: unknown) {
     if (createdTmp) {
       await unlink(tmpMetaPath).catch((cleanupErr: unknown) => {
