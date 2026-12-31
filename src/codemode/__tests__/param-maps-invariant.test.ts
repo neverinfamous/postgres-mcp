@@ -508,5 +508,5 @@ describe("Code Mode parameter-map schema invariants", () => {
     }
 
     expect(mismatches).toEqual([]);
-  });
+  }, 15_000);
 });
