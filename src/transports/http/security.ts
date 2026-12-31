@@ -335,55 +335,112 @@ function applyCommonCorsHeaders(res: ServerResponse): void {
   res.setHeader("Vary", "Origin");
 }
 
-function isWildcardSubdomainMatch(allowed: string, requestOrigin: string): boolean {
+function parseCanonicalHttpOrigin(
+  requestOrigin: string,
+): { readonly reconstructed: string; readonly hostname: string } | undefined {
+  const parsedOrigin = URL.parse(requestOrigin);
+  if (
+    parsedOrigin === null ||
+    (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+    parsedOrigin.origin !== requestOrigin
+  ) {
+    return undefined;
+  }
+  return {
+    // Reconstruct from validated URL components rather than echoing raw requestOrigin.
+    reconstructed: `${parsedOrigin.protocol}//${parsedOrigin.host}`,
+    hostname: parsedOrigin.hostname.toLowerCase(),
+  };
+}
+
+function matchWildcardSubdomainOrigin(
+  allowed: string,
+  parsed: { readonly reconstructed: string; readonly hostname: string },
+): string | undefined {
   // Reject degenerate "*." patterns with no domain suffix.
-  if (allowed.length <= 2) return false;
-  // Wildcard subdomain matching: "*.example.com" -> ".example.com" on HTTP(S) hostname
-  try {
-    const parsedOrigin = new URL(requestOrigin);
-    if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
-      return false;
+  if (allowed.length <= 2) return undefined;
+  const domain = allowed.slice(1).toLowerCase();
+  if (
+    domain.startsWith("..") ||
+    domain.endsWith(".") ||
+    !domain.includes(".", 1)
+  ) {
+    return undefined;
+  }
+  if (parsed.hostname.endsWith(domain) && parsed.hostname.length > domain.length) {
+    return parsed.reconstructed;
+  }
+  return undefined;
+}
+
+function resolveNonCredentialOrigin(
+  origins: readonly string[],
+  requestOrigin: string,
+): string | undefined {
+  let parsed:
+    | { readonly reconstructed: string; readonly hostname: string }
+    | null
+    | undefined;
+  for (const allowed of origins) {
+    if (allowed.startsWith("*.")) {
+      if (parsed === undefined) {
+        parsed = parseCanonicalHttpOrigin(requestOrigin) ?? null;
+      }
+      if (parsed === null) continue;
+      const matched = matchWildcardSubdomainOrigin(allowed, parsed);
+      if (matched !== undefined) return matched;
+    } else if (requestOrigin === allowed) {
+      return allowed;
     }
-    if (parsedOrigin.origin !== requestOrigin) {
-      return false;
-    }
-    const domain = allowed.slice(1).toLowerCase();
-    if (
-      domain.startsWith("..") ||
-      domain.endsWith(".") ||
-      !domain.includes(".", 1)
-    ) {
-      return false;
-    }
-    const hostname = parsedOrigin.hostname.toLowerCase();
-    return hostname.endsWith(domain) && hostname.length > domain.length;
-  } catch {
-    return false;
+  }
+  return undefined;
+}
+
+function setCredentialCorsHeaders(
+  res: ServerResponse,
+  origins: readonly string[],
+  requestOrigin: string,
+): void {
+  // [INVARIANT]: Emit config-sourced allowlistedOrigin (not requestOrigin) to sever CodeQL CORS credential taint.
+  const allowlistedOrigin = origins.find(
+    (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
+  );
+  if (allowlistedOrigin !== undefined) {
+    res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
+    applyCommonCorsHeaders(res);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
   }
 }
 
-function isNonCredentialOriginAllowed(
+function setNonCredentialCorsHeaders(
+  res: ServerResponse,
   origins: readonly string[],
   requestOrigin: string,
-): boolean {
-  return origins.some((allowed) =>
-    allowed.startsWith("*.")
-      ? isWildcardSubdomainMatch(allowed, requestOrigin)
-      : requestOrigin === allowed,
-  );
+): void {
+  if (origins.includes("*")) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    applyCommonCorsHeaders(res);
+    return;
+  }
+  const matchedOrigin = resolveNonCredentialOrigin(origins, requestOrigin);
+  if (matchedOrigin !== undefined) {
+    res.setHeader("Access-Control-Allow-Origin", matchedOrigin);
+    applyCommonCorsHeaders(res);
+  }
 }
 
 /**
  * Set CORS headers based on configuration.
  *
- * Two distinct paths:
+ * Two distinct paths kept in separate helpers so CodeQL's path-insensitive
+ * credential analysis does not merge them:
  *
  * 1. CREDENTIAL PATH (corsAllowCredentials=true): only exact allowlist matches
- *    are accepted. The ACAO header is set to the value from the allowlist array
- *    (config-sourced, not user-input-sourced), satisfying CodeQL's taint analysis.
+ *    are accepted, emitting the config-sourced allowlist value.
  *
- * 2. NO-CREDENTIAL PATH: wildcards and subdomain patterns are permitted.
- *    Reflecting the request origin is safe here because ACAC is never set.
+ * 2. NO-CREDENTIAL PATH: wildcards (`*` emits `"*"`), exact matches (config-sourced),
+ *    and subdomain patterns (reconstructed from validated `URL` components) are
+ *    permitted; ACAC is never set.
  */
 export function setCorsHeaders(
   req: IncomingMessage,
@@ -397,27 +454,10 @@ export function setCorsHeaders(
   if (!requestOrigin) return;
 
   if (config.corsAllowCredentials) {
-    // [INVARIANT]: Emit config-sourced allowlistedOrigin (not requestOrigin) to sever CodeQL CORS credential taint.
-    const allowlistedOrigin = origins.find(
-      (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
-    );
-    if (allowlistedOrigin !== undefined) {
-      res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
-      applyCommonCorsHeaders(res);
-      res.setHeader("Access-Control-Allow-Credentials", "true");
-    }
+    setCredentialCorsHeaders(res, origins, requestOrigin);
     return;
   }
-
-  if (origins.includes("*")) {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    applyCommonCorsHeaders(res);
-    return;
-  }
-  if (isNonCredentialOriginAllowed(origins, requestOrigin)) {
-    res.setHeader("Access-Control-Allow-Origin", requestOrigin);
-    applyCommonCorsHeaders(res);
-  }
+  setNonCredentialCorsHeaders(res, origins, requestOrigin);
 }
 
 /**
